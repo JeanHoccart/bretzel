@@ -1,16 +1,27 @@
 """Hook: `bretzel check` on the Python files Claude writes, however it writes them.
 
-Claude Code hands the event as JSON on stdin. Three events, one check:
+Claude Code hands the event as JSON on stdin. Each session is judged on
+what IT wrote: several sessions often share one folder, and judging the
+folder's files by their date told a session to fix another's work — and
+so to edit files someone else was writing. What a session wrote is kept
+in ``.bretzel/sessions/<session>.files``:
 
-- ``PostToolUse`` on Write/Edit/MultiEdit: the file the tool wrote;
-- ``PostToolUse`` on Bash/PowerShell: the project's files that changed
-  since the previous check (``.bretzel/check-stamp``). An agent writes
-  files from the shell as often as with Write — a here-string, a heredoc —
-  and a hook that only listened to Write saw almost none of them;
-- ``Stop``: every file that uses Bretzel and changed during the session,
-  once, before the agent hands back. Claude Code sets
-  ``stop_hook_active`` when the agent is already answering this hook: the
-  second time, it is let through.
+- ``PostToolUse`` on Write/Edit/MultiEdit: the file the tool names;
+- ``PreToolUse`` on Bash/PowerShell: marks when the command starts, one
+  mark per command (``tool_use_id``, which the two events share);
+- ``PostToolUse`` on Bash/PowerShell: the project's files changed since
+  that mark — what the command wrote. An agent writes files from the
+  shell as often as with Write — a here-string, a heredoc — and a hook
+  that only listened to Write saw almost none of them;
+- ``Stop``: every file the session wrote, once, before the agent hands
+  back. Claude Code sets ``stop_hook_active`` when the agent is already
+  answering this hook: the second time, it is let through.
+
+Its limits: a command without a mark judges nothing (no guess at when it
+began); a file a background command writes after it returned is not
+seen; a file another session writes while a command of this one runs —
+or waits for permission, the mark being set before the prompt — is taken
+for this command's: seconds, where judging by date took the whole session.
 
 Only files of the project that import Bretzel are checked, with the
 project's own interpreter (`.venv`, `venv`, the active virtualenv), where
@@ -23,8 +34,10 @@ it cannot judge. Standard library only.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -33,10 +46,11 @@ from pathlib import Path
 #: Folders that are not the project's own code — beside every dot folder
 #: (``.venv``, ``.git``, ``.bretzel``), which the walk skips by its name.
 SKIPPED = {"venv", "env", "__pycache__", "node_modules", "site-packages", "build", "dist"}
-STAMP = Path(".bretzel") / "check-stamp"
-#: Without a stamp yet, a shell command is taken to have written what
-#: changed in the last minutes.
-FIRST_WINDOW_S = 600
+SESSIONS = Path(".bretzel") / "sessions"
+#: A session's records are dropped after a week without a write.
+KEPT_S = 7 * 24 * 3600
+#: A command's mark outlives the longest command Claude Code runs (10 min).
+MARK_KEPT_S = 3600
 SHELLS = {"Bash", "PowerShell"}
 
 
@@ -63,41 +77,88 @@ def uses_bretzel(path: Path) -> bool:
 
 
 def project_files(project: Path, newer_than: float = 0.0) -> list[Path]:
-    """The project's own ``.py`` files that use Bretzel, changed after
-    ``newer_than`` (a timestamp)."""
+    """The project's own ``.py`` files that use Bretzel, changed at or after
+    ``newer_than`` (a timestamp). At or after: Windows stamps a file and the
+    mark written in the same tick with the same time, and a strict
+    comparison passed over the file."""
     found = []
     for root, dirs, files in os.walk(project):
         dirs[:] = [d for d in dirs if d not in SKIPPED and not d.startswith(".")]
         for name in files:
             path = Path(root) / name
-            if name.endswith(".py") and path.stat().st_mtime > newer_than and uses_bretzel(path):
+            if name.endswith(".py") and path.stat().st_mtime >= newer_than and uses_bretzel(path):
                 found.append(path)
     return sorted(found)
 
 
-def changed_since_last_check(project: Path) -> list[Path]:
-    stamp = project / STAMP
+def file_name(value: object, default: str) -> str:
+    return re.sub(r"[^\w-]", "", str(value or "")) or default
+
+
+def session_path(project: Path, call: dict, suffix: str) -> Path:
+    return project / SESSIONS / f"{file_name(call.get('session_id'), 'unknown')}{suffix}"
+
+
+def command_mark(project: Path, call: dict) -> Path:
+    """Where a shell command's start is marked: its own file, so that two
+    commands running side by side keep two marks."""
+    return session_path(project, call, f".{file_name(call.get('tool_use_id'), 'shell')}.since")
+
+
+def record(project: Path, call: dict, files: list[Path]) -> None:
+    """Add ``files`` to what the session wrote."""
+    if not files:
+        return
+    target = session_path(project, call, ".files")
+    with contextlib.suppress(OSError):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("a", encoding="utf-8") as out:
+            out.writelines(f"{path}\n" for path in files)
+
+
+def recorded(project: Path, call: dict) -> list[Path]:
+    """What the session wrote that still exists and uses Bretzel."""
     try:
-        since = stamp.stat().st_mtime
+        lines = session_path(project, call, ".files").read_text(encoding="utf-8").splitlines()
     except OSError:
-        since = time.time() - FIRST_WINDOW_S
+        return []
+    paths = (Path(line) for line in dict.fromkeys(lines) if line)
+    return sorted(p for p in paths if p.is_file() and uses_bretzel(p))
+
+
+def forget_idle_sessions(project: Path) -> None:
+    """Drop the records of idle sessions, and the marks of commands that
+    never ended (refused, interrupted)."""
+    now = time.time()
+    try:
+        entries = list((project / SESSIONS).iterdir())
+    except OSError:
+        return
+    for entry in entries:
+        kept = MARK_KEPT_S if entry.suffix == ".since" else KEPT_S
+        with contextlib.suppress(OSError):
+            if entry.stat().st_mtime < now - kept:
+                entry.unlink()
+
+
+def start_command(project: Path, call: dict) -> None:
+    mark = command_mark(project, call)
+    with contextlib.suppress(OSError):
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.touch()
+
+
+def written_by_command(project: Path, call: dict) -> list[Path]:
+    """The files changed since the command's mark; none without a mark."""
+    mark = command_mark(project, call)
+    try:
+        since = mark.stat().st_mtime
+    except OSError:
+        return []
     files = project_files(project, newer_than=since)
-    try:
-        stamp.parent.mkdir(exist_ok=True)
-        stamp.touch()
-    except OSError:
-        pass
+    with contextlib.suppress(OSError):
+        mark.unlink()
     return files
-
-
-def session_start(call: dict) -> float:
-    """When this session began — its transcript's creation — so that
-    ``Stop`` judges what the session wrote, not the whole history."""
-    try:
-        stat = Path(call["transcript_path"]).stat()
-    except (KeyError, TypeError, OSError):
-        return time.time() - FIRST_WINDOW_S
-    return getattr(stat, "st_birthtime", stat.st_ctime)
 
 
 def written_file(call: dict, project: Path) -> list[Path]:
@@ -139,16 +200,24 @@ def main() -> int:
         return 0
     project = Path(os.environ.get("CLAUDE_PROJECT_DIR") or call.get("cwd") or os.getcwd()).resolve()
     event = call.get("hook_event_name", "PostToolUse")
+    if event == "PreToolUse":
+        # Never exit 2 here: on PreToolUse it would block the command.
+        if call.get("tool_name") in SHELLS:
+            start_command(project, call)
+        return 0
     if event == "Stop":
         if call.get("stop_hook_active"):
             return 0
-        files = project_files(project, newer_than=session_start(call))
-        intro = "Before you finish: bretzel check found something in this project — fix it:"
+        forget_idle_sessions(project)
+        files = recorded(project, call)
+        intro = "Before you finish: bretzel check found something in what this session wrote — fix it:"
     elif call.get("tool_name") in SHELLS:
-        files = changed_since_last_check(project)
+        files = written_by_command(project, call)
+        record(project, call, files)
         intro = "bretzel check found something in a file this command wrote — fix it now:"
     else:
         files = written_file(call, project)
+        record(project, call, files)
         intro = "bretzel check found something in what you just wrote — fix it now:"
     if not files:
         return 0

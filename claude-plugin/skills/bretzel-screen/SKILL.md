@@ -34,6 +34,114 @@ cannot, in one short message.
   recommend. A plain select where every real product has a token field is
   the kind of first draft that has to be redone.
 
+## Compose the page
+
+Every screen, polished or not. A page where nothing is broken can still
+look unfinished, and the eye sees these at once:
+
+- **One size step per zone.** A card, a toolbar, a form: its fields and
+  buttons share one `size=`. A table takes the step of the toolbar above
+  it (its header and rows then have that toolbar's height), and the
+  actions inside its rows take the step below (`size="sm"` in an `md`
+  table). Never a `select` at `sm` beside buttons at `lg` in one card.
+- **The panels of a row fill their cell.** Cards side by side end on the
+  same line: a column of cards beside a taller one gives its last card
+  `flex-1`; a grid inside a stretched card takes `h-full auto-rows-fr`; a
+  tile whose content must spread uses `justify="between"`. A card that
+  cannot fill its height honestly is not stretched (`align="start"` on
+  the row) rather than left with a hole at its foot.
+- **A polished screen starts from a reference.** When the user wants it
+  to look good, follow "When the look matters" below: a reference first,
+  never taste alone.
+
+`bretzel probe` checks the first two on every page, at both window
+sizes: the bottoms of a row, a stretched panel left empty, a table
+against its rows and its toolbar, and the size steps of each panel. Each
+red line names the panel and the fix.
+
+## When the look matters
+
+When the user wants a polished screen ("a nice dashboard", "like this
+shot"), taste is not a method: a screen written straight off comes out as
+the generic average, with bottoms that do not line up and empty panels.
+And a screen that imitates a showcase shot halfway (its colours, Bretzel's
+defaults everywhere else) looks poorer than a plain screen that is
+coherent. What makes an application screen look good is restraint and
+precision, not ornament.
+
+### The page grammar
+
+1. **One idea per page.** A title, one sentence, one main action on the
+   right; then, if needed, a toolbar; then the content. Few kinds of
+   blocks: a row of identical key figures, one chart, one collection.
+   Each extra kind of widget must earn its place; a page is not a poster.
+2. **Two alignment lines.** Every block of the page starts on the same
+   left edge and ends on the same right edge: the title, the toolbar, the
+   grid. The main action, a counter and the end of the grid share the
+   right one.
+3. **Few text sizes.** A page title, the section titles, the body, the
+   secondary text in muted, and at most one display size for key figures:
+   five in all, plus the small labels of badges and a breadcrumb.
+4. **Air between sections, tight inside.** The gap between the header,
+   the toolbar and the content is clearly larger than the gaps inside a
+   card. Leave empty space empty; do not stretch a block to fill a hole.
+5. **Repetition.** A collection is identical units (same height, same
+   structure, truncated text) — the rhythm is what reads as designed.
+6. **One accent, spent sparingly.** The accent colour goes to the one
+   main action and to the active place in the navigation; status colours
+   only to statuses; neutrals everywhere else. One solid button per page.
+7. **One height per row.** The search, its filters and the counter beside
+   them share one height.
+
+### The steps
+
+Follow them in order, and put the first two in your message before any
+code.
+
+1. **A reference.** For the style: an identity of the theme studio, or
+   one made for the app, applied whole — never a shot imitated halfway. A
+   screenshot or a real product gives the structure (which zones, in what
+   order), not the style. None? Propose two or three, as images, and let
+   the user pick.
+2. **The zone plan.** A short table: each zone of the screen → the
+   component that carries it (`toggle_group` for an icon rail or a pill
+   nav, `stat` for a key figure, `table` under its toolbar for a list,
+   `card` for a panel, a chart). A sidebar only when the app has many
+   sections; an icon rail otherwise.
+3. **The theme first.** Every colour (`semantic`, `semantic_dark`,
+   `palette`), the density (`spacing`, `text`), the radii (`shape`), the
+   font and the look of each component (`components=`: its slots,
+   variants and sizes) live in the app's `Theme`. The page writes no colour
+   and no text size: light and dark then follow by themselves.
+4. **The grid, fixed before writing.** The columns of each row; one size
+   step per zone (a toolbar and the table under it share theirs); what
+   stretches. The panels of a row end on the same line: the last card of a
+   column takes `flex-1`, a grid inside a stretched card takes
+   `h-full auto-rows-fr`, and a tile whose content must spread over its
+   height uses `justify="between"`.
+5. **Write it**, components as they are. `classes=` only for the layout no
+   prop covers (a span, a fill, a fit), never to restyle a component: a
+   look goes in the theme, once.
+6. **Measure, do not eyeball.** After `bretzel check` and `bretzel probe`,
+   run the composition script of this skill (`scripts/composition.py` in
+   its base directory):
+
+   ```bash
+   py <skill dir>/scripts/composition.py http://127.0.0.1:<port>/ --source mockups/<screen>.py --out mockups/shots/<screen>
+   ```
+
+   The probe already judged the bottoms, the fill, the tables and the
+   size steps (see "Compose the page"). In light and dark, the script
+   measures the rest: a table header on the wrong side of its column, a
+   control sticking out of its panel, the contrast of each text on its
+   surface, the colours or text sizes written in the page, and the grammar
+   of the page column (text sizes, solid buttons, shared edges, the air
+   between sections). Each finding says how to fix it; fix them all, rerun
+   until it prints 0. With a reference image,
+   compare both at the same size, zone by zone, never on a thumbnail.
+7. **Show** the light screenshot beside the reference, and say what was
+   not verified.
+
 ## 2. Write the mockup
 
 One file, `mockups/<screen>.py` (with an empty `mockups/__init__.py`), its
@@ -90,7 +198,8 @@ app.include(sys.modules[__name__])
 - Handlers are module-level no-ops (a notification at most). The layout,
   the hierarchy and the words are what is being decided.
 - **Components as they are.** Props (`variant=`, `size=`, `gap=`,
-  `align=`) first, no `classes=` in a first draft. When the screen needs a
+  `align=`) first, no `classes=` in a first draft but for the layout no
+  prop covers; a look the app wants goes in its theme. When the screen needs a
   component Bretzel does not have, or one that cannot do it without
   forcing classes, say so in the message — do not stand in with the
   nearest one (a select for recipients, a textarea for rich text).
