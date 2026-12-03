@@ -195,7 +195,8 @@ def config_page() -> None:
                             {"param": "session_max_age_days=",
                              "effet": 'session cookie lifetime (default 30)'},
                             {"param": "workers=",
-                             "effet": "uvicorn processes (a redis:// state_url if > 1)"},
+                             "effet": "processes app.run() starts (a redis:// state_url if > 1); "
+                                      "under a bare uvicorn, its --workers flag"},
                         ],
                         size="sm",
                     )

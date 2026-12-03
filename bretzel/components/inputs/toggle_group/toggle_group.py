@@ -418,17 +418,19 @@ class ToggleGroup(ChoiceCommands, FocusCommands, Component):
         # Vertical, the root takes its content's height: the step's
         # height (``sizes[…]["root"]``) belongs to a row. The variant's
         # frame is composed either way.
+        # The axis slot lands on the root ELEMENT, so the app's
+        # ``slots={"horizontal": …}`` is merged over the root's classes
+        # too (``slot_class`` merges it last): concatenated, it lost to
+        # the variant's frame on the same element.
         if vertical:
             variants = self._resolved_theme().get("variants", {})
-            root_class = " ".join(c for c in (
+            root_class = self.slot_class(
+                "vertical",
                 self.compose_class("root", apply_variant_size_modifiers=False),
                 variants.get(self._reactive_values.get("variant") or "surface", ""),
-                self.compose_class("vertical"),
-            ) if c)
+            )
         else:
-            root_class = " ".join((
-                self.compose_class("root"), self.compose_class("horizontal"),
-            ))
+            root_class = self.slot_class("horizontal", self.compose_class("root"))
         root_attrs["class"] = root_class
         root_attrs["bz-data"] = bz_data
         root_attrs.setdefault("role", "group")

@@ -117,8 +117,10 @@ def theme_sheet(ui_name: str) -> str:
     from bretzel.components import ui as ui_module
 
     cls = getattr(ui_module, ui_name, None)
-    if not isinstance(cls, type):
+    if cls is None:
         raise KeyError(f"`ui.{ui_name}` does not exist")
+    if not isinstance(cls, type):
+        raise KeyError(f"`ui.{ui_name}` is a helper, not a component: it has no theme")
     theme = getattr(cls, "THEME", None)
     theme_key = getattr(cls, "THEME_KEY", "") or ""
     if not isinstance(theme, dict) or not theme_key:

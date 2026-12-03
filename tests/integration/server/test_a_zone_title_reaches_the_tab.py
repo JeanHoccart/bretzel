@@ -29,7 +29,7 @@ from bretzel.render.context import current_context
 from bretzel.runtime.protocol import TITLE_EVENT
 from bretzel.server.handlers import encode_action_id, sign_action
 from bretzel.state import SessionState, field
-from tests._session import session_of
+from tests._session import session_of, zones_header
 
 _SECRET = "t" * 32
 
@@ -39,9 +39,10 @@ class Titre(SessionState):
 
 
 class Compteur(SessionState):
-    """Un état À PART : sans ``X-Bretzel-Zones``, le drain rend toute zone
-    qui dépend de l'état muté, même absente de la page — partager ``Titre``
-    ferait re-rendre ``zone_titree`` au versant licite."""
+    """Un état À PART : le client prouve (``X-Bretzel-Zones``) toutes les
+    zones de la page, et le drain rend toute zone prouvée qui dépend de
+    l'état muté — partager ``Titre`` ferait re-rendre ``zone_titree`` au
+    versant licite."""
 
     n: int = field(default=0)
 
@@ -82,12 +83,12 @@ def _monter(zone) -> Bretzel:
     return app
 
 
-def _agir(client: TestClient, app: Bretzel, handler):
+def _agir(client: TestClient, app: Bretzel, handler, html: str):
     action_id = encode_action_id(handler)
     sig = sign_action(app.config._action_key, action_id, "", session_id=session_of(client))
     return client.post(
         f"/_bretzel/action/{action_id}",
-        headers={"X-Bz-Sig": sig},
+        headers={"X-Bz-Sig": sig, **zones_header(html)},
         data={"_args": ""},
     )
 
@@ -108,8 +109,8 @@ def test_the_page_title_comes_from_the_zone() -> None:
 def test_an_action_pushes_the_title_its_zone_rendered() -> None:
     app = _monter(zone_titree)
     with TestClient(app) as client:
-        client.get("/")
-        reponse = _agir(client, app, renommer)
+        html = client.get("/").text
+        reponse = _agir(client, app, renommer, html)
     assert reponse.status_code == 200 and "TITRE=Après" in reponse.text
     assert _triggers(reponse).get(TITLE_EVENT) == "Après", (
         f"HX-Trigger reçu : {reponse.headers.get('HX-Trigger')!r}. La zone a "
@@ -123,8 +124,8 @@ def test_the_title_joins_a_trigger_the_handler_set() -> None:
     de l'app, ni l'inverse."""
     app = _monter(zone_titree)
     with TestClient(app) as client:
-        client.get("/")
-        reponse = _agir(client, app, renommer_et_signaler)
+        html = client.get("/").text
+        reponse = _agir(client, app, renommer_et_signaler, html)
     triggers = _triggers(reponse)
     assert triggers.get(TITLE_EVENT) == "Après", triggers
     assert triggers.get("app:saved") == 1, triggers
@@ -134,7 +135,7 @@ def test_a_zone_without_ui_title_pushes_no_title() -> None:
     """Le versant licite : pas de ``ui.title`` rendu, pas de titre poussé."""
     app = _monter(zone_muette)
     with TestClient(app) as client:
-        client.get("/")
-        reponse = _agir(client, app, compter)
+        html = client.get("/").text
+        reponse = _agir(client, app, compter, html)
     assert reponse.status_code == 200 and "N=1" in reponse.text
     assert TITLE_EVENT not in _triggers(reponse), reponse.headers.get("HX-Trigger")

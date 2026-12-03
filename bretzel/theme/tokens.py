@@ -111,12 +111,20 @@ SemanticColors = Literal[
 # distinct heading font is already obtained through
 # ``Theme(components={"heading": {"slots": {...}}})``.
 #
-# **No default is copied here.** An empty ``fonts`` section emits nothing
-# and Tailwind's stacks hold. Copying ``ui-sans-serif, system-ui, …``
-# into this file would create a duplicate whose only possible evolution
-# is to diverge from upstream, silently.
+# **One default, and only for ``sans``**: Inter, shipped with the package
+# (``tailwind.DEFAULT_FONTS``). An empty ``serif`` or ``mono``
+# emits nothing and Tailwind's stacks hold.
 
 FONT_SLOT_NAMES: Final[tuple[str, ...]] = ("sans", "serif", "mono")
+
+#: The class of a subtree that stays light in a dark page (a CV, an invoice,
+#: a mail as it will be printed or received): ``classes="light"`` on its
+#: card. Its counterpart is ``.dark`` on ``<html>``.
+LIGHT_ISLAND: Final[str] = "light"
+#: What every dark-only selector appends, so that it steps aside inside an
+#: island: the ``dark:`` variant, the dark doses of the colour bridges, the
+#: dark code highlighting.
+OUTSIDE_LIGHT_ISLAND: Final[str] = f":not(.{LIGHT_ISLAND}, .{LIGHT_ISLAND} *)"
 
 
 # ───────────────────────────────────────────────────────────────────────────

@@ -38,8 +38,7 @@ def row(step: str) -> None:
 
     ONE gap for the whole row — the label, the grid's lines, the toolbar,
     the choices: the grid at ``sm`` under a row at ``xs`` gave two
-    different spaces between three lines of fields (seen by Jean on
-    ``xs``). ``probe_ladder.py`` ⑤ measures it.
+    different spaces between three lines of fields (at ``xs``). ``probe_ladder.py`` ⑤ measures it.
     """
     with ui.vstack(gap="sm", attrs={"data-ladder-row": step}):
         ui.text(f"size=\"{step}\"", size="xs", color="muted")

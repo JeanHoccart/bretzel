@@ -29,7 +29,8 @@ Slots :
 - ``track``      : the snapping scrollable container
 - ``slide``      : a child's wrapper — it is what carries the width (so
   ``per_view``, through the ``per_view`` table) and the ``snap-start``
-- ``arrow``      : the two buttons, overlaid on the edges
+- ``arrow``      : the two buttons, overlaid on the edges, shown on hover
+  and on keyboard focus only
 - ``arrow_prev`` / ``arrow_next`` : their lateral position
 - ``dots``       : the row of dots
 - ``dot``        : one dot — ``data-selected`` drives its active state
@@ -74,7 +75,8 @@ def _slide_basis(count: int) -> str:
 
 CAROUSEL_THEME: dict[str, Any] = {
     "slots": {
-        "root": "flex flex-col gap-3 w-full",
+        # ``group/carousel``: what the arrows' hover reveal listens to.
+        "root": "group/carousel flex flex-col gap-3 w-full",
         # The container that ANCHORS the arrows. They were set on the
         # root, so their ``top-1/2`` took the dot row's height into its
         # computation and they fell below the track's visual centre. It
@@ -105,10 +107,15 @@ CAROUSEL_THEME: dict[str, Any] = {
             "focus-visible:ring-offset-2 "
             "focus-visible:ring-offset-background "
             "focus-visible:ring-(--bz-focus) "
-            # At the edges the arrow fades instead of disappearing: a
-            # control that LEAVES the DOM makes the layout jump and
-            # leaves the user looking for where it went.
-            "disabled:opacity-0 disabled:pointer-events-none"
+            # Hidden and inert at rest: laid over the slides, a visible
+            # arrow hides their edge. A mouse over the carousel or the
+            # keyboard reveals it; ``pointer-fine:`` keeps a tap's sticky
+            # hover from doing so on touch (``traps.md``). At an edge it
+            # fades rather than leaving the DOM: the layout stays still.
+            "opacity-0 pointer-events-none "
+            "pointer-fine:group-hover/carousel:not-disabled:opacity-100 "
+            "pointer-fine:group-hover/carousel:not-disabled:pointer-events-auto "
+            "focus-visible:opacity-100"
         ),
         "arrow_prev": "left-2",
         "arrow_next": "right-2",

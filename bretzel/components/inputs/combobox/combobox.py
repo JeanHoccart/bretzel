@@ -135,6 +135,7 @@ from bretzel.components.base import (
 from bretzel.components.base.arguments import has_content, shown
 from bretzel.components.base.field_wiring import change_emit_effect as _change_emit_effect
 from bretzel.components.base.field_wiring import (
+    name_from_placeholder,
     relocate_aria,
     relocate_handlers,
     retrigger,
@@ -718,6 +719,7 @@ class Combobox(ChoiceCommands, FocusCommands, Component):
                     f"(_hasPicked() && !open) ? '' : "
                     f"{json.dumps(placeholder_text)}"
                 )
+                name_from_placeholder(input_attrs, relocated_to_input, placeholder_text)
             elif placeholder:
                 input_attrs["placeholder"] = placeholder
         if not searchable:
@@ -922,6 +924,9 @@ class Combobox(ChoiceCommands, FocusCommands, Component):
             opt_attrs: dict[str, Any] = {
                 "type": "button",
                 "role": "option",
+                # Out of the Tab order: the arrows move among the options,
+                # Tab leaves the field (ARIA listbox).
+                "tabindex": "-1",
                 # The form-data value the option represents — distinct
                 # from the user-facing label. Standard ARIA listbox.
                 "data-bz-value": opt["value"],
@@ -968,6 +973,9 @@ class Combobox(ChoiceCommands, FocusCommands, Component):
             create_attrs: dict[str, Any] = {
                 "type": "button",
                 "role": "option",
+                # Out of the Tab order: the arrows move among the options,
+                # Tab leaves the field (ARIA listbox).
+                "tabindex": "-1",
                 "data-bz-create": "",
                 "class": option_class_base,
                 "aria-selected": "false",

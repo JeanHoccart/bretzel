@@ -15,7 +15,7 @@ from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression, ClientState, PageState, field
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 
 PATH = "/pagination"
@@ -179,13 +179,6 @@ def build_preview(state: PaginationPlayground):
         kwargs["on_change"] = [playground_change_handler,
                                _CLIENT_CHANGE_EXPR]
     return ui.pagination(**kwargs)
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 @refreshable
@@ -675,7 +668,7 @@ def page() -> None:
                         ui.button("Jump to 4", variant="ghost",
                                   on_click=both_pager.set(4))
                         with ui.flex(classes="w-24"):
-                            ui.number_input(value=both.page, min=1, max=8)
+                            ui.number_input(value=both.page, min=1, max=8, attrs={"aria-label": 'Mode 3 — Both (write-through)'})
 
                     ui.divider()
 

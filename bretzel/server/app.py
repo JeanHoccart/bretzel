@@ -31,7 +31,7 @@ from typing import Any, Literal
 from fastapi import FastAPI
 
 from bretzel.core import base_path
-from bretzel.render import RefreshableHandle, RowMemo, ZoneMaps, ZoneRegistry
+from bretzel.render import RefreshableHandle, RowMemo, ZoneMaps, ZoneNesting, ZoneRegistry
 from bretzel.runtime import PUBLIC_ASSET_ROUTES
 from bretzel.server.config import BretzelConfig
 from bretzel.server.decorators.identity import MARK_DOOR, MARK_SOURCE
@@ -44,8 +44,10 @@ from bretzel.server.decorators.lifecycle import (
 from bretzel.server.decorators.middleware import (
     middleware as _middleware_decorator,
 )
+from bretzel.server.errors import BretzelError
 from bretzel.server.feature import Feature, FeatureError, validate_features
 from bretzel.server.lifecycle import (
+    GRACEFUL_SHUTDOWN_SECONDS,
     bretzel_shutdown,
     bretzel_startup,
     build_middleware_stack,
@@ -204,6 +206,9 @@ class Bretzel:
         # The table rows last rendered per session, taken back when nothing
         # they depend on moved (``render/row_memo.py``). Per process too.
         self._row_memo = RowMemo()
+        # Which zones hold which, learned from the responses: the zones
+        # known apart render side by side (``render/parallel_zones.py``).
+        self._zone_nesting = ZoneNesting()
         # The app's refreshable zones (``render/decorators/refreshable.py``).
         self._zones = ZoneRegistry()
         self._is_ready: bool = False
@@ -380,6 +385,11 @@ class Bretzel:
         return self._row_memo
 
     @property
+    def zone_nesting(self) -> ZoneNesting:
+        """Which zones hold which (``render/parallel_zones.py``)."""
+        return self._zone_nesting
+
+    @property
     def zones(self) -> ZoneRegistry:
         """The refreshable zones of this application."""
         return self._zones
@@ -450,6 +460,7 @@ class Bretzel:
         from collections.abc import Iterable
         from types import ModuleType
 
+        self._refuse_once_started("app.include()")
         for target in targets:
             if isinstance(target, str):
                 resolved = _sys.modules.get(target)
@@ -594,10 +605,25 @@ class Bretzel:
     # lifecycle hooks).
 
     def middleware(self, target: Callable[..., Any] | type) -> Callable[..., Any] | type:
+        self._refuse_once_started("@app.middleware")
         return _middleware_decorator(self, target)
 
     def startup(self, fn: Callable[..., Any]) -> Callable[..., Any]:
+        self._refuse_once_started("@app.startup")
         return _startup_decorator(self, fn)
+
+    def _refuse_once_started(self, what: str) -> None:
+        """The routes, the middleware stack and the startup hooks are
+        assembled at the first ASGI call (the lifespan): what is added
+        after would be accepted and never run. ``@app.shutdown`` stays
+        open — a startup hook may register its own teardown."""
+        if self._middleware_stack_built:
+            raise BretzelError(
+                f"{what} after the app has started: the routes and the "
+                "middleware stack are assembled at startup, and this one "
+                "would never be served. Register it in the module that "
+                "builds the app, before it runs."
+            )
 
     def shutdown(self, fn: Callable[..., Any]) -> Callable[..., Any]:
         return _shutdown_decorator(self, fn)
@@ -626,10 +652,19 @@ class Bretzel:
         import uvicorn
 
         if not reload:
-            # No reload : passing the instance works (single shared
-            # interpreter, full prod path).
+            # One worker takes the instance. Several are separate
+            # processes that each import the app: uvicorn needs the import
+            # string, and refuses the instance (exit 1, no word of Bretzel).
+            app: Any = self
+            if self.config.workers > 1:
+                app, app_dir = self._import_target(target)
+                if app_dir:
+                    uvicorn_kwargs.setdefault("app_dir", app_dir)
+            # A tab holds its SSE stream open: without a bound, uvicorn
+            # waits for it forever and the shutdown hooks never run.
+            uvicorn_kwargs.setdefault("timeout_graceful_shutdown", GRACEFUL_SHUTDOWN_SECONDS)
             uvicorn.run(
-                self,
+                app,
                 host=host,
                 port=port,
                 workers=self.config.workers,
@@ -653,13 +688,7 @@ class Bretzel:
                 f"Unexpected kwargs : {sorted(uvicorn_kwargs)}"
             )
 
-        if target is None:
-            target, app_dir = self._derive_uvicorn_target()
-        else:
-            # Explicit target = caller owns module resolution ; no
-            # app_dir to derive, fall back to __main__ in the watcher.
-            app_dir = None
-
+        target, app_dir = self._import_target(target)
         watch_dirs = self._derive_watch_dirs(app_dir)
 
         from bretzel.server._dev import run_dev_server
@@ -671,6 +700,11 @@ class Bretzel:
             log_level=log_level,
             watch_dirs=watch_dirs,
         )
+
+    def _import_target(self, target: str | None) -> tuple[str, str | None]:
+        """``(target, app_dir)``: the caller's ``target=`` as given (it owns
+        module resolution, no ``app_dir`` to derive), else derived."""
+        return (target, None) if target else self._derive_uvicorn_target()
 
     def _derive_uvicorn_target(self) -> tuple[str, str | None]:
         """Find the ``module:varname`` string pointing at ``self``.
@@ -716,7 +750,7 @@ class Bretzel:
                 break
         if var_name is None:
             raise RuntimeError(
-                "app.run(reload=True) couldn't find this Bretzel instance "
+                "app.run(reload=True / workers>1) couldn't find this Bretzel instance "
                 "in the calling script's globals. Assign it to a module-"
                 "level name (``app = Bretzel(...)``) before calling "
                 ".run(), or pass ``target='module:varname'`` explicitly."
@@ -776,15 +810,14 @@ class Bretzel:
                 print(f"[bretzel] WARNING: {label!r} ({route or 'no route'}) "
                       "is mounted but not declared by any Feature — it is "
                       "missing from the app map and cannot be validated.")
-            if self.config.debug:   # mode="dev" — the AST reading stays out of prod
-                # A contract that lies stops the app in dev: a WARN goes
-                # unread in the logs.
-                # Production does not read the sources, and never refuses
-                # to start over a contract.
+            if self.config.is_dev or self.config.debug:
+                # The contract: dev refuses to start on a lying contract (a
+                # WARN goes unread in the logs), ``debug`` in production
+                # says what lies, production alone reads no source.
                 from bretzel.server.feature_audit import contract_errors
 
                 lying = contract_errors(self._features)
-                if lying:
+                if lying and self.config.is_dev:
                     raise FeatureError(
                         "The Feature contracts do not say what the code does:\n  - "
                         + "\n  - ".join(lying)
@@ -793,6 +826,8 @@ class Bretzel:
                         "`python -m bretzel features <module:app>` prints the whole "
                         "map. Checked in mode=\"dev\" only."
                     )
+                for line in lying:
+                    print(f"[bretzel] WARNING: Feature contract: {line}")
         await bretzel_startup(self)
         try:
             yield

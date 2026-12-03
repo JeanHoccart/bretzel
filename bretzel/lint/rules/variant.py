@@ -53,6 +53,7 @@ from collections.abc import Sequence
 
 from bretzel.lint.corpus import Module, catalogue, current, derived
 from bretzel.lint.report import Finding
+from bretzel.lint.rules._app_calls import ui_name
 from bretzel.lint.rules._theme_calls import component_maps, dict_items
 
 RULE = "value-outside-the-table"
@@ -170,9 +171,7 @@ def check(module: Module) -> list[Finding]:
         node
         for node in module.nodes
         if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and isinstance(node.func.value, ast.Name)
-        and node.func.value.id == "ui"
+        and ui_name(node) is not None
         and any(kw.arg in _RESOLVED_BY_THE_CORE for kw in node.keywords)
     ]
     if not calls:
@@ -184,8 +183,8 @@ def check(module: Module) -> list[Finding]:
 
     findings: list[Finding] = []
     for call in calls:
-        ui_name = call.func.attr  # type: ignore[union-attr]
-        theme_key = keys.get(ui_name)
+        name = ui_name(call)
+        theme_key = keys.get(name)
         if theme_key is None:
             continue  # helper, ou symbole inconnu : `unknown-kwarg` s'en charge
         for kw in call.keywords:
@@ -214,7 +213,7 @@ def check(module: Module) -> list[Finding]:
                     path=module.path,
                     line=kw.value.lineno,
                     message=(
-                        f"`ui.{ui_name}({prop}={value!r})`: no `{value}` "
+                        f"`ui.{name}({prop}={value!r})`: no `{value}` "
                         f"entry in the `{group}` table."
                     ),
                     hint=(

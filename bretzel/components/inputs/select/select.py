@@ -580,6 +580,9 @@ class Select(ChoiceCommands, FocusCommands, Component):
             opt_attrs: dict[str, Any] = {
                 "type": "button",
                 "role": "option",
+                # Out of the Tab order: the arrows move among the options,
+                # Tab leaves the field (ARIA listbox).
+                "tabindex": "-1",
                 # The form-data value the option represents — distinct
                 # from the user-facing label. Audit probes and any
                 # external automation tooling (visual regression

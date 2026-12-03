@@ -4,14 +4,14 @@ from bretzel.state import ClientState, PageState, field
 
 #: An address book: what the recipients' suggestions come from.
 CONTACTS = [
-    ("sophie.marchand@almadia.example", "Sophie Marchand"),
-    ("thomas.leroy@almadia.example", "Thomas Leroy"),
-    ("laura.petit@almadia.example", "Laura Petit"),
-    ("karim.benali@almadia.example", "Karim Benali"),
-    ("marc.dubois@almadia.example", "Marc Dubois"),
-    ("claire.martin@almadia.example", "Claire Martin"),
-    ("helpdesk@almadia.example", "Support informatique"),
-    ("rh@almadia.example", "Service RH"),
+    ("sophie.marchand@acme.example", "Sophie Marchand"),
+    ("thomas.leroy@acme.example", "Thomas Leroy"),
+    ("laura.petit@acme.example", "Laura Petit"),
+    ("karim.benali@acme.example", "Karim Benali"),
+    ("marc.dubois@acme.example", "Marc Dubois"),
+    ("claire.martin@acme.example", "Claire Martin"),
+    ("helpdesk@acme.example", "Support informatique"),
+    ("rh@acme.example", "Service RH"),
 ]
 
 #: What a valid typed value is, for a mail address.
@@ -31,7 +31,7 @@ class TagsInputPlayground(PageState):
     color:       str = field(default="primary")
     size:        str = field(default="md")
     variant:     str = field(default="surface")
-    initial:     str = field(default="sophie.marchand@almadia.example, pas-une-adresse")
+    initial:     str = field(default="sophie.marchand@acme.example, pas-une-adresse")
     classes:     str = field(default="")
     custom_id:   str = field(default="")
     aria_label:  str = field(default="")
@@ -44,7 +44,7 @@ class TagsInputPlayground(PageState):
 class Recipients(ClientState, persist="memory"):
     """The mail demo: À and Cc, two lists of addresses."""
 
-    to: list = field(default_factory=lambda: ["sophie.marchand@almadia.example"])
+    to: list = field(default_factory=lambda: ["sophie.marchand@acme.example"])
     cc: list = field(default_factory=list)
 
 

@@ -27,6 +27,19 @@ precedes an interpolation with no space:
   its own whole classes → ignored;
 - ``f"{base} p-4"`` → nothing precedes the interpolation → ignored.
 
+**A class cut across two adjacent literals** is the same failure with no
+interpolation at all. Python joins ``"bg-[linear-gradient(180deg,#7dcc3a_0%,"``
+and ``"#004d3e_100%)]"`` at compile time, so the HTML holds the whole
+class; the Tailwind scanner reads the SOURCE, token by token, and finds
+two halves that are no class. Three gradients of the Finexy mockup were
+lost that way, after a line-length wrap. The AST cannot see it — the
+join is already done in the ``Constant`` — so this half of the rule reads
+the token stream: two string tokens in a row whose cut falls inside an
+arbitrary value's ``[...]`` (``bg-[``, ``[mask-type:``), the right one
+going on with no space, are reported,
+anywhere in the module, since a class constant is cut exactly like a
+``classes=`` argument.
+
 The framework itself is allowed to write templates (``ring-{c}/40``):
 they go through ``resolve_slot`` and are harvested into the safelist by
 ``dynamic_color_shapes``. **An app does not have that bridge** — hence a
@@ -36,6 +49,9 @@ stricter rule here than the ``test_safelist_covers_theme_shapes`` gate.
 from __future__ import annotations
 
 import ast
+import io
+import re
+import tokenize
 
 from bretzel.lint.corpus import Module
 from bretzel.lint.report import Finding
@@ -79,8 +95,69 @@ def _completes_a_class(node: ast.JoinedStr) -> bool:
     return False
 
 
+#: The last word of a fragment that OPENS an arbitrary value: a utility
+#: with its ``-[`` (``bg-[``, ``dark:w-[``), or an arbitrary property
+#: (``[mask-type:``). A regex fragment (``"[a-z"``) is neither.
+_OPENS_A_VALUE = re.compile(r"-\[|^(?:\S*:)?\[[a-z-]+:")
+
+#: What may stand between two literals Python joins.
+_BETWEEN_LITERALS = frozenset({tokenize.NL, tokenize.COMMENT})
+
+
+def _cut_inside_a_value(left: str) -> bool:
+    """Does ``left`` end inside a class's ``[...]``?"""
+    word = left.rsplit(None, 1)[-1] if left.strip() else ""
+    return word.count("[") > word.count("]") and bool(_OPENS_A_VALUE.search(word))
+
+
+def cut_classes(source: str) -> list[int]:
+    """The lines where two adjacent string literals cut a class inside its
+    ``[...]`` — the left literal's line. Only plain string tokens are
+    read: an f-string ends the run (its interpolations are the other half
+    of the rule). A module with no ``[`` is not tokenized."""
+    if "[" not in source:
+        return []
+    found: list[int] = []
+    previous: tokenize.TokenInfo | None = None
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type in _BETWEEN_LITERALS:
+            continue
+        if token.type != tokenize.STRING:
+            previous = None
+            continue
+        # Evaluated only when it has a neighbour: most strings stand alone.
+        # The right literal must go on with the word: a space there is a
+        # cut between two words, whatever the left one left open (a CSS
+        # selector in a JavaScript string, `[class*="grid-cols-[56px"]`).
+        if previous is not None:
+            left, right = ast.literal_eval(previous.string), ast.literal_eval(token.string)
+            if (isinstance(left, str) and isinstance(right, str) and right[:1].strip()
+                    and _cut_inside_a_value(left)):
+                found.append(previous.start[0])
+        previous = token
+    return found
+
+
 def check(module: Module) -> list[Finding]:
-    findings: list[Finding] = []
+    findings: list[Finding] = [
+        Finding(
+            rule=RULE,
+            path=module.path,
+            line=line,
+            message=(
+                "a Tailwind class is cut across two adjacent string literals, "
+                "inside its `[...]`: Python joins them, so the HTML is right "
+                "and `bretzel dev` styles it (the browser reads the DOM), but "
+                "the production compiler reads the SOURCE and finds two "
+                "halves that are no class — the rule is never generated."
+            ),
+            hint=(
+                "Keep the class whole on one line (`# noqa: E501` if need "
+                "be), or cut the string between two classes, at a space."
+            ),
+        )
+        for line in cut_classes(module.source)
+    ]
     for node in module.nodes:
         if not isinstance(node, ast.Call):
             continue

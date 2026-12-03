@@ -12,7 +12,7 @@ from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression, ClientState, PageState, field
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 
 PATH = "/pie_chart"
@@ -159,13 +159,6 @@ def build_preview(state: PieChartPlayground):
         kwargs["visible"] = False
     kwargs["show_data"] = state.show_data
     return ui.pie_chart(dataset(state), **kwargs)
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 @refreshable

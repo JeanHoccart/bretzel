@@ -6,8 +6,8 @@ but the runtime keys a component's client state — an open menu, a
 ticked box — by ``bz-id``: it stays with the rank and lands on the
 neighbour. ``ui.each(items, key=...)`` names each child by its item.
 
-Jean, 2026-10-26: « il faut pas avertir à chaque fois que l'on a un
-for, il faut faire ça intelligemment ». Four zones, one action that
+The rule: warn only when the state actually moves, not at every loop.
+Four zones, one action that
 drops the first name, and one warning only — the four arms:
 
 - a ``for`` over the names, a popover in each: warns;
@@ -27,9 +27,9 @@ from starlette.testclient import TestClient
 from bretzel import Bretzel, page, refreshable, ui
 from bretzel.runtime.protocol import DATA_ZONE_HASH, HEADER_ZONES
 from bretzel.server.handlers import encode_action_id, sign_action
-from tests._carriers import zone_stamp
 from bretzel.state import AppState, field
-from tests._session import session_of
+from tests._carriers import zone_stamp
+from tests._session import proven, session_of
 
 _SECRET = "w" * 32
 _app = Bretzel(secret_key=_SECRET, mode="dev")
@@ -105,7 +105,7 @@ def stamp_of(html: str, zone) -> str:
 
 def test_only_a_moving_client_state_with_no_key_warns(client) -> None:
     html = client.get("/").text
-    held = ",".join(f"{zone.id}:{stamp_of(html, zone)}" for zone in ZONES)
+    held = proven(client, ",".join(f"{zone.id}:{stamp_of(html, zone)}" for zone in ZONES))
     action_id = encode_action_id(drop_first)
     ts = str(int(time.time()))
     with warnings.catch_warnings(record=True) as caught:

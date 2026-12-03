@@ -28,7 +28,7 @@ from bretzel.runtime import HEADER_PAGE_ID
 from bretzel.server.handlers import sign_action
 from bretzel.server.middleware.render_context import _is_navigation
 from bretzel.state import PageState, field
-from tests._session import session_of
+from tests._session import session_of, zones_header
 
 _SECRET = "n" * 32
 
@@ -77,7 +77,8 @@ def _plus(client: TestClient, html: str, page_id: str, current: str):
     url, args = match.group(1), ""  # « plus » ne prend pas d'argument
     return client.post(url, data={"_args": args}, headers={
         "X-Bz-Sig": sign_action(_app.config._action_key, url.rsplit("/", 1)[-1], args, session_id=session_of(client)),
-        HEADER_PAGE_ID: page_id, "HX-Request": "true", "HX-Current-URL": current})
+        HEADER_PAGE_ID: page_id, "HX-Request": "true", "HX-Current-URL": current,
+        **zones_header(html)})
 
 
 def test_a_boosted_navigation_starts_a_fresh_page_state() -> None:

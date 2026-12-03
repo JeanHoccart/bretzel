@@ -194,6 +194,9 @@ ROUTE_ICONS: Final[str] = f"{ROUTE_PREFIX}/icons"
 # SVG for its home screen. Cf. ``bretzel/static/``.
 ROUTE_FAVICON: Final[str] = f"{ROUTE_PREFIX}/favicon.svg"
 ROUTE_TOUCH_ICON: Final[str] = f"{ROUTE_PREFIX}/apple-touch-icon.png"
+# The default font, Inter, shipped with the package (``bretzel/static/fonts``)
+# and served from here, never from a font CDN.
+ROUTE_FONTS: Final[str] = f"{ROUTE_PREFIX}/fonts"
 ROUTE_ACTION: Final[str] = f"{ROUTE_PREFIX}/action"
 
 
@@ -271,6 +274,8 @@ PUBLIC_ASSET_ROUTES: Final[frozenset[str]] = frozenset({
     # so no icon, and nothing in the logs.
     ROUTE_FAVICON,
     ROUTE_TOUCH_ICON,
+    # The font, for the same reason: a sign-in page is set in it too.
+    f"{ROUTE_FONTS}/{{filename}}",
     # The manifest, for a reason of its own: the browser fetches it WITHOUT
     # the session cookies (a ``<link rel=manifest>`` has no credentials), so
     # even for a signed-in user a guard would answer the sign-in page and
@@ -349,6 +354,15 @@ DATA_ZONE_HASH: Final[str] = "data-bz-h"
 #: element, it changes with the HTML: a render that reads otherwise is a
 #: different version.
 DATA_ZONE_READS: Final[str] = "data-bz-r"
+
+#: The proof that the server drew this zone for this person: a signature
+#: of the zone's id bound to the user (the session when anonymous). The
+#: runtime presents it back with the id in :data:`HEADER_ZONES`
+#: (``id~proof:fingerprint:reads``), and the server redraws, after an
+#: action or a partial navigation, only the zones proven so. Without it,
+#: a client naming a zone — or omitting the header — got a zone of a page
+#: it may not open, rendered outside that page's checks.
+DATA_ZONE_PROOF: Final[str] = "data-bz-zp"
 
 # Viewport cookie — a client→server wire string, so it lives here (single
 # source, per this module's rule). Written pre-paint by the boot script

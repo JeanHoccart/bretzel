@@ -83,6 +83,7 @@ from typing import Any
 
 from bretzel.lint.corpus import Module
 from bretzel.lint.report import Finding
+from bretzel.lint.rules._app_calls import ui_name
 
 RULE = "class-duplicates-a-prop"
 
@@ -266,10 +267,7 @@ def check(module: Module) -> list[Finding]:
     calls = [
         node
         for node in module.nodes
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and isinstance(node.func.value, ast.Name)
-        and node.func.value.id == "ui"
+        if isinstance(node, ast.Call) and ui_name(node) is not None
     ]
     if not calls:
         return []
@@ -277,8 +275,8 @@ def check(module: Module) -> list[Finding]:
     judged = _judged()
     findings: list[Finding] = []
     for call in calls:
-        ui_name = call.func.attr  # type: ignore[union-attr]
-        families = judged.get(ui_name)
+        component = ui_name(call)
+        families = judged.get(component)
         if not families:
             continue
         keywords = {kw.arg: kw.value for kw in call.keywords if kw.arg}
@@ -299,7 +297,7 @@ def check(module: Module) -> list[Finding]:
             for family in families:
                 if token not in family.members:
                     continue
-                found = _finding(module, call, ui_name, family, token, keywords)
+                found = _finding(module, call, component, family, token, keywords)
                 if found is not None:
                     findings.append(found)
     return findings

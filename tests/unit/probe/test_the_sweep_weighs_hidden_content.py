@@ -1,7 +1,7 @@
 """Le balayage pèse ce que ``visible=`` cache, et les zones redessinées cachées.
 
-Mesuré sur Orga (2026-11-14) : la moitié de la page cachée par le
-``ClientState`` de la coque, et une liste compacte redessinée à chaque fil
+Le cas qu'il attrape : la moitié de la page cachée par le
+``ClientState`` d'une coque, et une liste compacte redessinée à chaque fil
 ouvert, panneau fermé — vert partout ailleurs.
 
 ⚠️ On exerce la DÉCISION, pas le navigateur, comme
@@ -35,7 +35,7 @@ def _load(page: int, by_visible: int, hidden: int | None = None) -> dict[str, An
 
 
 def test_a_heavy_hidden_branch_is_red_and_named() -> None:
-    # La coque d'Orga : 170 Ko cachés sur 338.
+    # Une coque : 170 Ko cachés sur 338.
     [(ok, detail)] = _verdicts(judge_loads, [("/", _load(338_000, 170_000))])
     assert not ok
     assert "disposition.panneau" in detail and "Boîte de réception" in detail

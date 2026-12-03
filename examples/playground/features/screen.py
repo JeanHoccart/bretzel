@@ -20,7 +20,7 @@ would have to drive.
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import PageState, field
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 PATH = "/screen"
 DEMO_PATH = "/screen-demo"
@@ -48,13 +48,6 @@ def server_changed(state: ScreenPlayground) -> None:
     # The dispatcher hydrates the changed control's value into
     # ``state``; the panel reads it, so it re-renders.
     pass
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 def filler(count: int, prefix: str = "Ligne") -> None:
@@ -134,8 +127,8 @@ def viewport_panel() -> None:
 
     with ui.hstack(gap="sm", align="center", wrap=True):
         ui.text('See it really mounted:', color="muted", size="sm")
-        ui.button("Ouvrir /screen-demo", href=DEMO_PATH, variant="outline",
-                  size="sm")
+        # The step of the selects above: one size per card.
+        ui.button("Ouvrir /screen-demo", href=DEMO_PATH, variant="outline")
 
 
 def page() -> None:

@@ -70,14 +70,15 @@ def dashboard() -> None:
             ui.bar_chart(data=[("Mon", 42), ("Tue", 58), ("Wed", 51),
                                ("Thu", 73), ("Fri", 66)],
                          color="primary", size="sm")
-        with ui.card(padding="md"), ui.vstack(gap="sm"):
+        # The goals spread over the height the chart beside them gives the row.
+        with ui.card(padding="md"), ui.vstack(gap="sm", justify="between", classes="h-full"):
             ui.text("Goals", weight="semibold")
-            ui.text("Quarterly revenue", size="sm", color="muted")
-            ui.progress(value=72, color="success")
-            ui.text("New customers", size="sm", color="muted")
-            ui.progress(value=45, color="info")
-            ui.text("Support backlog", size="sm", color="muted")
-            ui.progress(value=18, color="warning")
+            for goal, value, color in (("Quarterly revenue", 72, "success"),
+                                       ("New customers", 45, "info"),
+                                       ("Support backlog", 18, "warning")):
+                with ui.vstack(gap="xs"):
+                    ui.text(goal, size="sm", color="muted")
+                    ui.progress(value=value, color=color)
 
 
 def page() -> None:

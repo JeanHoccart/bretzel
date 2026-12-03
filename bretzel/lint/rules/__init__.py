@@ -21,15 +21,20 @@ from bretzel.lint.rules import (
     breadcrumb_by_hand,
     dialog_flag,
     forced_classes,
+    handler_parameters,
     handler_script,
     handlers,
     injection,
     kwargs,
+    label_by_hand,
     lifespan,
+    link_attrs,
     loop_state,
     nested_link,
     nested_page,
     partial_sizes,
+    render_callback,
+    server_choice,
     shape,
     shared_counter,
     sizes,
@@ -75,6 +80,9 @@ STATIC: dict[str, Rule] = {
     loop_state.RULE: loop_state.check,
     shared_counter.RULE: shared_counter.check,
     topics.RULE: topics.check,
+    # A choice bound to a server state with no action: the screen shows
+    # the new choice, the zones that read it stay on the old one.
+    server_choice.RULE: server_choice.check,
     tailwind.RULE: tailwind.check,
     # A colour no theme has (`border-base-300`): no rule in dev nor in
     # production, the property falls back to the text.
@@ -90,17 +98,25 @@ STATIC: dict[str, Rule] = {
     nested_link.RULE: nested_link.check,
     # The app idioms: nothing breaks, the app drifts
     # from the framework — a window opened by a round trip, a pill, a
-    # forced component, a breadcrumb drawn by hand.
+    # forced component, a breadcrumb drawn by hand, a toggle's words set
+    # beside it instead of in its label.
     dialog_flag.RULE: dialog_flag.check,
     badge_by_hand.RULE: badge_by_hand.check,
     forced_classes.RULE: forced_classes.check,
     breadcrumb_by_hand.RULE: breadcrumb_by_hand.check,
+    label_by_hand.RULE: label_by_hand.check,
     kwargs.RULE: kwargs.check,
     transport.RULE: transport.check,
     injection.RULE: injection.check,
     # A value pasted into a JavaScript on_* handler.
     handler_script.RULE: handler_script.check,
     handlers.RULE: handlers.check,
+    # Three that raise on the first click or render: a handler parameter
+    # nothing fills, a link attribute on an element that is no link, a
+    # `render=` callback that builds a component and returns none.
+    handler_parameters.RULE: handler_parameters.check,
+    link_attrs.RULE: link_attrs.check,
+    render_callback.RULE: render_callback.check,
 }
 
 __all__ = ("STATIC", "Rule")

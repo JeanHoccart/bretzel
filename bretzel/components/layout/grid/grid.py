@@ -114,7 +114,7 @@ class Grid(Component):
         # Validated HERE and not at render: a raise from ``render``
         # gives a stack with no frame of the caller, so it names the
         # accepted values without saying which of the page's N
-        # ``ui.grid`` is at fault. Same trade-off as ``Flex.grow``.
+        # ``ui.grid`` is at fault. Same trade-off as ``Flex``'s tables.
         if min_col is not None:
             self._min_col_class(min_col, self._min_col_table())
         self._check_cols(cols)

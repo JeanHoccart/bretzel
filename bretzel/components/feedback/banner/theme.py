@@ -39,8 +39,11 @@ BANNER_THEME: dict[str, Any] = {
         "message": "leading-relaxed",
         "actions": "shrink-0 inline-flex items-center gap-2 ms-auto",
         "close": (
+            # Its height comes from ``sizes``: that of the control a
+            # banner's actions take at that step, so the × lines up with
+            # the button beside it.
             "shrink-0 inline-flex items-center justify-center "
-            "rounded-selector p-1 cursor-pointer "
+            "rounded-selector cursor-pointer "
             "outline-none focus-visible:ring-2 "
             "focus-visible:ring-(--bz-focus) "
             # ``/80`` at rest, full colour on hover — the same
@@ -65,9 +68,10 @@ BANNER_THEME: dict[str, Any] = {
         "primary": {"root": "bg-primary-wash border-primary text-primary"},
     },
     "sizes": {
-        "sm": {"root": "py-2 text-xs", "title": "text-sm"},
-        "md": {"root": "py-3 text-sm", "title": "text-base"},
-        "lg": {"root": "py-4 text-base", "title": "text-lg"},
+        # ``close``: an ``xs`` / ``sm`` / ``md`` control's height.
+        "sm": {"root": "py-2 text-xs", "title": "text-sm", "close": "size-7"},
+        "md": {"root": "py-3 text-sm", "title": "text-base", "close": "size-8"},
+        "lg": {"root": "py-4 text-base", "title": "text-lg", "close": "size-10"},
     },
     # An auto-icon per semantic colour (like Alert's ``color_icons``) —
     # in the theme so it is overridable through ``Theme(components=…)``,

@@ -1,13 +1,17 @@
 """Default :class:`Table` theme.
 
-Clean tabular layout : soft border around the whole table, light header
-tint, and ONE opinionated row treatment — zebra stripes + a hover
+Clean tabular layout : soft border around the whole table, a neutral
+header, and ONE opinionated row treatment — a rule between rows + a hover
 highlight, always on. Matches the Card / Input radius family so it sits
 naturally next to the rest of the design system.
 
 No per-instance ``striped`` / ``hover`` / ``bordered`` / ``compact``
-props : striped + hover are the baked-in look, vertical rules go through
+props : rules + hover are the baked-in look, vertical rules go through
 a ``classes=`` override, and density uses the standard ``size=`` scale.
+
+The header is neutral (``bg-interface``), not tinted by ``color=``: a
+tinted band drew the eye before the data it names. Zebra stripes are
+gone too: with a rule under every row, they separated the rows twice.
 
 Slots :
 - ``root``     : the scroll container ``<div>`` wrapping the table — the
@@ -17,7 +21,7 @@ Slots :
   clipping columns or forcing the whole page wider. It is the component's
   TRUE root — ``id`` / ``classes=`` / ``attrs=`` / ``visible`` / ``tooltip``
   all land here.
-- ``table``    : the ``<table>`` element (``w-full`` + zebra + hover). Fills
+- ``table``    : the ``<table>`` element (``w-full`` + hover). Fills
   the wrapper when narrow ; grows past it (→ the wrapper scrolls) when the
   columns need more room than the viewport gives.
 - ``head``     : the ``<thead>`` row container
@@ -29,22 +33,21 @@ Slots :
   spacing, deliberately NOT sized so the size scale can't crush it)
 
 ``sizes`` drives the cell density (``sm`` / ``md`` / ``lg``) — padding
-lives here and is composed onto the head / body cells at render time
-(NOT as a root ``[&_td]`` modifier, which would also hit the empty
-cell's ``p-0``).
+lives here, one entry per cell slot, and ``compose_class`` lays it on
+the head / body cells like any slot's size (NOT as a root ``[&_td]``
+modifier, which would also hit the empty cell's ``p-0``). Through the
+composer, the app's ``slots={"cell": "px-2"}`` wins over it. Each step
+also gives the cells the HEIGHT of a control of the same step (``h-8`` / ``h-10`` / ``h-12``, a minimum on a table
+cell): the header row lines up with a search field or a filter button of
+that step above it, and a row holding a badge or a small button no longer
+stands taller than the header.
 
 Modifiers :
 - ``clickable``: cursor + select affordance for interactive rows
 
-The ``head`` background tint is colour-driven (``bg-<color>/5``) and so
-is computed at render time from the ``color`` prop, not baked here — it
-needs the live colour token (cf. ``Table.render``).
-
-⚠️ Hover vs striped specificity ("hover only on 1 row out of 2" bug) :
-the striped ``nth-child(even)`` and the ``hover`` selectors have EQUAL
-specificity (both 0,2,2), so on an even row the later source rule wins
-and striped beats hover — only ODD rows showed a hover. Fix : ``!important``
-on the hover so it wins on every row. (cf. traps.md.)
+``color=`` no longer paints the header: it is the bridge set on the root,
+echoed by a composed ``ui.pagination`` and by the datatable's active sort
+arrow.
 """
 
 from __future__ import annotations
@@ -64,20 +67,19 @@ TABLE_THEME: dict[str, Any] = {
             "border-(length:--bz-stroke) border-line rounded-box"
         ),
         # The ``<table>``. ``border-separate`` + zero spacing keeps the
-        # rounded corners clean. Zebra + hover are baked in (hover uses
-        # ``!important`` to beat the equal-specificity striped rule on even
-        # rows — see the module docstring). ``w-full`` fills the wrapper
-        # when narrow ; the intrinsic width takes over (→ scroll) when wide.
+        # rounded corners clean. Hover is baked in; the rows are told apart
+        # by the rule under each cell, not by stripes. ``w-full`` fills the
+        # wrapper when narrow ; the intrinsic width takes over (→ scroll)
+        # when wide.
         "table": (
             "w-full text-sm text-text "
             "border-separate border-spacing-0 "
-            "[&>tbody>tr:nth-child(even)]:bg-stripe "
-            "[&>tbody>tr:hover]:!bg-hover"
+            "[&>tbody>tr:hover]:bg-hover"
         ),
-        # Structural only — the colour tint (``bg-<color>/5``) is added
-        # at render time so the header follows the ``color`` prop.
-        "head": "",
-        # Padding is added per-size at render time (see ``sizes``).
+        # A neutral band: the header names the columns, it does not compete
+        # with them.
+        "head": "bg-interface",
+        # Padding comes from the size row (see ``sizes``).
         # ⚠️ NORMAL case: at 12 px, spaced capitals read markedly slower
         # than an ordinary word. What
         # separates a header from data is the WEIGHT and the colour — the
@@ -100,7 +102,7 @@ TABLE_THEME: dict[str, Any] = {
         # No fade on a row: sliding down a table, the previous row would
         # trail behind the pointer.
         "row": "",
-        # Padding is added per-size at render time (see ``sizes``).
+        # Padding comes from the size row (see ``sizes``).
         "cell": (
             "border-b-(length:--bz-stroke) border-line align-middle"
         ),
@@ -109,11 +111,17 @@ TABLE_THEME: dict[str, Any] = {
         # component owns its own spacing.
         "empty_cell": "p-0 border-b-(length:--bz-stroke) border-line",
     },
-    # Cell density — composed onto head / body cells at render time.
+    # Cell density — composed onto head / body cells.
+    # Keyed by slot, so ``compose_class`` lays each row on its cells and
+    # an app's ``slots={"head_cell": "px-3"}`` is merged over it, last.
+    # The vertical padding leaves a control of the step BELOW room to sit
+    # in a cell without growing the row (a ``sm`` button in an ``md``
+    # table): ``h-10`` less ``py-0.5`` twice and the 1 px rule still holds
+    # ``h-8``. Guarded by ``test_a_table_row_is_a_control_high``.
     "sizes": {
-        "sm": "px-3 py-1.5",
-        "md": "px-4 py-2.5",
-        "lg": "px-5 py-3.5",
+        step: {"head_cell": cells, "cell": cells}
+        for step, cells in (("sm", "h-8 px-3 py-0"), ("md", "h-10 px-4 py-0.5"),
+                            ("lg", "h-12 px-5 py-0.5"))
     },
     "modifiers": {
         # Clickable rows : the pointer affordance. Their text stays

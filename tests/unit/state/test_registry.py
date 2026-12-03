@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import decimal
 import hashlib
 from collections.abc import Awaitable
 
@@ -370,3 +371,40 @@ class TestClientHydration:
 # envelope is built by ``render/pipeline.py`` via
 # ``runtime.envelope.serialize_envelope`` (only ClientStates picked),
 # covered by tests/unit/render/test_pipeline.py + runtime/test_envelope.py.
+
+
+# ── A browser's value of an old type ────────────────────────────────────
+#
+# The browser keeps a ``persist="local"`` state across deploys and posts it
+# with every action. A value its field now refuses answered 500 to every
+# click of that visitor, for good: it now keeps the default, and the state
+# stays dirty so the response writes the default back over the browser's.
+
+
+class Prefs(ClientState):
+    size: int = field(default=2)
+    price: decimal.Decimal = field(default=decimal.Decimal("0"))
+    label: str = field(default="ok")
+
+
+class TestABrowserValueOfAnOldType:
+    def _hydrated(self, payload: dict) -> Prefs:
+        registry = StateRegistry(MemoryBackend(),
+                                 client_payload={"Prefs.default": payload})
+        with use_registry(registry):
+            return Prefs()
+
+    def test_a_refused_value_keeps_the_default_and_is_sent_back(self) -> None:
+        prefs = self._hydrated({"size": "md", "label": "kept"})
+        assert prefs.size == 2
+        assert prefs.label == "kept"
+        assert prefs._dirty is True
+
+    def test_a_decoder_refusal_is_a_refusal_too(self) -> None:
+        prefs = self._hydrated({"price": "12,50"})
+        assert prefs.price == decimal.Decimal("0")
+
+    def test_a_value_that_fits_is_not_sent_back(self) -> None:
+        prefs = self._hydrated({"size": "3"})
+        assert prefs.size == 3
+        assert prefs._dirty is False

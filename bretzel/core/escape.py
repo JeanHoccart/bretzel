@@ -159,10 +159,11 @@ _EMPTY_IS_A_BUG: Final[frozenset[str]] = frozenset(
 
 #: Attributes whose value is a URL the browser FOLLOWS or LOADS. A
 #: ``javascript:`` URL there is script: ``ui.link("Site", href=website)``
-#: with a website a user typed would run it on click.
+#: with a website a user typed would run it on click. ``data-bz-href`` is
+#: the address a table row follows on click (``rowLink``, ``bridge.js``).
 URL_ATTRS: Final[frozenset[str]] = frozenset(
     {"href", "src", "action", "formaction", "xlink:href", "poster", "data",
-     "background", "cite"}
+     "background", "cite", "data-bz-href"}
 )
 #: The characters up to the space: browsers drop them from a URL before
 #: reading its scheme (``java\tscript:`` is ``javascript:``).
@@ -177,28 +178,50 @@ def is_script_url(value: str) -> bool:
     return _URL_BLANKS.sub("", value).lower().startswith(("javascript:", "vbscript:"))
 
 
+#: What ends an attribute's name for an HTML parser (whitespace, a quote,
+#: ``>``, ``/``, ``=``, a control character): written inside a name, it
+#: starts a new attribute.
+_NOT_IN_A_NAME = re.compile(r"[\s\"'>/=\x00-\x1f\x7f]")
+
+
+@lru_cache(maxsize=1024)
+def _check_name(name: str) -> None:
+    """Refuse ``name`` unless it is one — remembered: an app writes the
+    same few names on every element (a refused one is not cached)."""
+    if not name or _NOT_IN_A_NAME.search(name):
+        raise ValueError(f"{name!r} is not an HTML attribute name.")
+
+
 def serialize_attrs(attrs: Mapping[str, Any]) -> str:
     """Serialize HTML attributes into a leading-space string.
 
     A URL attribute holding a script URL is left out: an ``<a>`` without
     ``href`` is not a link, the honest rendering of one that must not be
-    followed."""
+    followed.
+
+    A name is refused when it is not one: built from a value
+    (``attrs={f"data-{col}": v}`` over a CSV header), ``x onmouseover=…``
+    would write a live handler — the reason ``serialize`` checks tag
+    names."""
     parts: list[str] = []
     base = _base_path.current()
     for name, value in attrs.items():
+        _check_name(name)
         if value is None or value is False:
-            continue
-        if base and name in _base_path.BASED_ATTRS and isinstance(value, str):
-            value = _base_path.with_base(value, base)
-        if value == "" and name in _EMPTY_IS_A_BUG:
-            continue
-        if name in URL_ATTRS and isinstance(value, str) and is_script_url(value):
             continue
         if value is True:
             parts.append(name)
             continue
-        escaped = escape_attr(str(value))
-        parts.append(f'{name}="{escaped}"')
+        # Judged as written: a URL object (pydantic ``AnyUrl``,
+        # ``httpx.URL``) is the same ``javascript:`` once in the page.
+        text = str(value)
+        if base and name in _base_path.BASED_ATTRS:
+            text = _base_path.with_base(text, base)
+        if text == "" and name in _EMPTY_IS_A_BUG:
+            continue
+        if name in URL_ATTRS and is_script_url(text):
+            continue
+        parts.append(f'{name}="{escape_attr(text)}"')
     if not parts:
         return ""
     return " " + " ".join(parts)

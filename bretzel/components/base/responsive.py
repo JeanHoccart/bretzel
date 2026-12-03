@@ -145,3 +145,30 @@ def reject_stray_breakpoints(
         f"— branch it in your layout with ``if Screen().is_mobile:``, "
         f"which says the same thing without a second way of saying it."
     )
+
+
+def refuse_a_stray_shape(
+    owner: str, prop: str, value: Any, responsive_props: frozenset[str]
+) -> None:
+    """A value whose SHAPE the prop does not take: we say so, at construction.
+
+    Two shapes, one crossing (``Component.__init__``, every literal kwarg):
+
+    - a step dict on a prop that is not graded — :func:`reject_stray_breakpoints`;
+    - a ``size=`` that is not text. A step is NAMED: ``size=["sm"]`` died
+      on ``unhashable type: 'list'`` in the render's table lookup, and
+      ``size=2`` rendered at no size at all, because ``_size_key`` reads
+      a non-``str`` as "no step". Not ``None`` (the default step), and
+      not a binding — that one is checked on its value, in the render.
+      No component grades its size, so the dict case is the first one.
+
+    Here and not in ``refuse_a_value_off_the_table``: that refusal runs
+    after the render, and a list never got there.
+    """
+    reject_stray_breakpoints(owner, prop, value, responsive_props)
+    if prop == "size" and value is not None and not isinstance(value, str):
+        raise ComponentUsageError(
+            f"{owner}(size={value!r}): a size is a step NAME, a string "
+            f"such as ``\"sm\"`` or ``\"md\"``. Anything else would render "
+            f"the component at no size, without a word."
+        )

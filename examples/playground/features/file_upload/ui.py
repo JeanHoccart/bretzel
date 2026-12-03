@@ -26,7 +26,7 @@ from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 from examples.playground.features.file_upload.state import (
     COLORS,
     FileUploadClient,
@@ -113,13 +113,6 @@ def build_preview(state: FileUploadPlayground):
     if state.visible == "off":
         kwargs["visible"] = False
     return ui.file_upload(**kwargs)
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 # ─────────────────────────────────────────────────────────────────

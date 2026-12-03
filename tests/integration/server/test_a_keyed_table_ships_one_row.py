@@ -20,7 +20,7 @@ from bretzel.render.decorators.refreshable import state_qualname
 from bretzel.runtime.protocol import DATA_ZONE_HASH, HEADER_ZONE_BASES, HEADER_ZONES
 from bretzel.server.handlers import encode_action_id, sign_action
 from bretzel.state import Topic, reads
-from tests._session import session_of
+from tests._session import proven, session_of
 from tests.integration.server._refetch import refetch_url
 
 _SECRET = "x" * 32
@@ -92,7 +92,7 @@ def act(client: TestClient, fn, held: str | None):
     response = client.post(
         f"/_bretzel/action/{action_id}",
         headers={"X-Bz-Sig": sig, "X-Bz-Ts": ts,
-                 HEADER_ZONES: f"{tickets.id}:{held}" if held else tickets.id},
+                 HEADER_ZONES: proven(client, f"{tickets.id}:{held}" if held else tickets.id)},
         data={"_args": ""},
     )
     assert response.status_code in (200, 204), response.text[:200]
@@ -148,7 +148,7 @@ def test_a_refetch_patches_the_row(client) -> None:
     TICKETS[7] = "closed"
     response = client.get(
         refetch_url(_app, client, tickets.zone_qualname),
-        headers={HEADER_ZONES: f"{tickets.id}:{held}"},
+        headers={HEADER_ZONES: proven(client, f"{tickets.id}:{held}")},
     )
     assert response.status_code == 200
     assert "closed" in response.text and response.text.count("open") == 0

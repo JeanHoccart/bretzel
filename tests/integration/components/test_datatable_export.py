@@ -30,13 +30,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from bretzel import Bretzel, page, refreshable, ui
-from bretzel.state import field
 from bretzel.components import Datatable, DatatableState, Query, apply_query
 from bretzel.components.base import ComponentUsageError
 from bretzel.components.base.testing import render_isolated
 from bretzel.runtime import HEADER_PAGE_ID
 from bretzel.server.handlers import sign_action
-from tests._session import session_of
+from bretzel.state import field
+from tests._session import session_of, zones_header
 
 _SECRET = "x" * 32
 
@@ -172,7 +172,7 @@ def _page_id(html: str) -> str:
     return match.group(1)
 
 
-def _post(client: TestClient, url: str, args: str, page_id: str,
+def _post(client: TestClient, url: str, args: str, html: str,
           extra: dict | None = None):
     """Fire one action, carrying the page identity like a real client."""
     action_id = url.rsplit("/", 1)[-1]
@@ -180,7 +180,8 @@ def _post(client: TestClient, url: str, args: str, page_id: str,
         url,
         headers={
             "X-Bz-Sig": sign_action(_app.config._action_key, action_id, args, session_id=session_of(client)),
-            HEADER_PAGE_ID: page_id,
+            HEADER_PAGE_ID: _page_id(html),
+            **zones_header(html),
         },
         data={"_args": args, **(extra or {})},
     )
@@ -221,7 +222,6 @@ class TestExportFollowsTheQuery:
         of this bug — you hand someone rows they had filtered out."""
         with TestClient(_app) as client:
             html = client.get("/").text
-            page_id = _page_id(html)
             url = _export_url(html)
             assert len(_rows_of(client.get(url).text)) == 1 + 5
 
@@ -233,7 +233,7 @@ class TestExportFollowsTheQuery:
             # ecrit sur cet input.
             toggle_url, toggle_args = _find_action(html, "apply_filter")
             swapped = _post(
-                client, toggle_url, toggle_args, page_id,
+                client, toggle_url, toggle_args, html,
                 {"bz_dt_filter__People__status": '["open"]'},
             )
 
@@ -251,14 +251,13 @@ class TestExportFollowsTheQuery:
     def test_sort_order_reaches_the_file(self) -> None:
         with TestClient(_app) as client:
             html = client.get("/").text
-            page_id = _page_id(html)
             url = _export_url(html)
             assert _rows_of(client.get(url).text)[1].startswith("1,")
 
             # Sort by name descending : Lise Meitner leads.
             sort_url, sort_args = _find_action(html, "sort_by", "name")
-            _post(client, sort_url, sort_args, page_id)          # asc
-            swapped = _post(client, sort_url, sort_args, page_id)  # desc
+            _post(client, sort_url, sort_args, html)          # asc
+            swapped = _post(client, sort_url, sort_args, html)  # desc
 
             first = _rows_of(client.get(_export_url(swapped.text)).text)[1]
         assert "Lise Meitner" in first, f"got {first!r}"

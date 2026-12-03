@@ -128,6 +128,15 @@ class TestDerivedControls:
         assert 'bz-attr:disabled="_atStart()"' in out
         assert 'bz-attr:disabled="_atEnd()"' in out
 
+    def test_arrows_show_on_hover_only(self) -> None:
+        out = _html(slides=5)
+        # Posées sur les slides, des flèches toujours visibles en cachent
+        # le bord : cachées et inertes au repos, elles se montrent au
+        # survol du carousel (jamais au toucher) et au focus clavier.
+        # Le comportement se mesure au navigateur
+        # (``tests/runtime_js/test_carousel_arrows_show_on_hover.py``).
+        assert "pointer-fine:group-hover/carousel:not-disabled:opacity-100" in out
+
     def test_dots_only_when_per_view_is_one(self) -> None:
         assert "Go to slide 1" in _html(slides=6, per_view=1)
         # Une puce dit « il y a N slides, tu es à la k-ième » : avec 3
@@ -146,6 +155,13 @@ class TestDerivedControls:
         # Anti-flash : la puce active est juste au premier paint.
         assert 'data-selected="true"' in out
         assert 'bz-attr:data-selected' in out
+        # Les puces lisent la slide visée (carousel.js), DÉCLARÉE pour
+        # qu'elles s'y abonnent au scan. Semée d'une constante, puis
+        # recopiée de la valeur au bz-init : un re-rendu en plein
+        # glissement ne la ramène pas à la slide du serveur.
+        assert "_selected === 2" in out
+        assert "_selected: 0," in out.split("bz-data=")[1]
+        assert "_selected = Number(_read()) || 0" in out
 
 
 class TestPerView:

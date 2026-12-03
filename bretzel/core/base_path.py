@@ -20,6 +20,11 @@ several apps can share a process (the tests do), and an app without a
 An address that is NOT a path of this site is left alone: a full URL
 (``https://…``) is how an app points at another one, including a sibling
 under the same host.
+
+The cookies stay at ``Path=/``: apps under one host that share a sign-in
+read each other's. So apps under one host share their ``secret_key`` too —
+with two keys, each one's session cookie is refused by the other and
+replaced, and visiting one signs you out of the other.
 """
 
 from __future__ import annotations
@@ -40,6 +45,7 @@ _LOOPBACK: Final[frozenset[str]] = frozenset({"localhost", "127.0.0.1", "::1"})
 BASED_ATTRS: Final[frozenset[str]] = frozenset({
     "href", "src", "action", "formaction", "poster",
     "hx-get", "hx-post", "hx-put", "hx-patch", "hx-delete", "hx-push-url",
+    "data-bz-href",  # a table row the runtime follows (``rowLink``)
 })
 
 

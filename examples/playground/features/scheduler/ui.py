@@ -14,7 +14,7 @@ import datetime as dt
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 from examples.playground.features.scheduler.logic import (
     agenda_changed,
     agenda_next,
@@ -111,13 +111,6 @@ def build_preview(state: SchedulerPlayground) -> dict:
     if state.visible == "off":
         kwargs["visible"] = False
     return kwargs
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 @refreshable
@@ -223,10 +216,11 @@ def agenda() -> None:
     with ui.hstack(justify="between", align="center", wrap=True, gap="md"):
         ui.heading(f"{shown:%B %Y}", level=3)
         with ui.hstack(gap="xs", align="center"):
-            ui.icon_button("chevron-left", variant="ghost", tooltip="Previous",
+            # The step of « Today » between them: one height on the line.
+            ui.icon_button("chevron-left", variant="ghost", size="sm", tooltip="Previous",
                            on_click=agenda_previous)
             ui.button("Today", variant="outline", size="sm", on_click=agenda_today)
-            ui.icon_button("chevron-right", variant="ghost", tooltip="Next",
+            ui.icon_button("chevron-right", variant="ghost", size="sm", tooltip="Next",
                            on_click=agenda_next)
     with ui.hstack(justify="between", align="center", wrap=True, gap="md"):
         ui.toggle_group(value=state.view, options=[(v, v) for v in VIEWS],

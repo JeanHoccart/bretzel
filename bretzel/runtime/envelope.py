@@ -28,11 +28,13 @@ retention durations, managed by the registry and the backend.
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Iterable, Mapping
 from typing import Any, NotRequired, TypedDict
 
 from bretzel.core.base_path import with_base
 from bretzel.core.escape import escape_inline_json
+from bretzel.core.form_fields import FormFields, every_value
 from bretzel.runtime import protocol
 from bretzel.state.persistence.client_bridge import full_field_dict, instance_key
 from bretzel.state.scopes.client import ClientState
@@ -148,6 +150,31 @@ def build_envelope(
     )
 
 
+def _wire_json(payload: Any) -> str:
+    """``payload`` as JSON the browser's ``JSON.parse`` reads.
+
+    Python writes ``NaN``, ``Infinity`` and ``-Infinity`` by default, and
+    they are not JSON: one ``float("inf")`` in a ``ClientState`` (a « no
+    record yet » sentinel, the mean of an empty selection) made the whole
+    envelope unreadable — no client state for ANY state of the page, no
+    CSRF token, no page id, no live updates — and a patch carrying one was
+    dropped whole. JSON has no such numbers: they reach the browser as
+    ``null``, like a missing value.
+    """
+    return json.dumps(_finite(payload), ensure_ascii=False, separators=(",", ":"),
+                      allow_nan=False)
+
+
+def _finite(value: Any) -> Any:
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _finite(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_finite(v) for v in value]
+    return value
+
+
 def serialize_envelope(
     client_states: Iterable[ClientState],
     csrf_token: str,
@@ -157,16 +184,9 @@ def serialize_envelope(
     address: str = "",
 ) -> str:
     """Render the complete ``<bz-envelope>…</bz-envelope>`` tag."""
-    payload = escape_inline_json(
-        json.dumps(
-            build_envelope(
-                client_states, csrf_token,
-                endpoints=endpoints, page_id=page_id, address=address,
-            ),
-            ensure_ascii=False,
-            separators=(",", ":"),
-        )
-    )
+    payload = escape_inline_json(_wire_json(build_envelope(
+        client_states, csrf_token, endpoints=endpoints, page_id=page_id, address=address,
+    )))
     tag = protocol.ENVELOPE_TAG_NAME
     return f"<{tag}>{payload}</{tag}>"
 
@@ -221,9 +241,7 @@ def serialize_patch(
     payload = build_patch(client_states, include_unchanged=include_unchanged)
     if not payload["patches"] and not payload.get("config"):
         return ""
-    body = escape_inline_json(
-        json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    )
+    body = escape_inline_json(_wire_json(payload))
     tag = protocol.PATCH_TAG_NAME
     return f"<{tag}>{body}</{tag}>"
 
@@ -290,14 +308,23 @@ def parse_client_payload(
     A field is treated as client state iff it has exactly two dots AND
     its first segment starts uppercase (class-name convention) — plain
     handler args like ``user.email`` or dotted ids stay untouched.
+
+    A name sent several times (``core/form_fields.py``): a client-state
+    field gets the list — the bridge ships a ``list`` field one element
+    per entry, and nothing else of the store repeats; the handler args
+    keep every value aside, for a reader that declares a sequence.
     """
+    repeated = getattr(form_data, "repeated", {})
     client_state: dict[tuple[str, str], dict[str, Any]] = {}
-    handler_args: dict[str, Any] = {}
+    handler_args = FormFields()
     for raw_key, value in form_data.items():
         parts = raw_key.split(".")
         if len(parts) == 3 and parts[0][:1].isupper():
             cls_name, instance_key, field = parts
-            client_state.setdefault((cls_name, instance_key), {})[field] = value
+            client_state.setdefault((cls_name, instance_key), {})[field] = (
+                every_value(form_data, raw_key) if raw_key in repeated else value)
         else:
             handler_args[raw_key] = value
+            if raw_key in repeated:
+                handler_args.repeated[raw_key] = every_value(form_data, raw_key)
     return client_state, handler_args

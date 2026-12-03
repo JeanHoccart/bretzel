@@ -158,10 +158,10 @@ def show_attrs(open_expr: str, initial_open: bool) -> dict[str, Any]:
     compiled in the browser; prod: after a partial-nav morph, while the
     inserted subtree gets styled). At that instant the backdrop goes from
     an unstyled state (``static``, ``opacity:1``, ``visible``) to ``fixed
-    inset-0 bg-black/50 backdrop-blur-sm`` + ``opacity:0``. The styling
+    inset-0 bg-backdrop`` + ``opacity:0``. The styling
     applies all at once, but ``opacity`` and ``visibility`` are inside a
     ``transition ... 200ms``: they ANIMATE from their unstyled value.
-    Result: a full-screen blurred veil fading out over 200 ms on every
+    Result: a full-screen veil fading out over 200 ms on every
     page carrying a dialog / drawer. The marker lets the shell declare
     the closed state BEFORE the first paint: the values no longer move
     when the sheet arrives, so no transition starts.
@@ -215,13 +215,12 @@ def _dispatch_arm(open_expr: str) -> str:
 
 
 def modal_root_effect(open_expr: str) -> str:
-    """Root ``bz-effect`` (modal overlays) : scroll lock + dispatch."""
+    """Root ``bz-effect`` (modal overlays): report to the stack of open
+    modals (``$bz.helpers.modal``: scroll lock, paint and Escape order) +
+    dispatch."""
     return (
         f"((v) => {{ "
-        f"if (v && !$el._bzLock) {{ "
-        f"$el._bzLock = $bz.helpers.scrollLock(); }} "
-        f"else if (!v && $el._bzLock) {{ "
-        f"$el._bzLock(); $el._bzLock = null; }} "
+        f"$bz.helpers.modal($el, v); "
         f"{_dispatch_arm(open_expr)} "
         f"}})(!!({open_expr}))"
     )

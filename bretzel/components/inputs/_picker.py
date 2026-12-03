@@ -85,8 +85,8 @@ def field_text_pill(pill_class: str, field_classes: str) -> str:
 
     The badge's own step sets the tag's box (padding, height) and its text
     one step smaller than a field's: 12 px beside 14 px of typing at ``sm``.
-    Jean, on Orga's recipients: the letters of a tag are always the size of
-    the text typed in its field. So the tag takes the field's ``text-*``
+    The rule: the letters of a tag are always the size of the text typed
+    in its field. So the tag takes the field's ``text-*``
     (read in the field's size row). The badge's ``h-*`` and line height do
     not move: the taller line overflows the box evenly, unclipped — a
     ``leading-none`` there let the label's ``truncate`` clip descenders.

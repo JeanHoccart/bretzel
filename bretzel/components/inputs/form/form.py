@@ -95,11 +95,19 @@ def upload_limits(
 def named_controls(nodes: tuple[Node, ...] | list[Node]) -> set[str]:
     """The ``name`` of every control under these nodes — what the form
     will send. Wire fields (``_``-prefixed) are not controls; a ``name``
-    inside raw HTML is not read: the framework did not render it."""
+    inside raw HTML is not read: the framework did not render it.
+
+    A field rendered ``disabled`` — every named element under a disabled
+    component is (``universals.disable_what_it_holds``) — is not sent, so
+    it is not signed: a forged post cannot write what the page showed
+    read-only. A ``disabled=`` bound to the client (``bz-attr:``) can be
+    lifted in the browser, and stays signed."""
     names: set[str] = set()
     for node in nodes:
         attrs = getattr(node, "attrs", None) or {}
         name = attrs.get("name")
+        if attrs.get("disabled") is True:
+            continue
         if isinstance(name, str) and name and not name.startswith("_"):
             names.add(name)
         names |= named_controls(getattr(node, "children", None) or ())
@@ -119,7 +127,32 @@ def rendered_actions(attrs: dict[str, Any], nodes: tuple[Node, ...] | list[Node]
 
 
 class Form(Component):
-    """HTML form wrapper. Children are added via ``with`` block."""
+    """HTML form wrapper. Children are added via ``with`` block.
+
+    What ``on_submit`` receives — the handler takes what it names:
+
+    - a parameter typed with a state (``def save(form: Draft)``): the
+      state, filled from the controls the form rendered on it
+      (``ui.input(value=draft.title)`` sends ``Draft.title``);
+    - a plain parameter (``def save(title: str, count: int = 0)``): the
+      field of that name, converted to the annotation — a ``name=`` the
+      app wrote, or the one ``<State>.title`` sent (two states sending a
+      ``title`` is refused: take the states);
+    - ``functools.partial(save, row_id)``: the bound arguments first.
+
+    ::
+
+        class Draft(PageState):
+            title: str = field(default="")
+
+        def save(form: Draft) -> None:
+            print(form.title)
+
+        draft = Draft()
+        with ui.form(on_submit=save):
+            ui.input(value=draft.title)
+            ui.button("Save", type="submit")
+    """
 
     THEME: ClassVar[dict[str, Any]] = FORM_THEME
     THEME_KEY: ClassVar[str] = "form"

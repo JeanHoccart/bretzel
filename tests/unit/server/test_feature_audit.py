@@ -160,17 +160,35 @@ def test_a_lying_contract_stops_the_app_in_dev(shop_app) -> None:
     assert "stock.unused" not in said          # advice, not an error
 
 
-def test_production_never_refuses_to_start_over_a_contract(shop_app) -> None:
+@pytest.mark.parametrize("debug", [False, True])
+def test_production_never_refuses_to_start_over_a_contract(shop_app, debug, capsys) -> None:
+    """``debug`` is diagnostics, not a mode: in production it SAYS what lies."""
     from starlette.testclient import TestClient
 
     from bretzel import Bretzel
 
     pkg, _root, _features = shop_app
     mods = [sys.modules[f"{pkg}.features.{n}"] for n in ("extra", "stock", "shop")]
-    app = Bretzel(secret_key="p" * 64, mode="prod")
+    app = Bretzel(secret_key="p" * 64, mode="prod", debug=debug)
     app.include(*mods)
     with TestClient(app) as client:
         assert client.get("/shop").status_code == 200
+    said = capsys.readouterr().out
+    assert ("Feature contract: shop imports stock" in said) is debug, said
+
+
+def test_dev_refuses_a_lying_contract_without_debug(shop_app) -> None:
+    from starlette.testclient import TestClient
+
+    from bretzel import Bretzel
+    from bretzel.server.feature import FeatureError
+
+    pkg, _root, _features = shop_app
+    mods = [sys.modules[f"{pkg}.features.{n}"] for n in ("extra", "stock", "shop")]
+    app = Bretzel(secret_key="p" * 64, mode="dev", debug=False)
+    app.include(*mods)
+    with pytest.raises(FeatureError), TestClient(app):
+        pass
 
 
 @pytest.fixture(scope="module")

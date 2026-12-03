@@ -41,6 +41,11 @@ TAGS_INPUT_THEME: dict[str, Any] = {
             "flex flex-wrap items-center gap-1 flex-1 min-w-0 "
             "overflow-x-hidden overflow-y-auto"
         ),
+        # Out of focus, tags that would take more than one line fold into
+        # one line of names (``summary``); the row stays laid out, out of
+        # the flow and clipped, so the browser still tells where it wraps.
+        "summary": "flex-1 min-w-0 truncate",
+        "tags_row_folded": "absolute inset-x-0 h-0",
         # Added to the badge's classes. Invalid: the error colours, the
         # reason in the tag's tooltip. Selected: the first Backspace on an
         # empty field selects the last tag, the second removes it.

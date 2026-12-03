@@ -35,6 +35,7 @@ uptime.
 from __future__ import annotations
 
 import fnmatch
+import json
 import threading
 import time
 from collections.abc import AsyncIterator
@@ -44,9 +45,21 @@ from typing import Any
 
 @dataclass
 class _Entry:
-    """A stored payload with optional Unix-time expiry."""
+    """A stored payload with optional Unix-time expiry.
 
-    data: dict[str, Any]
+    The payload is kept as JSON TEXT, as SQLite and Redis keep it, and not
+    as the objects a request handed over. Kept as objects, the store shared
+    them with every request that read them: a nested edit (``items[0]["qty"]
+    = 99``) wrote into the stored row before any commit, so an action that
+    raised kept it; a value read during a render (a ``_BoundStr`` holding
+    the state instance that read it) copied into an ``AppState`` went to
+    other sessions as that object; and ``dict[int, …]`` keys came back as
+    ints here, as strings everywhere else. Text has none of that: each read
+    is a fresh document, and what JSON cannot hold is refused at write
+    time, as the other stores refuse it.
+    """
+
+    text: str
     expires_at: float | None  # ``None`` → never expires
 
 
@@ -130,9 +143,9 @@ class MemoryBackend:
             # Lazy expiry — drop on read.
             self._data.pop(full_key, None)
             return None
-        # Defensive copy : mutations on the returned dict mustn't leak
-        # back into the store.
-        return dict(entry.data)
+        # A fresh document at each read: nothing the request does to it
+        # reaches the store before a save.
+        return json.loads(entry.text)
 
     async def save(
         self,
@@ -154,7 +167,7 @@ class MemoryBackend:
                 return
             expires_at = None if ttl is None else time.time() + ttl
             self._data[full_key] = _Entry(
-                data=dict(data), expires_at=expires_at
+                text=json.dumps(data), expires_at=expires_at
             )
 
     async def merge(
@@ -221,7 +234,7 @@ class MemoryBackend:
             else:
                 expires_at = None
             self._data[full_key] = _Entry(
-                data=document, expires_at=expires_at
+                text=json.dumps(document), expires_at=expires_at
             )
 
     # ── Verrou ──────────────────────────────────────────────────────────

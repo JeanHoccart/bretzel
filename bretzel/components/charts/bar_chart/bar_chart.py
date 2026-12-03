@@ -70,7 +70,7 @@ from bretzel.components.charts.reference import (
     render_x_reference_lines,
     vertical_rule,
 )
-from bretzel.components.charts.series import Series, bad_point, coloured_slot, with_series
+from bretzel.components.charts.series import Series, bad_point, coloured_slot, finite, with_series
 from bretzel.core.tree import Element
 from bretzel.core.tree import TextNode as TextNode
 from bretzel.render import text
@@ -542,7 +542,7 @@ def _bar(item: Any) -> tuple[str, float]:
     """A ``(label, value)`` pair — or the error that says so."""
     try:
         if isinstance(item, (tuple, list)) and len(item) == 2:
-            return (str(item[0]), float(item[1]))
+            return (str(item[0]), finite(item[1]))
     except (TypeError, ValueError):
         pass
     raise bad_point("BarChart", item, "a (label, value) pair, value a number")

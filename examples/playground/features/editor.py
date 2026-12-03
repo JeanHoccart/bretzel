@@ -16,14 +16,14 @@ from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression, ClientState, PageState, field
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 PATH = "/editor"
 
 VARIANTS = ["surface", "ghost"]
 
 SAMPLE = (
-    "Bonjour Jean,\\\n"
+    "Bonjour Camille,\\\n"
     "Voici le point de la semaine, en **trois choses** :\n"
     "\n"
     "- la *rentrée* est calée au 3 septembre ;\n"
@@ -161,13 +161,6 @@ def build_preview(state: EditorPlayground):
         if state.tool:
             ui.editor_tool("Demander à Claude", icon="sparkles", on_click=log_tool)
     return editor
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 @refreshable

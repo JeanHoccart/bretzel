@@ -79,10 +79,10 @@ def refuse_a_value_off_the_table(component: Any) -> None:
     A typo would not raise, would not show, and could not be seen in review.
 
     Yet the repository already applies this rule and writes it:
-    ``bretzel describe`` says of ``ui.flex``'s ``grow=`` that the "table
-    is CLOSED, and a value outside it RAISES: it would render the empty
-    string, so a dead kwarg". It is the same sentence, applied to the
-    catalogue's two most frequent props.
+    ``ui.flex``'s tables (``align=``, ``justify=``…) are CLOSED, and a
+    value outside them RAISES: it would render the empty string, so a dead
+    kwarg. It is the same sentence, applied to the catalogue's two most
+    frequent props.
 
     Two abstentions, each deliberate: we only raise if the legal values
     are KNOWABLE (cf. below), and a non-``str`` value — a step dict, a

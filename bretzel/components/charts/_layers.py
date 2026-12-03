@@ -15,6 +15,7 @@ Three layers, shared by the charts:
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from datetime import datetime
 from typing import Any
 
 from bretzel.components.base import reject_component
@@ -26,9 +27,10 @@ from bretzel.components.charts._svg import (
     compute_ticks,
     compute_time_ticks,
     format_value,
+    is_month_ticks,
     localized_attr,
 )
-from bretzel.components.charts.series import Series
+from bretzel.components.charts.series import Series, month_label
 from bretzel.core.tree import Element
 from bretzel.core.tree import TextNode as TextNode
 from bretzel.render import text
@@ -384,9 +386,14 @@ def render_x_axis_labels(
         t for t in compute_ticks(xmin, xmax, target_count=5, whole=whole_x)
         if xmin <= t <= xmax]
     label_cls = slot("axis_label")
+    # Ticks on firsts of months are named by their month (« Oct 2025 »),
+    # unless the caller wrote their own format.
+    by_month = (timed is not None and getattr(x_format, "automatic", False)
+                and is_month_ticks(ticks))
     children: list[Element] = []
     for tick in ticks:
-        label = format_value(tick, x_format, x_unit)
+        label = (month_label(datetime.fromtimestamp(tick)) if by_month
+                 else format_value(tick, x_format, x_unit))
         children.append(Element(tag="text", attrs={
             "class": label_cls,
             "x": _pct(x_scale(tick)),

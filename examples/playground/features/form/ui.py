@@ -34,14 +34,7 @@ from examples.playground.features.form.state import (
     ProfileForm,
     SignupForm,
 )
-from examples.playground.features.inspection import emitted_html_block
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
+from examples.playground.features.inspection import control, emitted_html_block
 
 
 def parse_extra_attrs(blob: str) -> dict:

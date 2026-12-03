@@ -1,9 +1,8 @@
 """A ``ui.table`` row is rebuilt only when something it depends on moved.
 
 When an action redraws a list, the rows that did not move are taken back as
-their last render in this session gave them (``render/row_memo.py``) —
-measured on the comparison's Helpdesk, « change a status » went from 366 to
-280 ms of server time. Taken back, a row must still be right: its reads keep
+their last render in this session gave them (``render/row_memo.py``).
+Taken back, a row must still be right: its reads keep
 its zone subscribed, its buttons are signed for this render, and a row whose
 build left a trace in the request is never kept.
 
@@ -26,7 +25,7 @@ from bretzel.server.handlers import encode_action_id, encode_args, sign_action
 from bretzel.state import AppState, SessionState, field
 from tests._carriers import carriers_of
 from tests._carriers import post as carrier_post
-from tests._session import session_of
+from tests._session import session_of, zones_header
 
 app = Bretzel(secret_key="memo-test-secret-key-0123456789ab", mode="prod")
 
@@ -122,7 +121,7 @@ def post(client: TestClient, handler, *args) -> None:
     response = client.post(f"/_bretzel/action/{action_id}", headers={
         "X-Bz-Sig": sign_action(app.config._action_key, action_id, blob, ts=ts,
                                 session_id=session_of(client)),
-        "X-Bz-Ts": ts}, data={"_args": blob})
+        "X-Bz-Ts": ts, **zones_header(client.page_html)}, data={"_args": blob})
     assert response.status_code == 200, response.text[:300]
 
 
@@ -131,7 +130,7 @@ def client():
     for i, row in enumerate(ROWS):
         row["name"] = f"row {i}"
     with TestClient(app) as c:
-        c.get("/")
+        c.page_html = c.get("/").text  # what the browser holds: its zones, proven
         builds.clear()
         yield c
 

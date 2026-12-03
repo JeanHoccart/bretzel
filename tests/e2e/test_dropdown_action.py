@@ -55,7 +55,9 @@ class TestDropdownActionAfterRefresh:
         self, page: Page, kanban_url: str
     ) -> None:
         # Baseline : the very first Move always worked, even pre-fix.
-        page.goto(kanban_url, wait_until="networkidle")
+        # Not ``networkidle``: the page keeps its live stream open.
+        page.goto(kanban_url)
+        page.wait_for_selector("html.bz-ready")
         before = _column_count(page, "In progress")
         posts = _move_first_card(page)
         assert any("move_task" in u for u in posts), (
@@ -69,7 +71,9 @@ class TestDropdownActionAfterRefresh:
     ) -> None:
         # The regression : a Move whose panel was RE-PROJECTED by the
         # first move's board refresh. Pre-fix this fired zero POSTs.
-        page.goto(kanban_url, wait_until="networkidle")
+        # Not ``networkidle``: the page keeps its live stream open.
+        page.goto(kanban_url)
+        page.wait_for_selector("html.bz-ready")
 
         # First move — refreshes the board (re-projects every panel clone).
         page.locator('[aria-haspopup="menu"]').first.click()
@@ -115,7 +119,9 @@ class TestDropdownActionAfterRefresh:
     ) -> None:
         # Same class of bug via the Delete item — a second teleported
         # action after the first one's refresh.
-        page.goto(kanban_url, wait_until="networkidle")
+        # Not ``networkidle``: the page keeps its live stream open.
+        page.goto(kanban_url)
+        page.wait_for_selector("html.bz-ready")
 
         page.locator('[aria-haspopup="menu"]').first.click()
         page.locator('button:visible', has_text="Move").first.click()

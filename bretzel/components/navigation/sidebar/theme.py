@@ -268,8 +268,11 @@ SIDEBAR_THEME: dict[str, Any] = {
         "title_logo": (
             "shrink-0 inline-flex items-center justify-center text-2xl"
         ),
-        # Title text — ``text-2xl`` (matches the logo + rail glyph) ; bold
-        # comes from ``title_brand``. Hides on desktop collapse.
+        # Title text — ``text-xl``, one step under the logo glyph: at
+        # ``text-2xl`` bold, « Nimbus » truncated to « Nim… » in the ``sm``
+        # width (12 rem, the toggle beside it). The logo keeps ``text-2xl``,
+        # so the collapse is unchanged. Bold comes from ``title_brand``.
+        # Hides on desktop collapse.
         # ⚠️ The fade, and why it is NOT ``hidden``: ``display:none`` is
         # not animatable, so a ``transition-opacity`` next to
         # ``group-data-[open=false]:hidden`` would be DECLARED AND DEAD.
@@ -281,7 +284,7 @@ SIDEBAR_THEME: dict[str, Any] = {
         # fades during the collapse then leaves the tab order. A plain
         # ``opacity-0`` would leave it focusable.
         "title_text": (
-            "text-2xl truncate "
+            "text-xl truncate "
             "transition-[opacity,visibility] duration-200 "
             "group-data-[open=false]/sidebar:opacity-0 "
             "group-data-[open=false]/sidebar:invisible"
@@ -291,6 +294,11 @@ SIDEBAR_THEME: dict[str, Any] = {
         # IconButton (see sidebar.py) — matches the logo + title + rail glyph.
         # Hidden in the rail, where it is the logo (``title_rail_brand``)
         # that reopens — there is no second button.
+        # A child the bar does not know how to fold (a toggle group, a
+        # year picker): hidden in the rail, rather than cut by its 64 px.
+        # Its own children (items, sections, title, footer) have a folded
+        # form; anything else has none, and was clipped in silence.
+        "foreign": "group-data-[open=false]/sidebar:hidden",
         "title_toggle": (
             "shrink-0 "
             "group-data-[open=false]/sidebar:hidden"
@@ -372,7 +380,7 @@ SIDEBAR_THEME: dict[str, Any] = {
     # The dimmed backdrop of ``overlay`` mode: a sibling of the aside,
     # not a child (cf. ``_render_backdrop``).
     "backdrop": (
-        "fixed inset-0 z-40 bg-backdrop backdrop-blur-sm "
+        "fixed inset-0 z-40 bg-backdrop "  # no blur: overlay/dialog/theme.py
         "data-[open=true]:transition-[opacity,visibility] data-[open=true]:duration-200 "
         "data-[open=false]:transition-[opacity,visibility] data-[open=false]:duration-150 "
         "data-[open=false]:ease-in "

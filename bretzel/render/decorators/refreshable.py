@@ -19,6 +19,7 @@ import sys
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import partial
 from types import ModuleType
 from typing import Any, ClassVar
@@ -30,6 +31,7 @@ from bretzel.runtime.protocol import (
     DATA_SUBSCRIBE_STATE,
     DATA_SUBSCRIBE_URL,
     DATA_ZONE,
+    DATA_ZONE_PROOF,
     DATA_ZONE_READS,
     REFETCH_SIG_PARAM,
     ROUTE_REFETCH,
@@ -211,6 +213,9 @@ def zone_attrs(
     client-side would make a mirror that drifts.
     """
     attrs = {DATA_ZONE: ""}
+    ctx = maybe_current_context()
+    if ctx is not None and ctx.zone_proof is not None:
+        attrs[DATA_ZONE_PROOF] = ctx.zone_proof(refresh_id)
     if reads is not None:
         attrs[DATA_ZONE_READS] = reads
     attrs.update(subscription or {})
@@ -645,11 +650,11 @@ def enqueue_readers(ctx: Any, changes: dict[type, set[str]]) -> None:
     falls back on what this process learned; one this process never
     rendered is re-rendered, which also teaches it.
 
-    ⚠️ ``ctx.live_zones is None`` means "the client did not say" and
-    **filters nothing** — not "no zone". A cached runtime, a third-party
-    client or a test POSTing by hand therefore gets every zone that
-    read the change. Confusing the two would silence every zone of the
-    first client that does not speak the latest version of the protocol.
+    ⚠️ A request's ``ctx.live_zones`` holds only the zones the client
+    PROVES it was drawn (``data-bz-zp``): a client that names a zone it
+    was never given, or omits the header, gets none — the zone would run
+    outside the checks of the page that holds it. ``None`` (a render
+    outside a request) filters nothing.
     """
     if not changes:
         return
@@ -750,6 +755,20 @@ def broadcast_changes(ctx: Any, changes: dict[type, set[str]]) -> None:
         _publish_broadcast(ctx, to_publish)
 
 
+async def commit_then_broadcast(registry: Any, ctx: Any, *, notify: bool = True) -> None:
+    """Diff what ``registry`` saw written, commit it, THEN tell the other
+    tabs — a tab told to re-read must find the new value in the store.
+
+    The tail of a plain route (``render_context._save_route_state``) and of
+    a ``@background`` task. An action interleaves its own response between
+    the diff and the commit, so it spells the steps out itself.
+    """
+    registry.diff_and_notify()
+    await registry.commit()
+    if notify:
+        broadcast_changes(ctx, registry.changed_fields)
+
+
 def refreshable(
     fn: Callable[..., Any] | None = None,
     *,
@@ -778,6 +797,23 @@ def refreshable(
     return _wrap(fn) if fn is not None else _wrap
 
 
+#: Set while code runs after its request's response left (a
+#: ``@background`` task): the request's context is still bound, its
+#: refresh queue already drained.
+_AFTER_RESPONSE: ContextVar[bool] = ContextVar("bretzel_after_response", default=False)
+
+
+@contextmanager
+def after_the_response() -> Iterator[None]:
+    """Run the block as code that outlives its response — what
+    :func:`refresh` tells from a request still being answered."""
+    token = _AFTER_RESPONSE.set(True)
+    try:
+        yield
+    finally:
+        _AFTER_RESPONSE.reset(token)
+
+
 def refresh(target: RefreshableHandle | Topic) -> None:
     """Force a refresh of a zone — the single imperative trigger.
 
@@ -789,33 +825,32 @@ def refresh(target: RefreshableHandle | Topic) -> None:
     every tab showing one.
 
     It works DURING a request (an action, a page). Outside one — a cron,
-    a webhook's background task — there is no response to carry the zone
-    and no connection to reach: it does nothing, and WARNS
-    (``RuntimeWarning``).
+    a webhook's background task, a ``@background`` task whose response
+    has left — there is no response to carry the zone: it does nothing,
+    and WARNS (``RuntimeWarning``). A Topic still rings from a
+    ``@background`` task: the zones reading it are told.
     """
     if isinstance(target, str):
         raise TypeError(
             f"refresh({target!r}): pass the zone itself, `refresh(my_zone)`, "
             f"or a Topic to redraw every zone reading it."
         )
+    ctx = maybe_current_context()
     if isinstance(target, Topic):
         target._ring()
-    ctx = maybe_current_context()
-    if ctx is None:
-        # Out of any request (cron / webhook): no response to attach the
-        # zone to, no context to reach the broker through. Silence here
-        # was the bug — the call LOOKED like it worked. A warning and not
-        # a raise: code shared between an action and a start-up must not
-        # crash on it.
+        if ctx is not None:
+            return  # rung: the zones reading it are told, in this tab too
+    if ctx is None or _AFTER_RESPONSE.get():
+        # No response to carry the zone. A warning and not a raise: code
+        # shared between an action and a start-up must not crash on it.
         label = target.__name__ if isinstance(target, Topic) else target.name
         warnings.warn(
-            f"refresh({label!r}) outside a request reaches no screen: "
-            f"there is no response to carry the zone and no open "
-            f"connection to tell. Call it from an action or a page; a zone "
-            f"refreshed from a background task is not supported yet.",
+            f"refresh({label!r}) reaches no screen: there is no response to "
+            f"carry the zone (outside a request, or after its response left) "
+            f"and no open connection to tell. Call it from an action or a "
+            f"page; from a background task, write the state the zone reads, "
+            f"or ring a Topic it reads.",
             RuntimeWarning, stacklevel=2,
         )
-        return
-    if isinstance(target, Topic):
         return
     enqueue(ctx, target)

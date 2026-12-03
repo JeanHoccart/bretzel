@@ -13,7 +13,8 @@ from bretzel.components.base.attrs import (
 from bretzel.components.base.class_composition import merge_app_classes
 from bretzel.components.base.client_wiring import ClientWiring
 from bretzel.components.base.focus import stamp_autofocus
-from bretzel.components.base.nodes import is_stamped_hidden, stamp_display_none
+from bretzel.components.base.nodes import is_stamped_hidden, merge_attr, stamp_display_none
+from bretzel.components.base.scope_wiring import bool_attr, rendered_disabled
 from bretzel.core.tree import Element, FragmentNode, Node
 from bretzel.runtime.protocol import (
     BZ_ATTR_PREFIX,
@@ -153,7 +154,114 @@ def finish_render(component: Component, node: Node) -> Node:
     refuse_a_value_off_the_table(component)
 
     node = _ensure_scope_identity(component, node)
+    # ``attrs=`` that the render set nowhere goes on the true root, before
+    # the modifiers (and the tooltip's wrapper) — ``land_raw_attrs``.
+    if isinstance(node, Element) and component._raw_attrs:
+        node = land_raw_attrs(component, node)
+    node = disable_what_it_holds(component, node)
     return _apply_universal_modifiers(component, node)
+
+
+#: What a disabled component holds that the browser would still post,
+#: focus or act on: the native controls its render draws.
+_NATIVE_CONTROLS = frozenset({"input", "select", "textarea", "button"})
+
+
+def disable_what_it_holds(component: Component, node: Node) -> Node:
+    """``disabled=`` reaches everything the component draws, not only its
+    visible control: the hidden ``<input name=…>`` a composite posts its
+    value with, the buttons it draws (a tag's ×, a held file's ×, a pager's
+    arrows).
+
+    Under a disabled component, every native control and every element
+    carrying a ``name`` is disabled too — not posted, out of the Tab
+    order, and not signed by the form (``form.named_controls``). A root
+    that is no control says ``aria-disabled="true"``, under which the
+    runtime refuses every activation (``$bz._inert``, ``directives.js``;
+    the server action in ``bridge.js``). A ``disabled=`` bound to the
+    client is mirrored with ``bz-attr:``. What the render already decided
+    is kept.
+    """
+    if not isinstance(node, Element):
+        return node
+    binding = component._binding_metadata.get("disabled")
+    if binding is None and not rendered_disabled(component):
+        return node
+    path = ClientWiring.path_of(binding) if binding is not None else None
+    disabled = {f"{BZ_ATTR_PREFIX}disabled": path} if path else {"disabled": True}
+    aria = ({f"{BZ_ATTR_PREFIX}aria-disabled": bool_attr(path)} if path
+            else {"aria-disabled": "true"})
+
+    def decided(attrs: Mapping[str, Any], attr: str) -> bool:
+        return attr in attrs or f"{BZ_ATTR_PREFIX}{attr}" in attrs
+
+    def what_to_add(element: Element, is_root: bool) -> dict[str, Any]:
+        attrs = element.attrs
+        add: dict[str, Any] = {}
+        name = attrs.get("name")
+        named = isinstance(name, str) and bool(name) and not name.startswith("_")
+        control = element.tag in _NATIVE_CONTROLS
+        # A root control, or one already ``aria-disabled`` (a menu item
+        # that stays focusable), keeps its own choice — unless it posts.
+        own_choice = is_root or attrs.get("aria-disabled") == "true"
+        # A named ``<div>`` (the root a client value names) is marked for the
+        # form, which reads the fixed ``disabled``; a bound one does nothing
+        # there. A custom element honours any attribute.
+        named = named and (path is None or control or "-" in element.tag)
+        if (named or (control and not own_choice)) and not decided(attrs, "disabled"):
+            add.update(disabled)
+        if is_root and not control and not decided(attrs, "aria-disabled"):
+            add.update(aria)
+        return add
+
+    def disable(n: Node, is_root: bool = False) -> Node:
+        if not isinstance(n, (Element, FragmentNode)):
+            return n
+        children = tuple(disable(c) for c in n.children)
+        same = all(a is b for a, b in zip(children, n.children, strict=True))
+        if isinstance(n, FragmentNode):
+            return n if same else FragmentNode(children=children)
+        add = what_to_add(n, is_root)
+        if not add and same:
+            return n
+        return Element(n.tag, {**n.attrs, **add}, children)
+
+    return disable(node, True)
+
+
+def land_raw_attrs(component: Component, node: Element) -> Element:
+    """``node`` with each attribute the APP wrote in ``attrs=`` that the
+    render set nowhere in its subtree put on its root. ``class`` has its
+    own pass, and an ``id`` the named ``id=`` set is not overwritten. What
+    the framework hands a child (``ui.form_field``'s ``aria-required`` on a
+    slider, where it means nothing) is left to the child.
+
+    ``emit_attrs`` writes them; a child its parent draws (Tab, Step,
+    TreeNode, ToggleButton…) builds its attributes by hand and dropped
+    them in silence — ``ui.tab(attrs={"aria-label": …})`` rendered a tab
+    with no name. A component that puts one on purpose elsewhere
+    (``ui.input`` on its ``<input>``) keeps it there. Gate:
+    ``test_attrs_reach_the_dom.py``."""
+    wanted = {name: value for name, value in component._raw_attrs.items()
+              if name in component._app_attr_names and name != "class"
+              and value is not None
+              and not (name == "id" and component._user_provided_id)}
+    missing = {name: value for name, value in wanted.items() if name not in node.attrs}
+    if not missing:
+        return node
+    stack = list(node.children)
+    while stack and missing:
+        child = stack.pop()
+        if isinstance(child, Element):
+            for name in [n for n in missing if n in child.attrs]:
+                del missing[name]
+        stack.extend(getattr(child, "children", None) or ())
+    if not missing:
+        return node
+    attrs = dict(node.attrs)
+    for name, value in missing.items():
+        merge_attr(attrs, name, value)
+    return Element(node.tag, attrs, node.children)
 
 
 def _refuse_stray_anchor_attrs(component: Component, node: Node) -> None:
@@ -193,8 +301,12 @@ def statically_hidden(component: Component) -> bool:
     not static: it stays attached and becomes ``bz-show``.
     """
     visible = component._visible
-    return visible is False or (
-        getattr(visible, "_is_bound_bool", False) and not visible)
+    if visible is None or isinstance(visible, ClientBinding):
+        return False
+    # By its truth, not by ``is False``: ``visible=len(items)`` with no
+    # item, a SQLite ``0`` or ``numpy.False_`` showed the component
+    # with no condition left to say so.
+    return not visible
 
 
 def _apply_universal_modifiers(component: Component, node: Node) -> Node:
@@ -354,33 +466,31 @@ def _apply_universal_modifiers(component: Component, node: Node) -> Node:
     return node
 
 
-def hide_with(inner: Element, wrapper: Element) -> Element:
-    """``wrapper`` hides when ``inner``, the node it wraps, is hidden.
+def hide_with(leader: Element, follower: Element) -> Element:
+    """``follower`` hides whenever ``leader`` does.
 
-    A wrapper is a box of its own in the parent's flow: with its content
-    hidden inside it, an empty box stays behind and takes its share of the
-    parent's ``gap`` or ``flex-grow``. Two callers, one rule:
+    ``follower`` is a box that exists for ``leader`` alone: the box around
+    it (the tooltip's wrapper, the one ``ui.resizable`` draws around a bare
+    child), or the mark that leads to it (a breadcrumb's separator, a
+    step's connector). Left visible with ``leader`` hidden, it stays behind
+    — an empty box that takes its share of the parent's ``gap`` or
+    ``flex-grow``, a chevron or a line to nothing.
 
-    - the tooltip's wrapper — two buttons swapped by ``dark:`` sat 8 px
-      apart from one scheme to the other (the Kanban's light/dark toggle);
-    - the box ``ui.resizable`` draws around a bare child — it kept the
-      child's share of the group, empty.
-
-    So the inner node's way of hiding goes up to the wrapper too: its
+    So ``leader``'s way of hiding goes to ``follower`` too: its
     ``visible=`` binding (``bz-show``, with the pre-stamped
     ``display:none``), and, when its ``classes=`` hide it, every display
     utility among them."""
-    attrs = dict(wrapper.attrs)
-    if BZ_SHOW_PREFIX in inner.attrs:
-        attrs[BZ_SHOW_PREFIX] = inner.attrs[BZ_SHOW_PREFIX]
-        if is_stamped_hidden(inner.attrs):
+    attrs = dict(follower.attrs)
+    if BZ_SHOW_PREFIX in leader.attrs:
+        attrs[BZ_SHOW_PREFIX] = leader.attrs[BZ_SHOW_PREFIX]
+        if is_stamped_hidden(leader.attrs):
             stamp_display_none(attrs)
-    display = [c for c in str(inner.attrs.get("class", "")).split()
+    display = [c for c in str(leader.attrs.get("class", "")).split()
                if utility_properties(split_token(c)[1]) == ("display",)]
     if any(split_token(c)[1] == "hidden" for c in display):
         # Merged, not appended: the tooltip's wrapper is ``inline-flex``,
         # which the sheet puts after ``hidden``.
         attrs["class"] = merge_app_classes(str(attrs.get("class", "")), " ".join(display))
-    if attrs == wrapper.attrs:
-        return wrapper
-    return Element(tag=wrapper.tag, attrs=attrs, children=wrapper.children)
+    if attrs == follower.attrs:
+        return follower
+    return Element(tag=follower.tag, attrs=attrs, children=follower.children)

@@ -18,7 +18,7 @@ from bretzel import refreshable, ui
 from bretzel.components import Move
 from bretzel.render import serialize_html
 from bretzel.state import ClientState, PageState, field
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 PATH = "/dnd"
 
@@ -242,15 +242,6 @@ def parse_extra_attrs(blob: str) -> dict:
             if key:
                 out[key] = value.strip()
     return out
-
-
-def control(label: str) -> object:
-    """A labelled control cell: the prop's name in grey above whatever
-    the caller puts in the ``with``."""
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 def build_preview(state: DndPlayground) -> object:

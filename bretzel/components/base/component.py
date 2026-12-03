@@ -39,9 +39,10 @@ from bretzel.components.base.metaclass import _ComponentMeta
 from bretzel.components.base.nodes import merge_attr
 from bretzel.components.base.reactive_prop import (
     ReactivePropDescriptor,
+    boolean_props,
     fill_defaults,
 )
-from bretzel.components.base.responsive import reject_stray_breakpoints
+from bretzel.components.base.responsive import refuse_a_stray_shape
 from bretzel.components.base.scope_wiring import own_field
 from bretzel.components.base.universals import _reject_unknown_slot_keys, statically_hidden
 from bretzel.core.tree import Element, Node, TextNode
@@ -578,10 +579,10 @@ class Component(ClassComposition, ClientWiring, metaclass=_ComponentMeta):
                 # test_a_string_is_never_code).
                 # A Component here was already taken out of its parent, or
                 # refused, by the constructor (``adopt_owned_arguments``).
-                # Otherwise the dict dies on ``unhashable type: 'dict'``,
-                # three frames down. The guard lives in ``responsive``.
-                reject_stray_breakpoints(cls.__name__, name, value,
-                                         self.RESPONSIVE_PROPS)
+                # Otherwise a step dict, or a ``size=`` that is not text,
+                # dies three frames down. The guard lives in ``responsive``.
+                refuse_a_stray_shape(cls.__name__, name, value,
+                                     self.RESPONSIVE_PROPS)
                 self._reactive_values[name] = value
 
         # Fill in defaults for any reactive prop the caller didn't pass.
@@ -611,6 +612,7 @@ class Component(ClassComposition, ClientWiring, metaclass=_ComponentMeta):
         if explicit_attrs:
             for key, value in explicit_attrs.items():
                 self._raw_attrs[normalize_attr_name(str(key))] = value
+        self._app_attr_names = frozenset(normalize_attr_name(str(k)) for k in explicit_attrs or ())
         self._passthrough_attrs: dict[str, Any] = dict(passthrough)
 
         # ── Tag override (rarely used) ─────────────────────────────────
@@ -871,6 +873,7 @@ class Component(ClassComposition, ClientWiring, metaclass=_ComponentMeta):
         attrs: dict[str, Any] = {}
 
         descriptors = type(self).__reactive_props__
+        booleans = boolean_props(type(self))
 
         for name, value in self._reactive_values.items():
             descriptor = descriptors.get(name)
@@ -911,14 +914,13 @@ class Component(ClassComposition, ClientWiring, metaclass=_ComponentMeta):
             #    branch 2) — and a dead guard reads as a protection.
             if value is None or value is False:
                 continue
-            if value is True:
-                attrs[attr_name] = True
-                continue
-            # _BoundBool from ServerState._stamp: an int subclass
-            # that carries field_name for autoname but doesn't pass
-            # the identity checks above (it's not the True/False
-            # singleton). Treat it as a boolean HTML attribute.
-            if getattr(value, "_is_bound_bool", False):
+            # A prop declared ``bool`` is an HTML boolean attribute: its
+            # PRESENCE says true, so it goes by the value's truth — a
+            # ``disabled=0`` (SQLite, a stamped ``_BoundInt``) or
+            # ``numpy.False_`` disabled the button. ``_BoundBool``
+            # (``_stamp``) is an int subclass, judged the same way.
+            if (value is True or name in booleans
+                    or getattr(value, "_is_bound_bool", False)):
                 if value:
                     attrs[attr_name] = True
                 continue

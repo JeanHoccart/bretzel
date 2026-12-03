@@ -9,7 +9,7 @@ Events: ``change`` / ``focus`` / ``blur`` / ``search``.
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 from examples.playground.features.tags_input.logic import (
     clear_log,
     log_blur,
@@ -91,13 +91,6 @@ def build_preview(state: TagsInputPlayground) -> dict:
     return kwargs
 
 
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
-
-
 def recipient_line(label: str) -> ui.hstack:
     """One line of a mail's header: the label, then the field."""
     line = ui.hstack(gap="sm", align="center")
@@ -119,10 +112,11 @@ def recipients_panel() -> None:
         with recipient_line("À"):
             ui.tags_input(found, value=recipients.to, render=contact_row,
                           pattern=EMAIL, placeholder="Ajouter quelqu'un",
-                          on_search=search_addresses)
+                          on_search=search_addresses, attrs={"aria-label": "À"})
         with recipient_line("Cc"):
             ui.tags_input(found, value=recipients.cc, render=contact_row,
-                          pattern=EMAIL, on_search=search_addresses)
+                          pattern=EMAIL, on_search=search_addresses,
+                          attrs={"aria-label": "Cc"})
 
 
 @refreshable
@@ -246,15 +240,15 @@ def page() -> None:
             ui.tags_input(TAGS, value=["urgent"], placeholder="Ajouter une étiquette")
 
             ui.heading("pattern= — an invalid value stays, in red", level=3)
-            ui.tags_input(value=["sophie.marchand@almadia.example", "pas-une-adresse"],
-                          pattern=EMAIL)
+            ui.tags_input(value=["sophie.marchand@acme.example", "pas-une-adresse"],
+                          pattern=EMAIL, attrs={"aria-label": 'pattern= — an invalid value stays, in red'})
 
             ui.heading("Variants — surface / ghost", level=3)
             ui.text("ghost: no background, no frame — as the lines of a mail. "
                     "The Tab key brings the ring.", color="muted", size="sm")
             with ui.grid(cols={"base": 1, "md": 2}, gap="md"):
                 for v in ("surface", "ghost"):
-                    ui.tags_input(TAGS, value=["urgent", "client"], variant=v)
+                    ui.tags_input(TAGS, value=["urgent", "client"], variant=v, attrs={"aria-label": 'Variants — surface / ghost'})
 
             ui.heading("Sizes (xs → xl)", level=3)
             with ui.vstack(gap="sm"):
@@ -269,7 +263,7 @@ def page() -> None:
                                   placeholder=f"color={color}")
 
             ui.heading("Disabled", level=3)
-            ui.tags_input(TAGS, value=["urgent", "client"], disabled=True)
+            ui.tags_input(TAGS, value=["urgent", "client"], disabled=True, attrs={"aria-label": 'Disabled'})
 
         # ── Card 2 — Edge cases ─────────────────────────────────────
         with ui.card(), ui.vstack():
@@ -277,10 +271,10 @@ def page() -> None:
             ui.heading("No options — every value is typed", level=3)
             ui.tags_input(placeholder="Type, then Enter")
             ui.heading("A value no option knows — shown as itself", level=3)
-            ui.tags_input(CONTACTS, value=["inconnu@ailleurs.example"])
+            ui.tags_input(CONTACTS, value=["inconnu@ailleurs.example"], attrs={"aria-label": 'A value no option knows — shown as itself'})
             ui.heading("A long value, many tags — they wrap", level=3)
             ui.tags_input(value=[c[0] for c in CONTACTS], options=CONTACTS,
-                          classes="max-w-md")
+                          classes="max-w-md", attrs={"aria-label": 'A long value, many tags — they wrap'})
 
         # ── Card 3 — Composability ──────────────────────────────────
         with ui.card(), ui.vstack():
@@ -333,13 +327,13 @@ def page() -> None:
                 with control("disabled"):
                     ui.switch(checked=client.disabled)
             ui.divider()
-            ui.tags_input(TAGS, value=client.picked, disabled=client.disabled)
+            ui.tags_input(TAGS, value=client.picked, disabled=client.disabled, attrs={"aria-label": 'Client playground'})
             ui.divider()
             emitted_html_block(
                 "Emitted HTML — value read and written in the store; "
                 "disabled forwarded to the text field.",
                 serialize_html(ui.tags_input(TAGS, value=client.picked,
-                                             disabled=client.disabled)),
+                                             disabled=client.disabled, attrs={"aria-label": 'Client playground'})),
             )
 
         # ── Card 8 — External controls — the 3 modes ────────────────
@@ -362,14 +356,14 @@ def page() -> None:
                 ui.text(ClientExpression(
                     "JSON.stringify($bz.state.TagsInputClient.binding_only.picked)"),
                     classes="font-mono", size="sm")
-            ui.tags_input(TAGS, value=bound.picked)
+            ui.tags_input(TAGS, value=bound.picked, attrs={"aria-label": 'Mode 2 — ClientBinding only'})
             with ui.hstack(wrap=True, gap="sm"):
                 ui.button("Force [interne]", on_click=bound.picked.set(["interne"]))
                 ui.button("Empty", variant="ghost", on_click=bound.picked.set([]))
             ui.divider()
             ui.heading("Mode 3 — Both (write-through)", level=3)
             both = TagsInputClient(key="both")
-            m3 = ui.tags_input(TAGS, value=both.picked)
+            m3 = ui.tags_input(TAGS, value=both.picked, attrs={"aria-label": 'Mode 3 — Both (write-through)'})
             with ui.hstack(wrap=True, gap="sm"):
                 ui.button("Add via tags.add()", on_click=m3.add("client"))
                 ui.button("Set via tags.set()", on_click=m3.set(["facture"]))
@@ -377,7 +371,7 @@ def page() -> None:
             ui.divider()
             emitted_html_block(
                 "Emitted HTML — Mode 2 (binding only)",
-                serialize_html(ui.tags_input(TAGS[:3], value=bound.picked)),
+                serialize_html(ui.tags_input(TAGS[:3], value=bound.picked, attrs={"aria-label": 'Mode 3 — Both (write-through)'})),
             )
 
         # ── Card 9 — Client events ──────────────────────────────────
@@ -403,5 +397,5 @@ def page() -> None:
             emitted_html_block(
                 "Emitted HTML — the change handler on the hidden input",
                 serialize_html(ui.tags_input(TAGS[:3],
-                                             on_change=cevents.log.push(typed))),
+                                             on_change=cevents.log.push(typed), attrs={"aria-label": 'Client events'})),
             )

@@ -177,3 +177,50 @@ def test_a_normal_path_does_go_through_compression() -> None:
         f"un chemin ordinaire n'est PAS compressé (encodings={encodings}) — "
         f"la gate SSE ci-dessus ne prouverait alors plus rien."
     )
+
+
+# ── 3. Un flux ouvert ne garde pas de compresseur ─────────────────────
+
+
+def test_a_stream_request_builds_no_compressor(monkeypatch) -> None:
+    """Starlette construit son ``GzipFile`` (~400 Ko) au DÉBUT de chaque
+    requête qui accepte gzip, avant de connaître le type de contenu : un
+    flux SSE, laissé en clair, le gardait pourtant en vie aussi longtemps
+    que la page — près d'un mégaoctet par utilisateur connecté.
+    ``CompressionMiddleware`` envoie la requête d'un flux droit à l'app.
+    """
+    import starlette.middleware.gzip as starlette_gzip
+
+    from bretzel.server.middleware.compression import CompressionMiddleware
+
+    built: list[str] = []
+    real = starlette_gzip.GZipResponder
+
+    class Counting(real):  # type: ignore[misc, valid-type]
+        def __init__(self, *args, **kwargs) -> None:
+            built.append("gzip")
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(starlette_gzip, "GZipResponder", Counting)
+
+    async def drive(mw, accept: bytes) -> None:
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(msg):
+            pass
+
+        await mw({"type": "http", "path": "/x", "method": "GET",
+                  "headers": [(b"accept-encoding", b"gzip"), (b"accept", accept)]},
+                 receive, send)
+
+    stream = CompressionMiddleware(_Recorder(b"text/event-stream"), minimum_size=0, compresslevel=6)
+    asyncio.run(drive(stream, b"text/event-stream"))
+    assert built == [], "a stream request built a gzip compressor"
+    # The other half: a page still goes through Starlette's compressor —
+    # and Starlette alone builds one for the stream (the defect).
+    page = CompressionMiddleware(_Recorder(b"text/html"), minimum_size=0, compresslevel=6)
+    asyncio.run(drive(page, b"text/html"))
+    asyncio.run(drive(GZipMiddleware(_Recorder(b"text/event-stream"), minimum_size=0),
+                      b"text/event-stream"))
+    assert built == ["gzip", "gzip"], built

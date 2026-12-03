@@ -45,7 +45,6 @@ _HORS_TABLE = {
     "align": "stretchy",
     "justify": "space-between",
     "gap": "2xs",
-    "grow": "auto",
 }
 
 #: Le versant LICITE, prop par prop — sans lui, refuser TOUT passerait
@@ -55,7 +54,6 @@ _DANS_TABLE = {
     "align": "center",
     "justify": "between",
     "gap": "lg",
-    "grow": "equal",
 }
 
 

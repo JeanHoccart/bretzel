@@ -7,8 +7,8 @@ directions:
 
 - ``mode="dev"`` keeps the app in dev wherever it runs: the browser CSS
   compiler, the unminified runtime and ``no-store`` on every load
-  (measured on Orga: DOMContentLoaded 496 ms in dev against
-  305 ms in prod), and the exception details in the responses;
+  (a page's DOMContentLoaded about 60 % later than in prod), and the
+  exception details in the responses;
 - ``mode="prod"`` makes ``bretzel dev`` run a production app — no
   diagnostics while writing.
 

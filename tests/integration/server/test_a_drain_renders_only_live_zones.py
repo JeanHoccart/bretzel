@@ -12,12 +12,11 @@ Mesuré le 2026-09-05 sur ``examples/mad`` : une action depuis
 9,6 ms pour la zone utile — près de la moitié du drain.
 
 ⚠️ Le test le plus important de ce fichier est
-:func:`test_without_the_header_nothing_is_filtered`. Un filtre qui se
-tromperait de sens ferait taire TOUTES les zones du premier client qui ne
-parle pas la dernière version du protocole — un runtime en cache, un
-client tiers — et le symptôme serait une page qui cesse de se mettre à
-jour, sans une erreur nulle part. C'est pire que le gaspillage qu'on
-répare.
+:func:`test_without_the_header_nothing_is_rendered`. Un en-tête absent,
+vide ou non prouvé ne rend AUCUNE zone : sinon un client pourrait nommer
+(ou omettre de nommer) les zones d'une page qu'il n'a pas le droit
+d'ouvrir et les recevoir rendues. Chaque zone servie porte une preuve
+(``id~preuve``, ``data-bz-zp``), liée à l'utilisateur ou à la session.
 """
 
 from __future__ import annotations
@@ -29,7 +28,7 @@ from bretzel import Bretzel, page, refreshable, ui
 from bretzel.runtime.protocol import HEADER_ZONES
 from bretzel.server.handlers import encode_action_id, sign_action
 from bretzel.state import SessionState, field
-from tests._session import session_of
+from tests._session import proven, session_of, zones_header
 
 _SECRET = "x" * 32
 
@@ -71,8 +70,14 @@ _app.include(accueil)
 _app.include(ailleurs)
 
 
-def _agir(client: TestClient, entetes: dict[str, str]) -> str:
-    """Déclencher l'action et rendre le corps de la réponse."""
+def _agir(client: TestClient, entetes: dict[str, str], *, brut: bool = False) -> str:
+    """Déclencher l'action et rendre le corps de la réponse.
+
+    ``entetes`` s'écrit à l'ancienne (``id``, ``id:empreinte:lectures``) ;
+    sauf ``brut``, chaque id reçoit la preuve que le serveur aurait posée.
+    """
+    if not brut and HEADER_ZONES in entetes:
+        entetes = {**entetes, HEADER_ZONES: proven(client, entetes[HEADER_ZONES])}
     action_id = encode_action_id(incrementer)
     sig = sign_action(_app.config._action_key, action_id, "", session_id=session_of(client))
     reponse = client.post(
@@ -120,39 +125,47 @@ def test_only_the_zone_the_browser_has_is_rendered(client) -> None:
     )
 
 
-def test_without_the_header_nothing_is_filtered(client) -> None:
+def test_without_the_header_nothing_is_rendered(client) -> None:
     """Le versant qui compte le plus.
 
-    En-tête absent = « je ne sais pas », PAS « aucune zone ». Un client
-    qui se tait doit retomber sur l'ancien comportement — les deux zones
-    rendues — et jamais sur le silence.
+    En-tête absent = aucune zone prouvée = aucune zone rendue. Un client
+    ne reçoit que les zones dont il prouve qu'on les lui a dessinées.
     """
     client.get("/")
     client.get("/ailleurs")
     corps = _agir(client, {})
-    assert "ACCUEIL=" in corps and "AILLEURS=" in corps, (
-        "un client qui n'envoie pas l'en-tête ne reçoit plus toutes ses "
-        "zones : le filtre a confondu « inconnu » et « vide ». Toute page "
-        "servie par un runtime en cache cesserait de se mettre à jour, "
-        "sans une erreur."
+    assert "ACCUEIL=" not in corps and "AILLEURS=" not in corps, (
+        "un client qui n'envoie pas l'en-tête reçoit des zones : il "
+        "pourrait lire celles d'une page qu'il n'a jamais ouverte."
     )
 
 
-def test_an_empty_header_is_read_as_silence(client) -> None:
-    """Une valeur vide ou blanche ne veut pas dire « aucune zone ».
-
-    Le runtime omet l'en-tête quand il n'a rien à déclarer, donc une
-    chaîne vide ne peut venir que d'un intermédiaire — un proxy qui
-    normalise, un client approximatif. La traiter comme un ensemble vide
-    ferait taire toutes les zones.
-    """
+def test_an_empty_header_renders_no_zone(client) -> None:
+    """Une valeur vide ou blanche n'est pas « toutes les zones » : elle ne
+    prouve rien, donc rien n'est rendu."""
     client.get("/")
     for valeur in ("", "   ", ",,"):
-        corps = _agir(client, {HEADER_ZONES: valeur})
-        assert "ACCUEIL=" in corps, (
-            f"en-tête {valeur!r} traité comme « aucune zone » — toutes les "
-            f"zones se taisent."
+        corps = _agir(client, {HEADER_ZONES: valeur}, brut=True)
+        assert "ACCUEIL=" not in corps and "AILLEURS=" not in corps, (
+            f"en-tête {valeur!r} traité comme « toutes les zones »."
         )
+
+
+def test_a_zone_without_a_valid_proof_is_not_rendered(client) -> None:
+    """Un id sans preuve, ou avec la preuve d'un autre id, est écarté."""
+    client.get("/")
+    nue = _agir(client, {HEADER_ZONES: zone_accueil.id}, brut=True)
+    assert "ACCUEIL=" not in nue, "une zone sans preuve a été rendue"
+    fausse = proven(client, zone_ailleurs.id).split("~", 1)[1]
+    volee = _agir(client, {HEADER_ZONES: f"{zone_accueil.id}~{fausse}"}, brut=True)
+    assert "ACCUEIL=" not in volee, "la preuve d'une autre zone a été acceptée"
+
+
+def test_the_header_the_runtime_builds_from_the_page_renders_its_zone(client) -> None:
+    """Le chemin réel : l'en-tête est lu dans le HTML servi."""
+    html = client.get("/").text
+    corps = _agir(client, zones_header(html), brut=True)
+    assert "ACCUEIL=" in corps and "AILLEURS=" not in corps
 
 
 def test_an_unknown_zone_id_filters_everything_out(client) -> None:

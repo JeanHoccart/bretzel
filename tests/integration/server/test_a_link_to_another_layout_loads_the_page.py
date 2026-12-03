@@ -6,8 +6,7 @@ que la page visée vit dans cette coque, le serveur ne rend que ce qui est
 dedans. Mais si elle n'en a pas — une page sans layout, comme un « grand
 écran » de projection, ou une page d'une autre coque — le serveur
 rendait le document ENTIER, et htmx le glissait dans l'outlet : la page
-plein écran s'affichait sous la barre latérale qu'elle voulait quitter
-(Jean, 2026-10-27, sur une capture).
+plein écran s'affichait sous la barre latérale qu'elle voulait quitter.
 
 Le contrat : quand l'outlet visé n'est pas dans la chaîne de la page, la
 réponse est un ``HX-Redirect`` vers la même adresse — le navigateur la

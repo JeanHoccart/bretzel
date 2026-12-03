@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import textwrap
 
+from bretzel.introspect._signature import REQUIRED_LABEL
 from bretzel.introspect.components import RESERVED_KWARGS, describe_components
 from bretzel.introspect.model import (
     SOURCE_REACTIVE_PROP,
@@ -40,6 +41,39 @@ _DOC_CLIP = 62
 
 def _names(params: tuple[ParamInfo, ...]) -> str:
     return " ".join(p.name for p in params)
+
+
+def _keyword_only_from(params: tuple[ParamInfo, ...]) -> int | None:
+    """Where the call's bare ``*`` stands: the index of the first
+    keyword-only parameter, unless a ``*args`` already marks it."""
+    for index, p in enumerate(params):
+        if p.kind == "*args":
+            return None
+        if p.kind == "keyword-only":
+            return index
+    return None
+
+
+def call_shape(params: tuple[ParamInfo, ...]) -> str:
+    """The parameters as the call is written: ``key, *, label=''``.
+
+    The ``*`` is the line between what may be passed by position and
+    what must be named — ``column("title", "Title")`` is what a reader
+    writes from a card that leaves it out."""
+    parts = []
+    star = _keyword_only_from(params)
+    for index, p in enumerate(params):
+        if index == star:
+            parts.append("*")
+        if p.kind == "*args":
+            parts.append(f"*{p.name}")
+        elif p.kind == "**kwargs":
+            parts.append(f"**{p.name}")
+        elif p.default_label and p.default_label != REQUIRED_LABEL:
+            parts.append(f"{p.name}={p.default_label}")
+        else:
+            parts.append(p.name)
+    return ", ".join(parts)
 
 
 def render_index(*, full: bool = True) -> str:
@@ -90,7 +124,7 @@ def render_index(*, full: bool = True) -> str:
         out.extend(["", "## Helpers (not components)", ""])
         for helper in helpers:
             head = f"ui.{helper.ui_name}".ljust(width)
-            out.append(f"{head}{helper.kind:<18} {_names(helper.params)}")
+            out.append(f"{head}{helper.kind:<18} ({call_shape(helper.params)})")
 
     if full:
         out += [render_modules(), render_kwarg_routing(), render_bindable_matrix()]
@@ -159,6 +193,14 @@ def _render_component(info: ComponentInfo) -> str:
         if info.bindable
         else "Bindable    — (no property supports client-side binding)"
     )
+    if "value" in info.two_way and "on_change" in info.handler_kwargs:
+        # ``(bindable, two-way)`` is the CLIENT's contract. Bound to a
+        # server state, the choice shows at once and reaches the server
+        # only with an action (a Kairos list stayed on the
+        # old tab). Rule ``server-choice-without-action``.
+        out.append(_row("On server", (
+            "value=<state>.<field> reaches the server with the next action; "
+            "on_change= a handler taking the state sends it at once",)))
     out.append(_row("Events", info.handler_kwargs))
     out.append(_row("Slots", info.named_slots))
     out.append(_row("Imperative", info.imperative))
@@ -181,6 +223,8 @@ def render_symbol(detail: SymbolDetail) -> str:
     class has methods, ``ClientBinding`` has its algebra.
     """
     kind = detail.kind
+    if detail.signature is not None and detail.signature.is_async:
+        kind = f"async {kind}"
     category = detail.category
     title = f"{detail.name} → {detail.module}   ({kind}, {category})"
     out = _prologue(title, detail.doc, detail.signature.params if detail.signature else ())
@@ -258,7 +302,8 @@ def _state_field_lines(state: StateInfo) -> list[str]:
                     default_label=f.default_label,
                 )
                 for f in state.fields
-            )
+            ),
+            call=False,
         )
     )
     if state.computed:
@@ -275,10 +320,9 @@ def _method_lines(methods: tuple[MethodInfo, ...]) -> list[str]:
     if not methods:
         return []
     out = ["", "Methods"]
-    width = max(len(m.name) for m in methods) + 2
     for method in methods:
-        call = f"{method.name}({_names(method.params)})"
-        out.append(f"{_INDENT}{call:<{width + 14}}-> {method.returns_label}")
+        call = f"{'async ' if method.is_async else ''}{method.name}({call_shape(method.params)})"
+        out.append(f"{_INDENT}{call}  -> {method.returns_label}")
         if method.doc:
             out.append(f"{_INDENT}{_INDENT}{method.doc.splitlines()[0]}")
     return out
@@ -338,8 +382,10 @@ def _theme_lines(info: ComponentInfo) -> list[str]:
 def _param_lines(
     params: tuple[ParamInfo, ...],
     *, bindable: tuple[str, ...] = (), two_way: tuple[str, ...] = (),
+    call: bool = True,
 ) -> list[str]:
-    """The parameters, aligned. A reactive prop is marked: its absence
+    """The parameters, aligned, with a ``*`` line where the keyword-only
+    ones begin (``call=False`` for what is not a call's: state fields). A reactive prop is marked: its absence
     from the ``__init__`` is an API decision, not an accident, and the
     reader must know it goes through ``**kwargs``.
 
@@ -363,12 +409,16 @@ def _param_lines(
             said.append("bindable")
         return f"   ({', '.join(said)})" if said else ""
 
-    return [
+    lines = [
         f"{_INDENT}{p.name:<{name_w}}{p.type_label:<{type_w}}"
         f"{f'= {p.default_label}' if p.default_label else ''}"
         f"{marks(p)}"
         for p in params
     ]
+    star = _keyword_only_from(params) if call else None
+    if star is not None:
+        lines.insert(star, f"{_INDENT}{'*':<{name_w}}(the parameters below are named, never positional)")
+    return lines
 
 
 def render_module(section: ModuleSection) -> str:

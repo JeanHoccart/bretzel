@@ -77,13 +77,15 @@ COLOR_DEFAULTS: dict[str, str] = {
     **{f"d_{name}": dark for name, _role, _light, dark in SLOTS},
 }
 
-#: The font stacks one can pick. System fonts only: Bretzel downloads no
-#: font, and a stack that falls back cleanly on every OS is what an app
-#: can ship without a ``@font-face``. Single quotes inside, because the
-#: exported code wraps the stack in double quotes.
+#: The font stacks one can pick. Inter first: it ships with Bretzel and is
+#: its default ``sans``. The others are system stacks, which fall back
+#: cleanly on every OS without a ``@font-face``. Single quotes inside,
+#: because the exported code wraps the stack in double quotes.
+SYSTEM_STACK = ("ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', "
+                "'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji'")
 FONTS: list[tuple[str, str]] = [
-    ("System", "ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', "
-               "'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji'"),
+    ("Inter", f"Inter, {SYSTEM_STACK}"),
+    ("System", SYSTEM_STACK),
     ("Grotesk", "'Helvetica Neue', Helvetica, Arial, sans-serif"),
     ("Geometric", "'Century Gothic', 'Avenir Next', Avenir, Futura, "
                   "system-ui, sans-serif"),

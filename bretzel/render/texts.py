@@ -77,6 +77,10 @@ DEFAULT_TEXTS: Mapping[str, str] = {
     "tags_input.remove": "Remove {text}",
     "tags_input.added": "{text} added",
     "tags_input.removed": "{text} removed",
+    # The one line a field shows, out of focus, when its tags would take
+    # more: the first names, then how many others.
+    "tags_input.more_one": "{names} and {n} more",
+    "tags_input.more_other": "{names} and {n} more",
     "slider.range_start": "Range start",
     "slider.range_end": "Range end",
     # ── Dates and times ──────────────────────────────────────────────
@@ -185,6 +189,7 @@ DEFAULT_TEXTS: Mapping[str, str] = {
     "datatable.clear_filters": "Clear filters",
     "datatable.export_csv": "Export CSV",
     "notification.dismiss": "Dismiss notification",
+    "notification.undo": "Undo",
     "datatable.search": "Search…",
     "table.empty": "No data.",
     "diagram.empty": "No graph.",

@@ -110,6 +110,13 @@ def anchor_tag(component: Component, *, href: Any, on_click: Any, type: Any,
     """An ``href`` makes an action an ANCHOR — ``ui.button`` and
     ``ui.icon_button`` alike, one rule for both.
 
+    With ``on_click=`` too, it is a link that ACTS, as a table row with
+    ``row_href=`` and ``on_item_click=``: a plain click runs the action
+    (htmx keeps the page), Ctrl/⌘/Shift+click or a middle click open the
+    address in a new tab and leave the action alone (``bridge.js``). The
+    address stays a real one: it is what a new tab, a copied link or a
+    screen reader gets — the same gesture everywhere.
+
     The tag switches in the constructor and not in ``render``:
     ``self._tag`` is read by introspection and by the gates, and a
     component whose tag only knows itself at render lies to whoever asks
@@ -119,12 +126,6 @@ def anchor_tag(component: Component, *, href: Any, on_click: Any, type: Any,
         return
     if "tag" not in kwargs:
         component._tag = "a"
-    if on_click is not None:
-        raise ComponentUsageError(
-            f"ui.{name} does not take `href=` AND `on_click=`: they are two "
-            f"jobs (navigate / act) on one target, and nothing would "
-            f"announce which applies. Choose — or place two controls."
-        )
     if type is not None:
         raise ComponentUsageError(
             f"ui.{name}(href=…) renders an `<a>`, where `type=` names the "

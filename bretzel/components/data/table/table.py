@@ -265,9 +265,10 @@ class Table(Component):
 
     # Cell density on the standard scale — use ``size="sm"`` for compact.
     size: str = reactive_prop(default="md", emit_attr=False)
-    # Accent colour : tints the header (``bg-<color>/5``) and is the
-    # value to echo onto a composed ``ui.pagination(color=…)`` so the
-    # whole block reads as one. Defaults to ``primary``.
+    # Accent colour : the bridge set on the root, the value to echo onto a
+    # composed ``ui.pagination(color=…)`` and the datatable's active sort
+    # arrow, so the whole block reads as one. Defaults to ``primary``. The
+    # header itself stays neutral (``head`` slot).
     color: str = reactive_prop(default="primary", emit_attr=False)
 
     def __init__(
@@ -422,10 +423,6 @@ class Table(Component):
                     f"ui.column({col.key!r}, align={col.align!r}): not in the "
                     f"theme's table. Known values: {', '.join(aligns)}."
                 )
-        sizes = theme.get("sizes", {})
-
-        size = self._reactive_values.get("size") or "md"
-        size_pad = sizes.get(size, "")
         clickable = self._item_click is not None or self._row_href is not None
         ncols = max(1, len(self._columns))
 
@@ -444,19 +441,16 @@ class Table(Component):
             else None
         )
 
-        # Per-alignment cell classes, composed ONCE (the base slot + the
-        # per-size padding + the align utility depend only on ``col.align``)
-        # instead of re-joining the same strings for every cell of every
-        # row. The empty cell is composed separately (no size padding) so
-        # the density scale can't crush its ``p-0``.
+        # Per-alignment cell classes, composed ONCE (the slot, its size
+        # row and the align utility depend only on ``col.align``) instead
+        # of re-joining the same strings for every cell of every row.
+        # ``slot_class`` keeps the app's ``slots={…}`` last and merged, over
+        # the size padding too. The empty cell is composed separately (no
+        # size padding) so the density scale can't crush its ``p-0``.
+        used = {c.align for c in self._columns}
+
         def _slot_classes(slot_key: str) -> dict[str, str]:
-            base = slots.get(slot_key, "")
-            return {
-                a: " ".join(
-                    p for p in (base, size_pad, aligns.get(a, "")) if p
-                )
-                for a in {c.align for c in self._columns}
-            }
+            return {a: self.slot_class(slot_key, aligns.get(a, "")) for a in used}
 
         head_cls = _slot_classes("head_cell")
         body_cls = _slot_classes("cell")
@@ -480,12 +474,7 @@ class Table(Component):
                     children=children,
                 )
             )
-        # Header tint: the background step. The ``<thead>`` descends
-        # from the root, so it inherits the bridge the base layer set
-        # there — nothing to say here.
-        head_class = " ".join(
-            p for p in (slots.get("head", ""), "bg-(--bz-bg)") if p
-        )
+        head_class = slots.get("head", "")
         thead = Element(
             tag="thead",
             attrs={"class": head_class},
@@ -578,7 +567,7 @@ class Table(Component):
         tbody = Element(tag="tbody", attrs=body_attrs, children=tuple(body_rows))
 
         # ── Table element ───────────────────────────────────────────
-        # Striped + hover are baked into the ``table`` slot (the one
+        # The row rule + hover are baked into the slots (the one
         # opinionated look) ; only the clickable affordance is conditional.
         # The table is structural — the id / classes / attrs live on the
         # scroll-container root below, not here.

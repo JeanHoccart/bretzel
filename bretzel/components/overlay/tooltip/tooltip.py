@@ -83,6 +83,35 @@ def name_from_tooltip(node: Element, tooltip: Any) -> Element:
     return Element(node.tag, {**node.attrs, "aria-label": tooltip.strip()}, node.children)
 
 
+#: What ``disabled`` takes out of the tab order — the same as a native
+#: ``disabled`` reaches. A link or a ``summary`` has no ``disabled``.
+_DISABLABLE_TAGS = frozenset({"button", "input", "select", "textarea"})
+
+
+def focus_for_a_disabled_control(children: list[Node]) -> dict[str, str]:
+    """The wrapper's focus when a disabled control is among ``children``.
+
+    ``disabled`` takes a control out of the tab order: its tooltip — often
+    the reason it is disabled — would exist for the mouse only. The
+    tooltip's own wrapper then takes the focus instead (``tabindex="0"``):
+    the keyboard reaches the explanation, and the control stays what it is
+    — natively disabled, styled as such by every theme, inert without
+    anything to add. A ``disabled`` that follows a binding
+    (``bz-attr:disabled``) gives the wrapper a ``tabindex`` that follows
+    it too: once the control is enabled again, it is the one in the tab
+    order, and the wrapper leaves it.
+    """
+    controls = [c for c in children if isinstance(c, Element) and c.tag in _DISABLABLE_TAGS]
+    bound = [str(c.attrs["bz-attr:disabled"]) for c in controls
+             if c.attrs.get("bz-attr:disabled")]
+    if bound:
+        either = " || ".join(f"({expr})" for expr in bound)
+        return {"bz-attr:tabindex": f"({either}) ? '0' : null"}
+    if any(c.attrs.get("disabled") for c in controls):
+        return {"tabindex": "0"}
+    return {}
+
+
 class Tooltip(Component):
     """Hover-/focus-revealed text panel."""
 
@@ -205,6 +234,9 @@ class Tooltip(Component):
         attrs["data-bz-tip-root"] = ""
 
         children = list(self._render_children())
+        # The app's own ``tabindex`` (``attrs=``) wins, as on ``ui.card``.
+        if "tabindex" not in attrs:
+            attrs.update(focus_for_a_disabled_control(children))
         text = self._text
         if isinstance(text, Component):
             # Rich content: rendered here, inert until the runtime clones

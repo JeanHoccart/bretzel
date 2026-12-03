@@ -15,7 +15,7 @@ from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression, ClientState, PageState, field
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 
 PATH = "/radio"
@@ -164,13 +164,6 @@ def build_preview(state: RadioPlayground):
         ui.radio(value="b", label="Option B")
         ui.radio(value="c", label="Option C")
     return group
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 @refreshable

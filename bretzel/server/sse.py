@@ -48,11 +48,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import time
 from collections.abc import AsyncIterator
 from typing import Any, Protocol, runtime_checkable
 
 from bretzel.runtime.protocol import SSE_EVENT_STATE_DIRTY
+
+_log = logging.getLogger("bretzel.sse")
 
 # Heartbeat cadence — 20s matches what most reverse proxies (nginx,
 # Cloudflare) tolerate before timing out an idle SSE connection. Tune
@@ -244,7 +247,7 @@ class MemoryBroker:
                     chunk = await asyncio.wait_for(
                         queue.get(), timeout=_HEARTBEAT_INTERVAL_SECONDS
                     )
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     # No traffic for HEARTBEAT — emit a comment line
                     # to keep the connection alive through proxies.
                     yield ": heartbeat\n\n"
@@ -256,6 +259,12 @@ class MemoryBroker:
                 yield chunk
         finally:
             self._drop_connection(session_id, conn_id)
+
+    def publish_every_followed(self) -> None:
+        """Signal every state a tab follows: after a gap in what reached
+        this worker, each subscribed zone refetches once."""
+        for state_qualname in list(self._subscribers):
+            self.publish(state_qualname)
 
     def _drop_connection(self, session_id: str, conn_id: int) -> None:
         """Tear down ONE connection (tab). Idempotent.
@@ -563,49 +572,94 @@ class RedisBroker:
         """
         if self._listener_task is not None:
             return
-        self._pubsub = self._client.pubsub()
-        await self._pubsub.subscribe(self._channel)
+        await self._subscribe()
         self._listener_task = asyncio.create_task(self._listen())
 
+    async def _subscribe(self) -> None:
+        self._pubsub = self._client.pubsub()
+        await self._pubsub.subscribe(self._channel)
+
     async def _listen(self) -> None:
-        """Drain the Pub/Sub channel forever, doing a LOCAL fanout for each
-        received ``state_qualname``. Cancelled on shutdown."""
-        async for message in self._pubsub.listen():
-            # ``listen`` also yields the subscribe confirmation and any
-            # control frames — only ``message`` carries a payload.
-            if message.get("type") != "message":
-                continue
-            data = message.get("data")
-            if isinstance(data, bytes):
-                data = data.decode("utf-8")
-            if not data:
-                continue
+        """Drain the Pub/Sub channel, doing a LOCAL fanout for each received
+        ``state_qualname``, until cancelled on shutdown.
+
+        Supervised: a dropped connection (Redis restarted, a failover, a
+        proxy closing an idle socket) is logged once, then the listener
+        subscribes again, backing off from 0.5 s to 30 s. What was
+        published during the gap is lost: on the way back, every state a
+        tab of this worker follows is signalled locally, and those tabs
+        refetch."""
+        delay = _RECONNECT_MIN_SECONDS
+        while True:
             try:
-                charge = json.loads(data) if data.startswith("[") else [data]
-                qualname, except_tab, only_session, only_user = (*charge, "", "", "")[:4]
-            except ValueError:
-                continue  # not one of ours — the listener must outlive it
-            self._local.publish(qualname, except_tab=except_tab,
-                                only_session=only_session, only_user=only_user)
+                if self._pubsub is None:
+                    await self._subscribe()
+                    _log.warning("SSE relay: Redis Pub/Sub is back on %s", self._channel)
+                    self._local.publish_every_followed()
+                async for message in self._pubsub.listen():
+                    delay = _RECONNECT_MIN_SECONDS
+                    self._deliver(message)
+                raise ConnectionError("the Pub/Sub stream ended")
+            except Exception as exc:  # the connection, whatever redis-py calls it
+                if self._pubsub is not None:
+                    _log.warning("SSE relay: Redis Pub/Sub dropped (%s), reconnecting", exc)
+                    await _close_quietly(self._pubsub)
+                    self._pubsub = None
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, _RECONNECT_MAX_SECONDS)
+
+    def _deliver(self, message: dict[str, Any]) -> None:
+        # ``listen`` also yields the subscribe confirmation and any
+        # control frames — only ``message`` carries a payload.
+        if message.get("type") != "message":
+            return
+        data = message.get("data")
+        if isinstance(data, bytes):
+            data = data.decode("utf-8")
+        if not data:
+            return
+        try:
+            charge = json.loads(data) if data.startswith("[") else [data]
+            qualname, except_tab, only_session, only_user = (*charge, "", "", "")[:4]
+        except ValueError:
+            return  # not one of ours — the listener must outlive it
+        self._local.publish(qualname, except_tab=except_tab,
+                            only_session=only_session, only_user=only_user)
 
     async def aclose(self) -> None:
         """Cancel the listener, unsubscribe, and close the client. Called on
-        app shutdown. Safe to call more than once."""
+        app shutdown. Safe to call more than once, and quiet: a connection
+        that is already gone has nothing left to close."""
         if self._listener_task is not None:
             self._listener_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
+            with contextlib.suppress(asyncio.CancelledError, Exception):
                 await self._listener_task
             self._listener_task = None
-        if self._pubsub is not None:
-            # redis-py >=5 PubSub exposes async ``aclose`` — same discipline
-            # as the client teardown just below.
-            pubsub_aclose = getattr(self._pubsub, "aclose", None)
-            if callable(pubsub_aclose):
-                await pubsub_aclose()
-            self._pubsub = None
-        client_aclose = getattr(self._client, "aclose", None)
-        if callable(client_aclose):
-            await client_aclose()
+        await _close_quietly(self._pubsub)
+        self._pubsub = None
+        await _close_quietly(self._client)
+
+
+async def close_resource(resource: Any) -> None:
+    """``aclose()`` (redis-py >=5, a backend) or else ``close()``, awaited
+    when it returns a coroutine. ``None`` has nothing to close."""
+    for closer in ("aclose", "close"):
+        fn = getattr(resource, closer, None)
+        if callable(fn):
+            result = fn()
+            if asyncio.iscoroutine(result):
+                await result
+            return
+
+
+async def _close_quietly(resource: Any) -> None:
+    """:func:`close_resource`, ignoring a connection already broken."""
+    with contextlib.suppress(Exception):
+        await close_resource(resource)
+
+
+_RECONNECT_MIN_SECONDS = 0.5
+_RECONNECT_MAX_SECONDS = 30.0
 
 
 # ───────────────────────────────────────────────────────────────────────────

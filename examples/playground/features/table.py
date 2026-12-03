@@ -18,7 +18,7 @@ from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression, ClientState, PageState, field
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 
 PATH = "/table"
@@ -64,13 +64,15 @@ def priority_badge(value, _row):
 
 
 def assignee_avatar(value, _row):
-    return ui.avatar(initials=value, color="primary")
+    # ``xs``: a cell holds what fits in a row of the table's step.
+    return ui.avatar(initials=value, color="primary", size="xs")
 
 
 def row_actions(_value, row):
     dd = ui.dropdown(
+        # One step below the table's (``md``): the row keeps its height.
         trigger=ui.icon_button("more-horizontal",
-                               variant="ghost",
+                               variant="ghost", size="sm",
                                aria_label=f"Actions for #{row['id']}"),
         align="end",
     )
@@ -207,13 +209,6 @@ def parse_extra_attrs(blob: str) -> dict:
         key, _, value = line.partition("=")
         result[key.strip()] = value.strip()
     return result
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 def build_preview(state: TablePlayground):

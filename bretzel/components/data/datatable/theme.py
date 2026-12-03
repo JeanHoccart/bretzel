@@ -161,20 +161,24 @@ DATATABLE_THEME: dict[str, Any] = {
         # `class="… sm"` on the bar.
         "sm": {"pager": "sm", "footer_info": "text-xs", "toolbar_size": "sm",
                "search": "min-w-44"},
-        "md": {"pager": "sm", "footer_info": "text-xs", "toolbar_size": "sm",
+        # The bar's controls take the table's own step, so a search field
+        # and the header row under it are one height (the table's cells
+        # carry the control height of their step).
+        "md": {"pager": "sm", "footer_info": "text-xs", "toolbar_size": "md",
                "search": "min-w-48"},
-        "lg": {"pager": "md", "footer_info": "text-sm", "toolbar_size": "md",
+        "lg": {"pager": "md", "footer_info": "text-sm", "toolbar_size": "lg",
                "search": "min-w-56"},
     },
     "modifiers": {
         # ``sticky`` rides on the composed Table via ``classes=`` — the
         # ``<thead>`` is inside it, so the selector reaches down. ``z-10``
-        # keeps it above the scrolling rows ; the background is opaque so
-        # rows don't show through as they pass under.
+        # keeps it above the scrolling rows ; the background is the header's
+        # own neutral band, opaque, so rows don't show through as they pass
+        # under.
         "sticky": (
             "overflow-y-auto "
             "[&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10 "
-            "[&_thead]:bg-surface"
+            "[&_thead]:bg-interface"
         ),
     },
     # The sort arrow's three positions. Kept as icon NAMES (not classes)

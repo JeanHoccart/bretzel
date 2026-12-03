@@ -9,14 +9,17 @@ scanning the visual demos.
 
 This module ships :
 
-- :class:`PlaygroundInspector` : a single ``ClientState`` shared
+- :class:`PlaygroundInspector` : a single ``SessionState`` shared
   across every page. ``show_html`` defaults to ``False`` ; flipping
   it once reveals every Emitted HTML block on every page until
   flipped back.
+- :func:`control` : one labelled cell of a playground's controls grid —
+  a ``ui.form_field`` named after the prop, so a click on the prop's
+  name reaches its control and the control is announced by it.
 - :func:`emitted_html_block` : the helper feature files call instead
   of writing their own ``ui.text(label) + ui.code(html)`` pair. It
-  renders the toggle switch (always visible) followed by the label +
-  code wrapped in ``visible=inspector.show_html``.
+  renders the toggle switch (always visible) followed, only when the
+  switch is on, by the label + code.
 
 The toggle row stays visible at all times so the user can always
 re-enable inspection after collapsing it. The shared
@@ -26,32 +29,56 @@ it on every card on every page — sticky session-wide preference.
 
 from __future__ import annotations
 
-from bretzel import ui
-from bretzel.state import ClientState, field
+from bretzel import reload, ui
+from bretzel.state import SessionState, field
 
 
-class PlaygroundInspector(ClientState, persist="memory"):
-    """Session-wide toggle for every Emitted HTML block in the playground."""
+class PlaygroundInspector(SessionState):
+    """Session-wide toggle for every Emitted HTML block in the playground.
+
+    A SERVER state, not a ``ClientState``: the blocks are heavy (20 KB and
+    more on most pages) and closed by default, so the server must know
+    whether to render them at all — the « zone cachée » decision of
+    2026-11-14 (``choisir-etat-et-composant.md``): what is hidden and
+    heavy, the server does not render. Hidden by ``visible=``, they went
+    out with every page for nobody."""
 
     show_html: bool = field(default=False)
 
 
-def emitted_html_block(label: str, html_source: str) -> None:
-    """One inspection row : ``Show emitted HTML`` switch + collapsible
-    label + code block.
+def inspector_toggled() -> None:
+    """Flip the preference, and draw the page again with every block open
+    or closed — one round trip per toggle.
 
-    The switch is bound to the shared :class:`PlaygroundInspector`
-    so toggling any block flips all blocks on every playground page
-    at once. The label + ``ui.code`` are wrapped in a vstack with
-    ``visible=inspector.show_html`` so the framework emits
-    ``bz-show`` on the wrapper — plus a pre-stamped
-    ``style="display:none"`` while the binding starts falsy, which is
-    what keeps them from flashing before the runtime takes over."""
+    Flipped HERE, not carried by the switch: a page holds several blocks,
+    so several switches, and a binding would post them all — the untouched
+    ones still saying the old value."""
+    inspector = PlaygroundInspector()
+    inspector.show_html = not inspector.show_html
+    reload()
+
+
+def emitted_html_block(label: str, html_source: str) -> None:
+    """One inspection row : ``Show emitted HTML`` switch, then — only when
+    it is on — the label and the code block.
+
+    The switch is bound to the shared :class:`PlaygroundInspector`, so
+    toggling any block flips all blocks on every playground page at once.
+    Closed, the block renders nothing: no hidden code shipped with the
+    page."""
 
     inspector = PlaygroundInspector()
-    with ui.hstack(align="center", gap="sm"):
-        ui.switch(checked=inspector.show_html)
-        ui.text("Show emitted HTML", color="muted", size="sm")
-    with ui.vstack(gap="xs", visible=inspector.show_html):
-        ui.text(label, color="muted", size="xs")
-        ui.code(html_source, lang="html")
+    ui.switch(label="Show emitted HTML", checked=bool(inspector.show_html),
+              on_change=inspector_toggled)
+    if inspector.show_html:
+        with ui.vstack(gap="xs"):
+            ui.text(label, color="muted", size="xs")
+            ui.code(html_source, lang="html")
+
+
+def control(label: str):
+    """One labelled cell of a controls grid: the prop's name above whatever
+    the caller puts in the ``with``. A ``ui.form_field``, so the name is the
+    control's label: a click on it reaches the control, and the control is
+    announced by it (a bare ``ui.text`` above did neither)."""
+    return ui.form_field(label=label)

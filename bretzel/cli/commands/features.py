@@ -32,12 +32,23 @@ def _features(target: str):
 
 def _topics(root: Path) -> list[dict]:
     """Each ``Topic`` of the app, and the functions reading and writing it."""
-    from bretzel.lint.corpus import modules
-    from bretzel.lint.rules.topics import topics_in
+    from collections import Counter
 
-    uses = topics_in(modules([root]))
-    return [{"topic": name, "reads": sorted(use.readers), "writes": sorted(use.writers)}
-            for name, use in sorted(uses.items())]
+    from bretzel.lint.corpus import modules
+    from bretzel.lint.rules.topics import TopicUses, topics_in
+
+    uses = list(topics_in(modules([root])).values())
+    homonyms = {name for name, n in Counter(u.name for u in uses).items() if n > 1}
+
+    def label(use: TopicUses) -> str:
+        if use.name not in homonyms:
+            return use.name
+        where = use.path.resolve()
+        shown = where.relative_to(root).as_posix() if where.is_relative_to(root) else str(where)
+        return f"{use.name} ({shown})"
+
+    return sorted(({"topic": label(u), "reads": sorted(u.readers),
+                    "writes": sorted(u.writers)} for u in uses), key=lambda t: t["topic"])
 
 
 def run_features(target: str, *, as_json: bool = False) -> int:

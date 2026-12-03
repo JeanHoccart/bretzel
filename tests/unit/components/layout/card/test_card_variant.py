@@ -30,7 +30,7 @@ def _classes(**kwargs) -> list[str]:
 
 def test_solid_is_the_default_and_unchanged() -> None:
     assert _attrs()["class"] == (
-        "block w-full rounded-box overflow-hidden bg-(--bz-solid) "
+        "bz-card block w-full rounded-box overflow-hidden bg-(--bz-solid) "
         "text-(--bz-on-solid) border-(length:--bz-stroke) border-line "
         "p-(--bz-pad-4) sm:p-(--bz-pad-6) bz-c-surface"
     )

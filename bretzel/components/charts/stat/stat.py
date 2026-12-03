@@ -48,6 +48,7 @@ with its value, its bounds and its text for a screen reader.
 
 from __future__ import annotations
 
+import math
 from typing import Any, ClassVar
 
 from bretzel.components.base import Component
@@ -76,6 +77,9 @@ def _amount(name: str, value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise ComponentUsageError(
             f"Stat: {name}={value!r} — expected a number.")
+    if not math.isfinite(value):
+        raise ComponentUsageError(
+            f"Stat: {name}={value!r} — expected a finite number.")
     return float(value)
 
 
@@ -113,6 +117,11 @@ class Stat(Component):
             raise ComponentUsageError(
                 f"Stat: value={value!r} — expected a number (the page writes "
                 "it), a text already written, or None.")
+        if isinstance(value, float) and math.isnan(value):
+            value = None  # the missing value of pandas and numpy: no value
+        elif isinstance(value, float) and math.isinf(value):
+            raise ComponentUsageError(
+                f"Stat: value={value!r} — expected a finite number, or None.")
         self._max = _amount("max", max)
         self._target = _amount("target", target)
         if isinstance(value, str) and (self._max is not None or self._target is not None):

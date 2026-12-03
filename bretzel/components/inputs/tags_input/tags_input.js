@@ -18,6 +18,13 @@
   const SEPARATORS = /[;,\n\r\t]+/;
 
   $bz.tagsInput = {
+    // The form of a counted sentence the page's language takes for ``n``.
+    counted(forms, n) {
+      let form = "other";
+      try { form = new Intl.PluralRules(document.documentElement.lang || "en").select(n); }
+      catch (e) { /* an unknown language: ``other`` */ }
+      return forms[form] || forms.other;
+    },
     scope: {
       ...$bz.multiSelect,
       _value() { return this._read(); },
@@ -150,6 +157,30 @@
         this._removeOne(v);
         this.query = String(v);
         this._typed();
+      },
+      // Out of focus, tags that would take more than one line fold into one
+      // line of names: those of the first line, then how many others. The
+      // row stays laid out (out of the flow, clipped), so where it wraps is
+      // read on the tags themselves, after the browser has placed them. A
+      // field with an invalid tag stays open: its red must stay in sight.
+      _fold(root, inside) {
+        if (inside || !root) { this._folded = false; return; }
+        requestAnimationFrame(() => {
+          if (this._inside) return;
+          const tags = Array.from(root.querySelectorAll("[data-bz-tags] > [role=listitem]"));
+          const picked = this._picked();
+          const wraps = tags.length > 1
+            && tags[tags.length - 1].offsetTop > tags[0].offsetTop;
+          if (!wraps || picked.some((v) => !this._valid(v))) { this._folded = false; return; }
+          const top = tags[0].offsetTop;
+          const first = tags.filter((t) => t.offsetTop === top).length;
+          const shown = Math.max(1, Math.min(first, picked.length - 1));
+          const rest = picked.length - shown;
+          const names = picked.slice(0, shown).map((v) => this._labelOf(v)).join(", ");
+          this._summary = $bz.tagsInput.counted(this._texts.more, rest)
+            .replace("{names}", names).replace("{n}", String(rest));
+          this._folded = true;
+        });
       },
       // ``.clear()`` / ``.set()`` land here too.
       _setValue(raw) {

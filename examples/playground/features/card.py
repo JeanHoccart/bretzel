@@ -16,7 +16,7 @@ from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression, ClientState, PageState, field
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 
 PATH = "/card"
@@ -140,13 +140,6 @@ def build_preview(state: CardPlayground):
     elif state.on_click_mode == "both":
         kwargs["on_click"] = [playground_click_handler, _CLIENT_CLICK_EXPR]
     return kwargs
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 @refreshable

@@ -17,11 +17,12 @@ mainly).
 
 from __future__ import annotations
 
-import json
+import math
 import types
 from collections.abc import Callable
 from typing import Any, Final, Union, get_args, get_origin
 
+from bretzel.core.client_json import loads_client_json
 from bretzel.core.tracking import TRACKER
 from bretzel.state.types import decode_value
 
@@ -165,19 +166,53 @@ def _coerce_composite(value: Any, type_: Any) -> Any:
       page carrying such a state returned 500**. Six playground states
       were affected, and the full suite was green: no gate posts a client
       store. Found by re-reading, not by a test.
+
+    A ``list`` takes every value sent under its name
+    (:func:`~bretzel.state._wire_name.every_value`), so it arrives here as
+    a list, or as the lone string of a name sent once: that string is the
+    list's one element. Its items are read in the declared item type —
+    ``list[int]`` gets ints, as a scalar ``int`` field does.
     """
     container = _resolve_container_target(type_)
-    if not isinstance(value, str) or container is None:
+    if container is None or not isinstance(value, (str, list)):
         return value
-    type_ = container
-    text = value.strip()
-    if not text:
-        return type_()
-    if not text.startswith(("[", "{")):
-        # Not a serialised container — cf. clause 3 of the docstring.
-        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return container()
+        if text.startswith(("[", "{")):
+            value = _decode_container(value, text, container)
+        elif container is not list:
+            return value  # not a serialised container — clause 3
+        else:
+            value = [value]
+    return _coerce_items(value, type_) if container is list else value
+
+
+def wants_every(type_: Any) -> bool:
+    """Whether a reader of ``type_`` takes every value of a repeated name."""
+    return _resolve_container_target(type_) is list
+
+
+def _coerce_items(values: list[Any], type_: Any) -> list[Any]:
+    """``values`` in the scalar item type of ``list[...]`` (``Optional``
+    unwrapped) — a business type (``list[date]``) is ``decode_value``'s,
+    after. An empty item of a typed list is no item, as an empty ``int``
+    field is no value."""
+    if get_origin(type_) in (Union, types.UnionType):
+        others = [a for a in get_args(type_) if a is not type(None)]
+        type_ = others[0] if len(others) == 1 else type_
+    args = get_args(type_)
+    if not args:
+        return list(values)
+    coerced = (_coerce_scalar(v, args[0]) for v in values)
+    return [v for v in coerced if not isinstance(v, _SkipAssignment)]
+
+
+def _decode_container(value: str, text: str, type_: type) -> Any:
+    """The JSON a composite control serialised, as ``type_``."""
     try:
-        decoded = json.loads(text)
+        decoded = loads_client_json(text)
     except ValueError as exc:
         raise ValueError(
             f"Cannot read {value!r} as JSON for a field "
@@ -234,7 +269,12 @@ def _coerce_scalar(value: Any, type_: Any) -> Any:
     if target is int:
         return int(value)  # int() already strips whitespace ; ValueError on garbage
     if target is float:
-        return float(value)
+        number = float(value)
+        if not math.isfinite(number):
+            # ``float()`` reads "nan", "inf", "1e999": none is a value a
+            # person types, and none can go back to the browser as JSON.
+            raise ValueError(f"{value!r} is not a finite number.")
+        return number
     return value
 
 
@@ -250,7 +290,17 @@ def _coerce_to(value: Any, type_: Any) -> Any:
         return value
     value = _coerce_composite(value, type_)
     if type_ not in _NOTHING_TO_DECODE:
-        value = decode_value(type_, value)
+        try:
+            value = decode_value(type_, value)
+        except (TypeError, ArithmeticError, AttributeError) as exc:
+            # The decoders refuse in their own words: ``Decimal("12,50")``
+            # raises ``InvalidOperation``, ``date.fromisoformat(3)`` a
+            # ``TypeError``, ``UUID(42)`` an ``AttributeError``. A refusal
+            # of the value is a ``ValueError`` here — the one a form field,
+            # a stored row and a client payload all turn into « the default
+            # stays »; any other escaped as a 500 on every request.
+            raise ValueError(f"{value!r} is not a {getattr(type_, '__name__', type_)}: "
+                             f"{exc}") from exc
     return value
 
 

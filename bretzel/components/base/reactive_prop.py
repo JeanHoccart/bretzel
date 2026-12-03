@@ -31,6 +31,8 @@ that shows that user.
 
 from __future__ import annotations
 
+import types
+import typing
 from collections.abc import Callable
 from functools import cache
 from typing import Any, Final
@@ -301,6 +303,30 @@ def _defaults_of(cls: type) -> tuple[tuple[str, Any, Callable[[], Any] | None], 
         (name, None if d.default is MISSING else d.default, d.default_factory)
         for name, d in (getattr(cls, "__reactive_props__", {}) or {}).items()
     )
+
+
+def _is_boolean(annotation: Any) -> bool:
+    """``bool``, alone or with ``None`` / ``Any`` (``bool | None``)."""
+    if annotation is bool:
+        return True
+    if isinstance(annotation, str):  # hints the metaclass could not resolve
+        parts = {part.strip() for part in annotation.split("|")}
+        return "bool" in parts and parts <= {"bool", "None", "Any"}
+    if typing.get_origin(annotation) in (typing.Union, types.UnionType):
+        rest = {a for a in typing.get_args(annotation) if a not in (type(None), Any)}
+        return rest == {bool}
+    return False
+
+
+@cache
+def boolean_props(cls: type) -> frozenset[str]:
+    """The reactive props of ``cls`` declared ``bool`` (``disabled: bool``,
+    ``checked: bool | None``), from the type the metaclass resolved on each
+    descriptor: HTML boolean attributes, emitted by the value's truth
+    (``Component.emit_attrs``)."""
+    props = getattr(cls, "__reactive_props__", None) or {}
+    return frozenset(name for name, d in props.items()
+                     if _is_boolean(getattr(d, "declared_type", None)))
 
 
 def fill_defaults(values: dict[str, Any], cls: type) -> None:

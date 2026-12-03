@@ -43,22 +43,23 @@ What the rule cannot see
 
 A state passed as an ARGUMENT (``def bump(s: Stats): s.views += 1``): it
 would take real data flow. The detector goes one notch up — it knows
-direct constructions (``Stats().views += 1``) and local variables
-assigned from a state (``s = Stats()``), which covers both of the
-repository's spellings. Saying so here rather than letting exhaustiveness
+direct constructions (``Stats().views += 1``), local variables
+assigned from a state (``s = Stats()``) and ``self.views += 1`` in a
+method of the state. Saying so here rather than letting exhaustiveness
 be assumed.
 
-The rule is **pure**: one module, some findings. It knows neither corpus
-nor floor.
+The state may be declared in another file of the app (``state.py``): the
+rule reads the corpus's symbols (``bretzel.lint.symbols``), and reports
+on the module that increments.
 """
 
 from __future__ import annotations
 
 import ast
-from functools import lru_cache
 
 from bretzel.lint.corpus import Module
 from bretzel.lint.report import Finding
+from bretzel.lint.symbols import symbols
 
 #: Built once: an inline ``A | B`` is rebuilt for every node walked.
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -70,63 +71,17 @@ RULE = "undeclared-shared-counter"
 _ACCUMULATORS = (ast.Add, ast.Sub)
 
 
-@lru_cache(maxsize=1)
-def _app_state_names() -> frozenset[str]:
-    """The public ``AppState`` classes, derived and not copied.
-
-    A hand-written table of names drifts from the code it judges — that
-    is the folder's rule.
-    """
-    import inspect
-
-    import bretzel
-    import bretzel.state as state_module
-    from bretzel.state.scopes.server import ServerState
-
-    names = set()
-    for module in (bretzel, state_module):
-        for name in dir(module):
-            obj = getattr(module, name, None)
-            if (
-                inspect.isclass(obj)
-                and issubclass(obj, ServerState)
-                and getattr(obj, "__scope__", None) == "app"
-            ):
-                names.add(name)
-    return frozenset(names)
-
-
-def _base_names(node: ast.ClassDef) -> set[str]:
-    """The base names written, ``module.Class`` reduced to ``Class``."""
-    names: set[str] = set()
-    for base in node.bases:
-        if isinstance(base, ast.Name):
-            names.add(base.id)
-        elif isinstance(base, ast.Attribute):
-            names.add(base.attr)
-    return names
-
-
 def _local_app_states(module: Module) -> dict[str, dict[str, ast.expr | None]]:
-    """``{app class: {field: its declaration's value}}``.
+    """``{app class: {field: its declaration's value}}``, for each state of
+    scope ``app`` the module can name — declared here or imported from
+    another file of the app, by its bases (``AppState``) or by
+    ``scope="app"``.
 
     We keep the whole declaration and not only the name: it is what will
-    say whether ``merge="add"`` is already there. The classes are read in
-    file order, so a local base is known before its children.
+    say whether ``merge="add"`` is already there.
     """
-    known = _app_state_names()
-    states: dict[str, dict[str, ast.expr | None]] = {}
-    for node in module.nodes:
-        if not isinstance(node, ast.ClassDef):
-            continue
-        if not (_base_names(node) & (known | set(states))):
-            continue
-        fields: dict[str, ast.expr | None] = {}
-        for stmt in node.body:
-            if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name):
-                fields[stmt.target.id] = stmt.value
-        states[node.name] = fields
-    return states
+    return {name: state.fields for name, state in symbols().states(module).items()
+            if state.scope == "app"}
 
 
 def _declares_add(value: ast.expr | None) -> bool:
@@ -188,11 +143,21 @@ def check(module: Module) -> list[Finding]:
         return []
     known = set(states)
 
+    # ``self.views += 1`` in a method of the state itself.
+    methods = {
+        id(stmt): node.name
+        for node in module.nodes
+        if isinstance(node, ast.ClassDef) and node.name in states
+        for stmt in node.body
+        if isinstance(stmt, _FUNCTIONS)
+    }
     findings: list[Finding] = []
     for func in module.nodes:
         if not isinstance(func, _FUNCTIONS):
             continue
         bound_locals = _locals_bound_to_a_state(func, known)
+        if id(func) in methods:
+            bound_locals.setdefault("self", methods[id(func)])
         for node in ast.walk(func):
             if not isinstance(node, ast.AugAssign):
                 continue

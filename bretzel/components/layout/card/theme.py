@@ -34,7 +34,9 @@ CARD_THEME: dict[str, Any] = {
         # popover, dropdown — and of HOVER, where it says "this is
         # clickable". A shadow everywhere distinguishes nothing any
         # more.
-        "root": "block w-full rounded-box overflow-hidden",
+        # ``bz-card``: the marker what sits inside a card reads
+        # (``in-[.bz-card]:…``) — a ``ui.stat`` drops its own surface there.
+        "root": "bz-card block w-full rounded-box overflow-hidden",
     },
     # ``solid``: the bordered surface. ``ghost``: no background, border or
     # shadow — a row of a list, whose column already draws the frame; a

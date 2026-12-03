@@ -26,6 +26,7 @@ from __future__ import annotations
 import logging
 import secrets
 import tempfile
+from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import IO, TYPE_CHECKING, Any
@@ -36,8 +37,9 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from bretzel.core.form_fields import FormFields
 from bretzel.render.context import RenderContext, use_context
-from bretzel.render.decorators.refreshable import broadcast_changes
+from bretzel.render.decorators.refreshable import commit_then_broadcast
 from bretzel.render.lang import resolve_language
 from bretzel.runtime.envelope import parse_client_payload
 from bretzel.runtime.protocol import (
@@ -47,6 +49,8 @@ from bretzel.runtime.protocol import (
     LANG_COOKIE,
     ROUTE_PREFIX,
 )
+from bretzel.server.crypto import same_secret
+from bretzel.server.crypto import sign as _crypto_sign
 from bretzel.server.middleware._state import ensure_state, read_header
 from bretzel.server.middleware.csrf import csrf_token_for
 from bretzel.state.registry import StateRegistry, use_registry
@@ -117,33 +121,45 @@ class _BufferedBody:
         self.spool.close()
 
 
+def zone_proof(key: bytes, user_id: str | None, session_id: str, zone_id: str) -> str:
+    """The proof that ``zone_id`` was drawn for this person
+    (:data:`~bretzel.runtime.protocol.DATA_ZONE_PROOF`).
+
+    Bound to the user, or to the session when nobody is logged in: a
+    login rotates the session but not the person, so a signed-in user's
+    zones stay proven; a login or a logout changes the person, and the
+    page they lead to draws its zones again."""
+    holder = f"u:{user_id}" if user_id else f"s:{session_id}"
+    return _crypto_sign(key, f"{holder}|{zone_id}", hex_len=16)
+
+
 def _zones_shown(
-    request: Any,
-) -> tuple[frozenset[str] | None, dict[str, str], dict[str, frozenset[str]], tuple[str, ...]]:
-    """What the browser says it shows: ``(ids, fingerprints, reads,
-    document order)``.
+    request: Any, proven: Callable[[str, str], bool],
+) -> tuple[frozenset[str], dict[str, str], dict[str, frozenset[str]], tuple[str, ...]]:
+    """The zones the browser shows AND proves it was given: ``(ids,
+    fingerprints, reads, document order)``.
 
     Each entry of :data:`~bretzel.runtime.protocol.HEADER_ZONES` is
-    ``id``, ``id:fingerprint`` or ``id:fingerprint:reads`` — read here,
-    once.
+    ``id~proof``, then optionally ``:fingerprint`` and ``:reads`` — read
+    here, once. ``proven(zone_id, proof)`` judges the proof; an entry
+    without a valid one is dropped, and no header at all means no zone.
+    The server renders a zone after an action or a partial navigation
+    only for a client it drew that zone for: the list comes from the
+    client, and a zone rendered on its say-so runs outside the checks of
+    the page that holds it (a layout's ``abort(403)``, a page's guard).
 
-    ``None`` ids and an empty set do NOT mean the same thing: the first
-    is "I do not know" and leaves the drain unfiltered, the second
-    would be "no zone" and would silence them all. The runtime never
-    sends the header empty, so an empty or blank value is treated as
-    silence. A zone without a fingerprint has none to present (an older
-    runtime, the first POST after a load); one without a third part did
-    not say what it read, which is not "nothing" (an empty third part).
-    Cf. :data:`~bretzel.runtime.protocol.HEADER_ZONES` for the
-    reason behind the header.
+    A zone without a fingerprint has none to present (the first POST
+    after a load); one without a third part did not say what it read,
+    which is not "nothing" (an empty third part).
     """
     raw = request.headers.get(HEADER_ZONES)
     ids: dict[str, None] = {}
     hashes: dict[str, str] = {}
     reads: dict[str, frozenset[str]] = {}
     for piece in (m.strip() for m in (raw or "").split(",")):
-        zone_id, _, rest = piece.partition(":")
-        if not zone_id:
+        named, _, rest = piece.partition(":")
+        zone_id, _, proof = named.partition("~")
+        if not zone_id or not proven(zone_id, proof):
             continue
         ids[zone_id] = None
         digest, has_reads, read = rest.partition(":")
@@ -151,7 +167,7 @@ def _zones_shown(
             hashes[zone_id] = digest
         if has_reads:
             reads[zone_id] = frozenset(filter(None, read.split(".")))
-    return (frozenset(ids) or None), hashes, reads, tuple(ids)
+    return frozenset(ids), hashes, reads, tuple(ids)
 
 
 class RenderContextMiddleware:
@@ -212,7 +228,13 @@ class RenderContextMiddleware:
             available=cfg.languages,
             default=cfg.lang,
         )
-        live_zones, zone_hashes, zone_reads, zone_order = _zones_shown(request)
+        zone_key = getattr(cfg, "_zone_key", b"")
+
+        def proven(zone_id: str, proof: str) -> bool:
+            return bool(zone_key) and same_secret(
+                zone_proof(zone_key, user_id, session_id, zone_id), proof)
+
+        live_zones, zone_hashes, zone_reads, zone_order = _zones_shown(request, proven)
         ctx = RenderContext(
             app=self._bretzel_app,
             request=request,
@@ -235,6 +257,11 @@ class RenderContextMiddleware:
             lang=resolved_lang,
             texts=cfg.text_tables.for_language(resolved_lang),
         )
+        if zone_key:
+            # Read at call time: a login in this request rotates the
+            # session, and the zones it then draws are proven for it.
+            ctx.zone_proof = lambda zone_id: zone_proof(
+                zone_key, ctx.user_id, ctx.session_id, zone_id)
 
         # A navigation starts a NEW page, and its ``PageState`` fresh
         # (state.md) — whatever page id came along: the bridge sends the
@@ -261,8 +288,12 @@ class RenderContextMiddleware:
                 url_params=url_params,
             )
 
+        started = False
+
         async def wrapped_send(message: Message) -> None:
+            nonlocal started
             if message["type"] == "http.response.start":
+                started = True
                 if message.get("status", 200) < 400:
                     await _save_route_state(ctx)
                     if ctx.state_registry is not None:
@@ -280,6 +311,22 @@ class RenderContextMiddleware:
         with use_context(ctx), registry_cm:
             try:
                 await self.app(scope, replay_receive, wrapped_send)
+            except Exception as exc:
+                # What a route let through is answered here, inside the
+                # stack: with the context bound (the app's
+                # ``@error_page(500)``) and the security headers still to
+                # come. Then raised on, as Starlette does: the server logs
+                # it, a test client sees it.
+                if not started:
+                    # Deferred: the error routes import the render pipeline,
+                    # which this middleware's layer sits below.
+                    from bretzel.server.routing import errors
+
+                    response = await errors.render_error(
+                        self._bretzel_app, request, 500,
+                        detail=errors.error_detail(self._bretzel_app, exc))
+                    await response(scope, replay_receive, wrapped_send)
+                raise
             finally:
                 ctx.run_cleanups()
                 # The buffer may be a FILE: not closing it would leave
@@ -307,15 +354,13 @@ async def _save_route_state(ctx: RenderContext) -> None:
     as an action does. A GET that wrote — a zone refetch, typically —
     notifying them would make each of them refetch in turn, and write,
     and notify. A write made after the response has started (a streamed
-    body, a background task) is not seen here.
+    body) is not seen here; a ``@background`` task saves its own.
     """
     registry = ctx.state_registry
     if registry is None or registry.committed:
         return
-    registry.diff_and_notify()
-    await registry.commit()
-    if ctx.request.method not in _READ_METHODS:
-        broadcast_changes(ctx, registry.changed_fields)
+    await commit_then_broadcast(
+        registry, ctx, notify=ctx.request.method not in _READ_METHODS)
 
 
 # ───────────────────────────────────────────────────────────────────────────
@@ -386,7 +431,7 @@ async def _collect_form(
                 f"the form has more than {_MAX_FORM_FIELDS} fields.",
                 buffered,
             )
-        return (dict(fields), replay, None, buffered)
+        return (FormFields(fields), replay, None, buffered)
     # multipart: delegate to Starlette so we inherit every quirk
     # (boundary handling, file uploads, charset detection).
     #
@@ -419,21 +464,19 @@ async def _collect_form(
         )
 
 
-def _form_dict(raw_form: FormData) -> dict[str, Any]:
-    """The multipart form as a dict — a name sent with SEVERAL files keeps
-    them all, as a list.
+def _form_dict(raw_form: FormData) -> FormFields:
+    """The multipart form, as the urlencoded one (``core/form_fields.py``)
+    — and a name sent with SEVERAL files holds them all, as a list.
 
-    A dict holds one value per name, the last. Right for a field, whose
-    repeat is a duplicate; wrong for ``<input type="file" multiple>``,
-    which sends one part per file under ONE name: the handler received
-    the last file only, and the others vanished without a word. Files
-    only — a repeated text field stays last-wins, as in the urlencoded
-    branch.
+    ``<input type="file" multiple>`` sends one part per file under ONE
+    name: read last-wins, the handler received the last file only, and
+    the others vanished without a word.
     """
-    form: dict[str, Any] = {}
-    for name in raw_form:
+    form = FormFields(raw_form.multi_items())
+    for name in form.repeated:
         files = [v for v in raw_form.getlist(name) if isinstance(v, UploadFile)]
-        form[name] = files if len(files) > 1 else raw_form[name]
+        if len(files) > 1:
+            form[name] = files
     return form
 
 

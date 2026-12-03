@@ -16,12 +16,19 @@ It counts the positional arguments too: ``ui.card(title)`` raises — a
 card takes none, its text goes inside it. Same reason to exist: the call
 is read before it runs.
 
+It reads the framework methods of a state the same way: ``Todos.lock("todos")``
+or ``Todos().load("x")`` raise, both take their key by name. A state is a
+class the module declares or imports from another file of the app
+(``state.py`` / ``logic.py``), whose bases lead to a framework state; a
+name the app's class defines itself is the app's, and is not judged.
+
 ⚠️ It does NOT judge the anchor family (``href`` / ``target`` / ``rel`` /
 ``download``): those are declared raw attributes, legitimate with
 ``tag="a"``, and whether they land on a link depends on the rendered
 tag. The render refuses a stray one
 (``component._refuse_stray_anchor_attrs``), gated by
-``test_a_link_attribute_lands_on_a_link``.
+``test_a_link_attribute_lands_on_a_link``, and the rule
+``link-attribute-off-a-link`` says it at the call site.
 
 The rule is **pure**: it takes a module and the API index, it knows
 neither corpus nor floor (cf. :mod:`bretzel.lint.corpus`).
@@ -34,8 +41,11 @@ import importlib
 import inspect
 from typing import Any
 
+from bretzel.introspect.retired import RETIRED
 from bretzel.lint.corpus import Module, catalogue, derived
 from bretzel.lint.report import Finding
+from bretzel.lint.rules._app_calls import bindings, ui_name
+from bretzel.lint.symbols import symbols
 
 RULE = "unknown-kwarg"
 
@@ -193,7 +203,8 @@ def _framework_names(module: Module) -> tuple[dict[str, Any], list[Finding]]:
                 findings.append(Finding(
                     rule=RULE, path=module.path, line=node.lineno,
                     message=f"`{node.module}` has no `{alias.name}`: this import fails.",
-                    hint=f"`bretzel describe {alias.name}` finds what it became, if it moved.",
+                    hint=RETIRED.get(alias.name)
+                    or f"`bretzel describe {alias.name}` finds what it became, if it moved.",
                 ))
     return bound, findings
 
@@ -217,6 +228,105 @@ def _framework_calls(module: Module, bound: dict[str, Any]) -> list[Finding]:
                              f"arguments — a TypeError when this line runs."),
                     hint=f"`bretzel describe {node.func.id}` shows what it takes.",
                 ))
+    return findings
+
+
+def _framework_method(base: type, name: str) -> list[inspect.Parameter] | None:
+    """The parameters a caller gives ``base.<name>`` — the framework's own
+    public method, ``self``/``cls`` left out; None for anything else."""
+    if name.startswith("_"):
+        return None
+    for klass in base.__mro__:
+        if name in vars(klass):
+            raw = vars(klass)[name]
+            break
+    else:
+        return None
+    if not klass.__module__.startswith("bretzel."):
+        return None
+    if isinstance(raw, (classmethod, staticmethod)):
+        fn, drop = raw.__func__, int(isinstance(raw, classmethod))
+    elif inspect.isfunction(raw):
+        fn, drop = raw, 1
+    else:
+        return None
+    try:
+        return list(inspect.signature(fn).parameters.values())[drop:]
+    except (TypeError, ValueError):
+        return None
+
+
+def _state_named(value: ast.expr, states: dict[str, Any], instances: dict[str, str]
+                 ) -> str | None:
+    """``Todos`` for ``Todos``, ``Todos()``, and a name only ever bound to ``Todos()``."""
+    if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
+        return value.func.id if value.func.id in states else None
+    if isinstance(value, ast.Name):
+        return value.id if value.id in states else instances.get(value.id)
+    return None
+
+
+def _instances(module: Module, states: dict[str, Any]) -> dict[str, str]:
+    """``{todos: "Todos"}`` for a name the module only ever assigns ``Todos()``
+    — a name also bound to something else is not judged."""
+    found: dict[str, str] = {}
+    for name, values in bindings(module.nodes).items():
+        made = {_state_named(v, states, {}) if isinstance(v, ast.Call) else None
+                for v in values}
+        if len(made) == 1 and None not in made:
+            found[name] = next(iter(made))  # type: ignore[assignment]
+    return found
+
+
+def _state_method_calls(module: Module) -> list[Finding]:
+    """``Todos.lock("todos")``: a framework method of a state called with an
+    argument its signature refuses — a ``TypeError`` when this line runs."""
+    states = symbols().states(module)
+    if not states:
+        return []
+    instances = _instances(module, states)
+    findings: list[Finding] = []
+    for node in module.nodes:
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+            continue
+        state = _state_named(node.func.value, states, instances)
+        if state is None:
+            continue
+        base, own = states[state].base, states[state].names
+        method = node.func.attr
+        params = None if method in own else _framework_method(base, method)
+        if params is None:
+            continue
+        call = f"`{state}.{method}`"
+        positional = [p for p in params
+                      if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
+        named = [p.name for p in params
+                 if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)]
+        keyword_only = [p.name for p in params if p.kind is p.KEYWORD_ONLY]
+        if (not any(p.kind is p.VAR_POSITIONAL for p in params)
+                and not any(isinstance(a, ast.Starred) for a in node.args)
+                and len(node.args) > len(positional)):
+            takes = ("no positional argument" if not positional else
+                     f"{len(positional)} positional argument{'s' * (len(positional) > 1)}")
+            spelled = ", ".join(f"{name}=…" for name in keyword_only)
+            findings.append(Finding(
+                rule=RULE, path=module.path, line=node.lineno,
+                message=(f"{call} takes {takes}, {len(node.args)} given — "
+                         f"a TypeError when this line runs."),
+                hint=(f"Name them: `{state}.{method}({spelled})`." if spelled
+                      else f"`{state}.{method}()` takes no argument."),
+            ))
+        if not any(p.kind is p.VAR_KEYWORD for p in params):
+            findings.extend(
+                Finding(
+                    rule=RULE, path=module.path, line=keyword.lineno,
+                    message=(f"`{state}.{method}({keyword.arg}=…)`: not one of its arguments — "
+                             f"a TypeError when this line runs."),
+                    hint=f"It takes: {', '.join(named) or 'nothing'}.",
+                )
+                for keyword in node.keywords
+                if keyword.arg and keyword.arg not in named
+            )
     return findings
 
 
@@ -244,39 +354,36 @@ def check(module: Module) -> list[Finding]:
     imported that do not exist, and the keywords its callables refuse."""
     bound, findings = _framework_names(module)
     findings.extend(_framework_calls(module, bound))
+    findings.extend(_state_method_calls(module))
     for node in module.nodes:
         if not isinstance(node, ast.Call):
             continue
-        func = node.func
-        if not (
-            isinstance(func, ast.Attribute)
-            and isinstance(func.value, ast.Name)
-            and func.value.id == "ui"
-        ):
+        name = ui_name(node)
+        if name is None:
             continue
-        accepted = _accepted(func.attr)
+        accepted = _accepted(name)
         if accepted is None:
             findings.append(
                 Finding(
                     rule=RULE,
                     path=module.path,
                     line=node.lineno,
-                    message=f"`ui.{func.attr}` does not exist.",
+                    message=f"`ui.{name}` does not exist.",
                     hint="`bretzel describe` lists the real surface.",
                 )
             )
             continue
-        if positional := _too_many_positionals(module, node, func.attr):
+        if positional := _too_many_positionals(module, node, name):
             findings.append(positional)
         if accepted is _NOT_JUDGED:
             continue
-        if not _is_component(func.attr):
+        if not _is_component(name):
             findings.extend(
                 Finding(
                     rule=RULE, path=module.path, line=keyword.lineno,
-                    message=(f"`ui.{func.attr}({keyword.arg}=…)`: not one of its "
+                    message=(f"`ui.{name}({keyword.arg}=…)`: not one of its "
                              f"arguments — it raises when this line runs."),
-                    hint=f"`bretzel describe {func.attr}` shows what it takes.",
+                    hint=f"`bretzel describe {name}` shows what it takes.",
                 )
                 for keyword in node.keywords
                 if keyword.arg and keyword.arg not in accepted  # type: ignore[operator]
@@ -292,13 +399,13 @@ def check(module: Module) -> list[Finding]:
                         path=module.path,
                         line=keyword.lineno,
                         message=(
-                            f"`ui.{func.attr}({keyword.arg}=…)`: the "
+                            f"`ui.{name}({keyword.arg}=…)`: the "
                             f"component does not read this kwarg — it will go "
                             f"into the DOM as an inert attribute, with no "
                             f"error and no effect."
                         ),
                         hint=(
-                            f"`bretzel describe {func.attr}` shows what it "
+                            f"`bretzel describe {name}` shows what it "
                             f"accepts; for a deliberate HTML attribute, "
                             f"`attrs={{...}}`."
                         ),

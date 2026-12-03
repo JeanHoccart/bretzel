@@ -14,6 +14,13 @@ are joined, every utility of the THEME's string whose CSS properties the
 APP's string redeclares, in the same variant scope, is removed. The app's
 own string is never touched, its ``!`` included.
 
+A theme's BREAKPOINT utility goes as soon as the app's base scope
+redeclares ANY of its properties: an app's ``text-[40px]`` removes the
+heading's ``lg:text-5xl`` (its line height with it — the base step's
+stays). Without it, the app's value held below 1024 px and lost above,
+which no reading of the HTML shows until the window is wide. The reverse
+is not true: the app's ``md:p-4`` leaves the theme's ``p-2``.
+
 How a utility is classified
 ---------------------------
 
@@ -51,9 +58,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from functools import lru_cache
+from itertools import pairwise
 from typing import Final
 
 from bretzel.theme.tokens import (
+    BREAKPOINTS,
     FOREGROUND_SUFFIX,
     GENERATED_COLOR_NAMES,
     PALETTE_CLASS_PREFIX,
@@ -69,6 +79,7 @@ __all__ = (
     "slot_strings",
     "split_token",
     "utility_properties",
+    "without_breakpoints",
 )
 
 
@@ -551,7 +562,9 @@ def merge_classes(base: str, addition: str) -> str:
     variant, its size, an earlier override); ``addition`` is the app's.
     Every utility of ``base`` whose longhands the utilities of
     ``addition`` redeclare TOGETHER, in the same variant scope, is
-    dropped, and so is a token ``addition`` repeats as is (``group``);
+    dropped — and a breakpoint utility of ``base`` that ``addition``
+    meets at all in that scope without its breakpoints
+    (:func:`_redeclared`), and so is a token ``addition`` repeats as is (``group``);
     ``addition`` is kept whole and last. Nothing to drop gives
     exactly ``f"{base} {addition}"`` — the HTML of a page with no
     conflict does not change by one byte.
@@ -593,10 +606,52 @@ def slot_strings(theme: dict, slot: str) -> list[str]:
     return found
 
 
+#: A breakpoint variant: a viewport (``lg:``, ``max-md:``, ``min-[900px]:``)
+#: or a container (``@md:``, ``@max-lg:``) width. Not a STATE: it does not
+#: say when the element is hovered or dark, only from which width the
+#: theme changes its mind.
+#: The container names are Tailwind's own, not the framework's: a
+#: ``@container`` sizes from ``3xs`` up, the viewport from ``sm``.
+_CONTAINER_SIZES: Final = ("3xs", "2xs", "xs", "sm", "md", "lg", "xl",
+                           "2xl", "3xl", "4xl", "5xl", "6xl", "7xl")
+_BREAKPOINT = re.compile(
+    rf"^(?:max-)?(?:{'|'.join(BREAKPOINTS)})$"
+    rf"|^@(?:max-)?(?:{'|'.join(_CONTAINER_SIZES)})$"
+    r"|^@?(?:min|max)-\[[^\]]+\]$")
+_NOTHING: Final[frozenset[str]] = frozenset()
+
+
+@lru_cache(maxsize=1024)
+def without_breakpoints(scope: str) -> str:
+    """``dark:`` for ``lg:dark:``: the scope once its widths are gone."""
+    if not scope:
+        return scope
+    parts = [scope[a + 1:b] for a, b in pairwise([-1, *_top_level(scope, ":")])]
+    return "".join(f"{p}:" for p in parts if not _BREAKPOINT.match(p))
+
+
 def _redeclared(token: str, covered: dict[str, set[str]]) -> bool:
+    """Does the app redeclare ``token``: all of it in its own scope, or —
+    for a breakpoint utility — any of it in that scope without its
+    breakpoints?
+
+    The second reading is what keeps a theme's responsive step from
+    outliving the app's value: ``ui.heading(level=1)`` composes
+    ``text-4xl lg:text-5xl``, and an app's ``text-[40px]`` must hold at
+    every width, not only below ``lg``. ANY overlap, not all: the step
+    exists only to change the base, and its ``font-size`` would beat the
+    app's from its media query whatever its line height does. An app that
+    wants its own steps writes them (``lg:text-[48px]``); a breakpoint of
+    the APP's removes only that breakpoint — ``md:p-4`` keeps ``p-2``.
+    """
     scope, utility = split_token(token)
-    within = covered.get(scope)
-    if not within:
+    wide = without_breakpoints(scope)
+    if scope not in covered and (wide == scope or wide not in covered):
         return False
     props = utility_properties(utility)
-    return props is not None and longhands(props) <= within
+    if props is None:
+        return False
+    mine = longhands(props)
+    if mine <= covered.get(scope, _NOTHING):
+        return True
+    return wide != scope and bool(mine & covered.get(wide, _NOTHING))

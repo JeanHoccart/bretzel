@@ -10,6 +10,7 @@ the toast with the current state.
 
 from bretzel import refreshable, ui
 from bretzel.state import ClientState, PageState, field
+from examples.playground.features.inspection import control
 
 
 
@@ -48,7 +49,7 @@ def fire_from_playground() -> None:
     state = NotificationPlayground()
     kwargs: dict = {
         "message": state.message,
-        "variant": state.variant,
+        "color": state.variant,
         "duration_ms": int(state.duration_ms or 4000),
         "position": state.position,
         "dismissible": state.dismissible,
@@ -80,6 +81,30 @@ def fire_no_icon() -> None:
     # Opt out of the auto-icon entirely — clean banner without chrome.
     ui.notification(message="No icon — pass icon=False.",
                     color="info", icon=False)
+
+
+class Inbox(PageState):
+    archived: bool = field(default=False)
+
+
+def archive_thread() -> None:
+    Inbox().archived = True
+    ui.notification("Conversation archived.", on_action=restore_thread)
+
+
+def restore_thread() -> None:
+    Inbox().archived = False
+    ui.notification("Conversation restored.", color="success")
+
+
+@refreshable
+def inbox_status() -> None:
+    archived = Inbox().archived
+    with ui.hstack(gap="sm", align="center"):
+        ui.badge("Archived" if archived else "In the inbox",
+                 color=None if archived else "info")
+        ui.button("Archive", icon_left="archive", variant="outline",
+                  disabled=archived, on_click=archive_thread)
 
 
 def fire_1s() -> None:
@@ -152,13 +177,6 @@ def slow_save() -> None:
 
 def hovered() -> None:
     ui.notification(message="Hovered !", color="info", duration_ms=1500)
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 @refreshable
@@ -271,6 +289,16 @@ def page() -> None:
                         ui.button("No icon (icon=False)",
                                   variant="outline",
                                   on_click=fire_no_icon)
+
+                    ui.heading("Action (Undo)", level=3)
+                    ui.text(
+                        "``on_action=`` puts one button in the toast, and "
+                        "takes what any ``on_click`` takes. "
+                        "``action_label=`` is its word, « Undo » by "
+                        "default; the toast stays 8 s instead of 4.",
+                        color="muted", size="xs",
+                    )
+                    inbox_status()
 
                     ui.heading("Duration", level=3)
                     with ui.hstack(wrap=True):

@@ -16,7 +16,7 @@ from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression, ClientState, PageState, field
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 
 PATH = "/textarea"
@@ -159,13 +159,6 @@ def build_preview(state: TextareaPlayground):
         kwargs["on_change"] = [playground_change_handler,
                                _CLIENT_CHANGE_EXPR]
     return ui.textarea(**kwargs)
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 @refreshable
@@ -430,7 +423,7 @@ def page() -> None:
                     ui.heading("value=str (pre-fill)", level=3)
                     ui.textarea(value="Pre-filled multi-line "
                                       "content\nfrom the server",
-                                rows=3)
+                                rows=3, attrs={"aria-label": 'value=str (pre-fill)'})
 
                     ui.text(
                         "``value`` / ``disabled`` / ``readonly`` "
@@ -447,15 +440,15 @@ def page() -> None:
                             color="muted", size="sm")
 
                     ui.heading("Empty value", level=3)
-                    ui.textarea(rows=2)
+                    ui.textarea(rows=2, attrs={"aria-label": 'Empty value'})
 
                     ui.heading("Very large initial content", level=3)
-                    ui.textarea(value=("A" * 80 + "\n") * 20, rows=4)
+                    ui.textarea(value=("A" * 80 + "\n") * 20, rows=4, attrs={"aria-label": 'Very large initial content'})
 
                     ui.heading("Emoji + multi-script content", level=3)
                     ui.textarea(value="Ship 🚀 — שלום — 中文 — "
                                       "مرحبا — π ≈ 3.14",
-                                rows=2)
+                                rows=2, attrs={"aria-label": 'Emoji + multi-script content'})
 
                     ui.heading("HTML-special characters (XSS escape)",
                                level=3)
@@ -465,7 +458,7 @@ def page() -> None:
                         color="muted", size="xs",
                     )
                     ui.textarea(value="<script>alert(1)</script>",
-                                rows=2)
+                                rows=2, attrs={"aria-label": 'HTML-special characters (XSS escape)'})
 
                     ui.heading("Locked AND required", level=3)
                     ui.text(
@@ -475,7 +468,7 @@ def page() -> None:
                     )
                     ui.textarea(value="Locked content",
                                 disabled=True, required=True,
-                                rows=2)
+                                rows=2, attrs={"aria-label": 'Locked AND required'})
 
             # ── Card 4 — Composability ──────────────────────────────
             with ui.card():
@@ -578,7 +571,7 @@ def page() -> None:
                     with ui.flex(justify="center", align="center"):
                         ui.textarea(value=client.value,
                                     disabled=client.disabled,
-                                    readonly=client.readonly)
+                                    readonly=client.readonly, attrs={"aria-label": 'Client playground'})
 
                     ui.divider()
 
@@ -589,7 +582,7 @@ def page() -> None:
                         serialize_html(
                             ui.textarea(value=client.value,
                                         disabled=client.disabled,
-                                        readonly=client.readonly)
+                                        readonly=client.readonly, attrs={"aria-label": 'Client playground'})
                         ),
                     )
 
@@ -654,7 +647,7 @@ def page() -> None:
                         color="muted", size="sm",
                     )
                     bound = TextareaClient(key="binding_only")
-                    ui.textarea(value=bound.value, rows=3)
+                    ui.textarea(value=bound.value, rows=3, attrs={"aria-label": 'Mode 2 — ClientBinding only'})
                     with ui.hstack(gap="sm"):
                         ui.button(
                             "Set via binding.set(...)",

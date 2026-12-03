@@ -55,7 +55,7 @@ def master_detail() -> None:
         ui.vstack(gap="none", classes="relative h-[24rem] w-full overflow-hidden "
                                       "rounded-box border border-text/10"),
         # Fixed by design: `absolute` holds it in this demo's box.
-        ui.viewport(classes="absolute", grow="equal"),
+        ui.viewport(classes="absolute"),
     ):
         with ui.pane(padding="md", gap="sm"):
             ui.text("Conversations", weight="semibold")
@@ -120,8 +120,8 @@ def page() -> None:
                  "pins it inside the box.")
     example("Two regions, two scrollbars", master_detail, uses=[activity],
             full=True,
-            note='A list and a conversation, each in its own pane. grow="equal" '
-                 "shares the width between them.")
+            note="A list and a conversation, each in its own pane. A pane takes "
+                 "an equal share of the room by itself.")
     example("A mobile shell", mobile_shell, uses=[activity],
             note='direction="col" stacks a top bar, the pane and a bottom bar: '
                  "both bars stay put while the feed scrolls between them.")

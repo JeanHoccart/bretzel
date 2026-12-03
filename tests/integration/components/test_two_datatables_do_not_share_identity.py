@@ -47,11 +47,11 @@ import re
 from fastapi.testclient import TestClient
 
 from bretzel import Bretzel, page, refreshable, ui
-from bretzel.state import field
 from bretzel.components import DatatableState
 from bretzel.runtime import HEADER_PAGE_ID
 from bretzel.server.handlers import sign_action
-from tests._session import session_of
+from bretzel.state import field
+from tests._session import session_of, zones_header
 
 _SECRET = "y" * 32
 
@@ -143,13 +143,14 @@ def _pager_action(html: str, state_name: str) -> tuple[str, str]:
     raise AssertionError(f"pas de go_to_page pour {state_name!r}")
 
 
-def _post(client: TestClient, url: str, args: str, page_id: str, form: dict):
+def _post(client: TestClient, url: str, args: str, html: str, form: dict):
     action_id = url.rsplit("/", 1)[-1]
     return client.post(
         url,
         headers={
             "X-Bz-Sig": sign_action(_app.config._action_key, action_id, args, session_id=session_of(client)),
-            HEADER_PAGE_ID: page_id,
+            HEADER_PAGE_ID: _page_id(html),
+            **zones_header(html),
         },
         data={"_args": args, **form},
     )
@@ -168,7 +169,7 @@ def test_the_second_table_comes_back_with_its_own_ids() -> None:
         )
 
         url, args = _pager_action(full, "SecondQuery")
-        response = _post(client, url, args, _page_id(full),
+        response = _post(client, url, args, full,
                          {"bz_dt_page__SecondQuery": "3"})
         assert response.status_code == 200, response.text[:400]
 
@@ -200,7 +201,7 @@ def test_the_first_table_is_not_privileged_either() -> None:
         pagers = re.findall(r'bz-id="([^"]*pagination[^"]*)"', full)
 
         url, args = _pager_action(full, "FirstQuery")
-        response = _post(client, url, args, _page_id(full),
+        response = _post(client, url, args, full,
                          {"bz_dt_page__FirstQuery": "4"})
         assert response.status_code == 200, response.text[:400]
 

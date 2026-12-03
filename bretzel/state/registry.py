@@ -29,6 +29,7 @@ import asyncio
 import copy
 import hashlib
 import logging
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -120,7 +121,8 @@ def use_registry(registry: StateRegistry) -> Iterator[None]:
         _CURRENT.reset(token)
 
 
-def _apply_stored(instance: State, raw: dict[str, Any]) -> None:
+def _apply_stored(instance: State, raw: dict[str, Any], *,
+                  where: str = "stored") -> dict[str, str]:
     """Hydrate ``instance`` from a stored row, dropping what no longer fits.
 
     A stored row outlives the code that wrote it: a value its field now
@@ -137,10 +139,11 @@ def _apply_stored(instance: State, raw: dict[str, Any]) -> None:
     errors, _ = assign_fields(instance, {n: v for n, v in raw.items() if n in fields})
     for name, message in errors.items():
         _log.warning(
-            "%s.%s: the stored value %r no longer fits (%s) — dropped, "
+            "%s.%s: the %s value %r no longer fits (%s) — dropped, "
             "the default stays.",
-            type(instance).__name__, name, raw.get(name, raw), message,
+            type(instance).__name__, name, where, raw.get(name, raw), message,
         )
+    return errors
 
 
 # ───────────────────────────────────────────────────────────────────────────
@@ -184,6 +187,13 @@ class StateRegistry:
         self._url_params: dict[str, str] = dict(url_params or {})
         self._ttls = {**DEFAULT_TTLS, **(ttls or {})}
         self._instances: dict[tuple[type[State], str], State] = {}
+        #: Held while a state is obtained for the first time: the zones of
+        #: one response may render side by side (``render/parallel_zones.py``),
+        #: and two of them must get the same instance, not one each — the
+        #: second registered would replace the first, and what the first
+        #: zone wrote in its own would be lost. Re-entrant: obtaining a
+        #: state may obtain another.
+        self._obtaining = threading.RLock()
         #: The PAGE rows this request found in the store or wrote — the
         #: ones the page's witness lists (:meth:`save_page_witness`). A
         #: state left at its defaults has no row: it cannot expire, so it
@@ -202,6 +212,26 @@ class StateRegistry:
         #: the render-context middleware commits for every other route
         #: — an app's JSON API — and reads this to do it only once.
         self.committed = False
+
+    def fork(self) -> StateRegistry:
+        """A fresh registry for the same visitor and page: same backend
+        and identity, nothing cached, nothing committed.
+
+        For work that runs AFTER this request committed — a
+        ``@background`` task. Writing into this registry instead would
+        land on instances nobody diffs nor saves again: the task's writes
+        were lost, in silence (a Kairos chat). Nothing cached, so the
+        task reads what the store holds when it runs, not what the request
+        saw.
+        """
+        return StateRegistry(
+            self._backend,
+            session_id=self._session_id,
+            user_id=self._user_id,
+            page_id=self._page_id,
+            url_params=self._url_params,
+            ttls=self._ttls,
+        )
 
     def discard(self) -> None:
         """Forget every state resolved so far, unsaved writes included.
@@ -236,6 +266,10 @@ class StateRegistry:
                 del self._instances[(cls, key)]
 
     # ── Cache primitives — used by the metaclass on every State() call ──
+
+    def obtaining(self) -> threading.RLock:
+        """The lock under which a state is obtained for the first time."""
+        return self._obtaining
 
     def obtained_count(self) -> int:
         """How many state instances this request has obtained so far."""
@@ -432,13 +466,37 @@ class StateRegistry:
         ``Field.__set__`` → field validators run, dirty flag flips. We
         reset ``_dirty`` afterwards : an inbound payload is not a user
         mutation that should propagate back as a save.
+
+        The browser keeps a ``persist="local"`` state across deploys, and
+        posts it with every action: a value its field now refuses (the
+        type changed, a validator appeared) answered 500 to every click of
+        that visitor, for good. It goes the way of a stored row — the
+        default stays, the log says it — and the state stays dirty, so the
+        response's patch writes the default back over the browser's value.
         """
         envelope_key = f"{type(instance).__name__}.{instance._key}"
         data = self._client_payload.get(envelope_key)
         if data is None:
             return
-        instance._apply_fields(data)
+        refused = _apply_stored(instance, data, where="browser's")
+        instance._dirty = bool(refused)
+
+    def roll_back(self, instance: ServerState) -> None:
+        """Put ``instance`` back as its store snapshot holds it — what the
+        last read (or :meth:`reload`) saw — with nothing left to write.
+
+        For a ``lock()`` block that raised: its half-done edits must reach
+        neither the lock's write nor the end-of-request commit, and the
+        variable the caller holds must stop showing them.
+        """
+        stored = copy.deepcopy(instance._bz_stored)
+        for name, fld in type(instance)._all_fields().items():
+            if name in stored:
+                instance.__dict__[fld._storage_key] = stored[name]
+            else:
+                instance.__dict__.pop(fld._storage_key, None)
         instance._dirty = False
+        instance._bz_baseline = copy.deepcopy(stored)
 
     async def reload(self, cls: type[State], key: str = "default") -> State:
         """Re-read this state FROM the store, and refresh the instance.
@@ -598,7 +656,11 @@ class StateRegistry:
             # than crash. Mutations land in-memory only.
             return
         ttl = self._ttls.get(scope)
-        current = instance.to_dict() if instance._dirty else {}
+        # Every field, compared with what the store holds: a change in
+        # place (``tasks.append``) flips no ``_dirty``, and a write that
+        # trusted the flag left it to the end-of-request commit — after a
+        # ``lock()`` had released, so two locked appends lost one.
+        current = instance._field_values()
         stored = instance._bz_stored
         # We walk ``current``, NOT the union of the two: the snapshot
         # carries the effective values (defaults included) and

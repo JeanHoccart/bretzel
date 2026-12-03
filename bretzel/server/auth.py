@@ -264,6 +264,9 @@ def logout() -> None:
     """Clear the auth cookie + rotate the session id.
 
     Idempotent — safe to call when the session is already anonymous.
+
+    The session left is revoked in the app's state store, for as long as
+    the store remembers: in memory, until the next restart (``state_url``).
     """
     ctx = current_context()
     ctx.delete_cookie(COOKIE_AUTH)

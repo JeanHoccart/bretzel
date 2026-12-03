@@ -403,8 +403,8 @@ def _handles(group) -> list:
 
 class TestAHiddenPanelTakesItsHandle:
     """A panel hidden on the client (``visible=`` bound) took neither its
-    handle nor its share of the ``gap`` with it: on Orga (2026-11-12) the
-    right panel closed and the handle stayed at the edge. The handle now
+    handle nor its share of the ``gap`` with it: the right panel closed
+    and the handle stayed at the edge. The handle now
     shows only between two VISIBLE panels, composed from their own
     ``bz-show``."""
 

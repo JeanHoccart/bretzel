@@ -172,6 +172,12 @@ _TAB_JS = r"""
             if (cx && ring.right > right + 0.5
                 && !(sx && up.scrollLeft < up.scrollWidth - up.clientWidth - 1)) sides.push('right');
             if (sides.length) return {ring: name(e), sides: sides, by: name(up)};
+            // An outer clipper judges only what the inner ones still paint:
+            // a ``ui.viewport`` (``fixed inset-0 overflow-hidden``) shares
+            // its bottom edge with the pane that scrolls inside it, and the
+            // pane has already excused that edge (Kairos).
+            if (cy) { ring.top = Math.max(ring.top, top); ring.bottom = Math.min(ring.bottom, bottom); }
+            if (cx) { ring.left = Math.max(ring.left, left); ring.right = Math.min(ring.right, right); }
         }
         return null;
     };
@@ -197,7 +203,7 @@ _TAB_JS = r"""
 #: ``right``) measured inside the region's padding: a ``ui.pane`` with
 #: ``padding="xs"`` and a ``sticky top-0`` search leaves a 12 px band
 #: ABOVE the search, and the rows that scroll under the search reappear in
-#: it (Orga's mail list). Nothing measured it: the page is
+#: it. Nothing measured it: the page is
 #: never scrolled while the probe looks. So each sticky element's region is
 #: scrolled until content passes under it, the band between the region's
 #: edge and the element is searched for a box that paints (text, a
@@ -240,7 +246,10 @@ _STICKY_JS = r"""
         const st = getComputedStyle(el);
         if (st.position !== 'sticky' || el.offsetParent === null) continue;
         for (const [side, ax] of Object.entries(AXES)) {
-            if (st[side] === 'auto') continue;
+            // A NON-zero inset is a gap the author wrote (``bottom-3``, the
+            // floating « latest » pill of ``ui.message_list``): the band is
+            // the element's own, not a region's padding leaking content.
+            if (st[side] === 'auto' || parseFloat(st[side]) !== 0) continue;
             let box = el.parentElement;
             while (box && box !== document.documentElement && !scrolls(box, ax.y)) box = box.parentElement;
             if (!box || box === document.documentElement) continue;
@@ -268,6 +277,13 @@ _STICKY_JS = r"""
                     : (ax.start ? [edge, s.left] : [s.right, edge]);
                 gap = band[1] - band[0];
                 if (gap <= 0.5) break;
+                // Stuck, it sits at the region's padding: a band wider than
+                // that is an element NOT stuck (its table scrolled away, a
+                // bar that has not reached its edge), and what shows there
+                // is the page in its flow, not a leak.
+                const pad = parseFloat(getComputedStyle(box)['padding'
+                    + side[0].toUpperCase() + side.slice(1)]) || 0;
+                if (gap > pad + 1) { gap = 0; break; }
                 for (const other of box.querySelectorAll('*')) {
                     if (other === el || el.contains(other) || other.contains(el)) continue;
                     if (pinned(other, box) || !visible(other)) continue;
@@ -318,6 +334,11 @@ _NAMES_JS = r"""
         if (e.nodeType === 3) return e.textContent;
         if (e.nodeType !== 1 || e.getAttribute('aria-hidden') === 'true') return '';
         if (e.tagName === 'IMG') return e.getAttribute('alt') || '';
+        // A descendant's own label stands for its content, as in the
+        // accessible-name computation (a busy button's spinner, labelled
+        // « Loading »).
+        const own = (e.getAttribute('aria-label') || '').trim();
+        if (own) return own;
         let out = '';
         for (const c of e.childNodes) out += words(c);
         return out;
@@ -357,11 +378,55 @@ _NAMES_JS = r"""
 """
 
 
+#: The control family, shared by the row check (``_ROWS_JS``) and the
+#: composition check (``_COMPOSITION_JS``): what counts as a box a person
+#: lines up, and whether a box paints. Inserted at ``@CONTROL_FAMILY@``
+#: (each measure is evaluated as a standalone function). Styles, colours
+#: and paint are remembered for the call: the measures only read the DOM.
+_CONTROL_FAMILY_JS = r"""
+    const STYLES = new Map();
+    const css = (e) => { let st = STYLES.get(e); if (!st) { st = getComputedStyle(e); STYLES.set(e, st); } return st; };
+    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
+    const g = canvas.getContext('2d', {willReadFrequently: true});
+    // Any CSS colour (oklch, color-mix…) to its alpha, through the canvas.
+    const ALPHA = new Map();
+    const alpha = (c) => {
+        if (ALPHA.has(c)) return ALPHA.get(c);
+        let a;
+        if (c === 'transparent' || c === 'rgba(0, 0, 0, 0)') a = 0;
+        else if (c.startsWith('rgb(')) a = 1;
+        else { g.clearRect(0, 0, 1, 1); g.fillStyle = '#000'; g.fillStyle = c;
+               g.fillRect(0, 0, 1, 1); a = g.getImageData(0, 0, 1, 1).data[3] / 255; }
+        ALPHA.set(c, a); return a;
+    };
+    const PAINTS = new Map();
+    const paints = (e) => {
+        if (PAINTS.has(e)) return PAINTS.get(e);
+        const st = css(e);
+        const v = alpha(st.backgroundColor) > 0.05 || st.backgroundImage !== 'none'
+            || (parseFloat(st.borderTopWidth) > 0 && alpha(st.borderTopColor) > 0.1)
+            || (parseFloat(st.borderBottomWidth) > 0 && alpha(st.borderBottomColor) > 0.1);
+        PAINTS.set(e, v); return v;
+    };
+    const FIELD_INPUT = /^(text|search|email|url|tel|password|number|date|time|datetime-local|month|week)$/;
+    const isControl = (e) => {
+        const tag = e.tagName, role = e.getAttribute('role') || '';
+        if (/^(tab|menuitem|menuitemcheckbox|menuitemradio|option|switch|checkbox|radio|treeitem)$/.test(role)) return false;
+        if (tag === 'BUTTON' || role === 'button' || role === 'combobox' || tag === 'SELECT') return true;
+        if (tag === 'INPUT') return FIELD_INPUT.test(e.type || 'text');
+        if (role === 'group' && e.querySelector('button')) return true;   // a toggle group
+        // A link drawn as a button (a box), not a text link.
+        if (tag === 'A') return /flex/.test(css(e).display) && paints(e);
+        return false;
+    };
+"""
+
+
 #: Controls side by side on one row that do not have the same height.
 #:
 #: A ``ui.button`` (``md``, 40 px) beside a ``ui.icon_button(size="sm")``
-#: (32 px) in an ``hstack``: two heights, not aligned, seen at once on
-#: Orga's reply bar — and green everywhere, since each control is right on
+#: (32 px) in an ``hstack``: two heights, not aligned, seen at once in a
+#: toolbar — and green everywhere, since each control is right on
 #: its own. For each flex row, the controls of the field/button family it
 #: holds (a button, a field, a select, a toggle group, a link drawn as a
 #: box), each measured on its FRAME — ``ui.input`` draws its border on a
@@ -375,24 +440,7 @@ _NAMES_JS = r"""
 #: heights: a transform is decoration.
 _ROWS_JS = r"""
 () => {
-    // A control of the field/button family: the box a person lines up.
-    const FIELD_INPUT = /^(text|search|email|url|tel|password|number|date|time|datetime-local|month|week)$/;
-    const isControl = (e) => {
-        const tag = e.tagName;
-        const role = e.getAttribute('role') || '';
-        if (/^(tab|menuitem|menuitemcheckbox|menuitemradio|option|switch|checkbox|radio|treeitem)$/.test(role)) return false;
-        if (tag === 'BUTTON' || role === 'button' || role === 'combobox') return true;
-        if (tag === 'SELECT') return true;
-        if (tag === 'INPUT') return FIELD_INPUT.test(e.type || 'text');
-        if (role === 'group' && e.querySelector('button')) return true;   // a toggle group
-        if (tag === 'A') {
-            // A link drawn as a button (a box), not a text link.
-            const st = getComputedStyle(e);
-            return /flex/.test(st.display) && (st.backgroundColor !== 'rgba(0, 0, 0, 0)'
-                || parseFloat(st.borderTopWidth) > 0);
-        }
-        return false;
-    };
+@CONTROL_FAMILY@
     // The box that stands for a row's child: the ONE control it is or
     // wraps (a tooltip's wrapper, a field's frame) — none, or several, and
     // the child is not a line of controls.
@@ -414,6 +462,13 @@ _ROWS_JS = r"""
         const h = control.offsetHeight;
         while (f.parentElement && f.parentElement !== row
                && f.parentElement.offsetHeight - h <= 4) f = f.parentElement;
+        // A field that paints nothing is drawn by the frame around it,
+        // however much taller (a tags input's frame holds its chips and
+        // its 20 px <input>): the nearest painted box short of the row.
+        if (!paints(f)) {
+            for (let up = f.parentElement; up && up !== row; up = up.parentElement)
+                if (paints(up)) return up;
+        }
         return f;
     };
     const shown = (e) => {
@@ -440,6 +495,9 @@ _ROWS_JS = r"""
             // Out of the flow (a field's clear button, laid over it): not
             // on the line.
             if (/absolute|fixed/.test(getComputedStyle(child).position)) continue;
+            // A region beside another (a sidebar beside its page) is not a
+            // line's box, whatever single control it holds.
+            if (child.offsetHeight > 128) continue;
             const control = controlOf(child);
             if (!control) continue;
             const h = frameOf(control, row).offsetHeight;
@@ -459,6 +517,7 @@ _ROWS_JS = r"""
     return found.slice(0, 6);
 }
 """
+_ROWS_JS = _ROWS_JS.replace("@CONTROL_FAMILY@", _CONTROL_FAMILY_JS)
 
 
 #: C8 — the header's text and the page's column start at the same x.
@@ -536,6 +595,300 @@ _ALIGNED_JS = r"""
     };
 }
 """
+
+
+#: C9 — the page is COMPOSED, not only unbroken.
+#:
+#: Measured on a dashboard that every check above passed
+#: 18/18 while the eye saw four faults at once:
+#:
+#: - ``bottoms`` — beside a panel stretched to the height of its row, a
+#:   column whose panels stop short (a column of two cards ending 9 to 29
+#:   px above the card beside it: the column's box is stretched, its last
+#:   card is not). Not judged: a child laid at its own height
+#:   (``align="start"``), two columns of a label and a panel each (two code
+#:   samples, two kanban lists, two days of a schedule), a column taller
+#:   than the screen (a feed), the app's frame, a sidebar.
+#: - ``empty`` — a panel STRETCHED by its row whose content stops well
+#:   before its foot (more than 48 px and 15 % of its height: 36 px under
+#:   a key figure in a 165 px tile reads as air, 73 px as a hole). Not
+#:   judged: a lone panel, a region that scrolls, a pane as tall as the
+#:   window, panes a person resizes (a splitter between them), a row of
+#:   identical units (a collection reads by its equal heights), content
+#:   centred in the panel's height (as much air above as below).
+#: - ``tables`` — a table's header and its rows share a height when a
+#:   CONTROL in a cell is what makes the taller one taller (a small
+#:   button in a compact table); several lines of text in a row are
+#:   content, not a slip. The controls right above the table, in its
+#:   panel, share the header's height: a toolbar of one step over a
+#:   table of another.
+#: - ``tiers`` — the controls of one panel are of one size step: a
+#:   ``select`` at ``sm`` beside buttons at ``lg`` in a card reads as two
+#:   designs. Counted: the controls that draw a box (a ghost icon button
+#:   shows no height), each in the innermost panel holding it, at its
+#:   LAYOUT height. Not counted: a table's (a row's actions are a step
+#:   below on purpose), a list's or a navigation's items (pages, steps,
+#:   links) and a disclosure's header (an accordion). Red when two kinds
+#:   of control share no height: one kind shown at several sizes is a
+#:   demo, and does not hide a third control of another step.
+#:
+#: A panel is a box that paints (a background or a border), at least
+#: 120 × 48 px — not a control or its frame, not media, not the whole
+#: window.
+_COMPOSITION_JS = r"""
+() => {
+    const VW = document.documentElement.clientWidth, VH = document.documentElement.clientHeight;
+@CONTROL_FAMILY@
+    const memo = (f) => { const m = new Map();
+        return (e) => { if (m.has(e)) return m.get(e); const v = f(e); m.set(e, v); return v; }; };
+    const rect = memo((e) => e.getBoundingClientRect());
+    // Seen by the eye: a screen-reader-only box (1 px, clipped) keeps the
+    // size of its content, so its whole ancestry is looked at.
+    const srOnly = memo((e) => {
+        if (!e || e.nodeType !== 1) return false;
+        const r = rect(e), st = css(e);
+        return (r.width <= 2 && r.height <= 2 && st.overflow !== 'visible')
+            || (st.clip && st.clip !== 'auto') || (st.clipPath || '').startsWith('inset(50%')
+            || srOnly(e.parentElement);
+    });
+    // A closed <details> lays its content out and paints none of it.
+    const folded = (e) => { const d = e.closest('details:not([open])');
+        return !!d && d !== e && !e.closest('summary'); };
+    const shown = memo((e) => { const r = rect(e); if (r.width <= 0 || r.height <= 0 || folded(e)) return false;
+        const st = css(e);
+        return st.visibility !== 'hidden' && st.display !== 'none' && +st.opacity > 0.05 && !srOnly(e); });
+    const name = (e) => { const text = (e.innerText || e.getAttribute('aria-label')
+            || e.getAttribute('placeholder') || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+        if (text) return '« ' + text + ' »';
+        return e.tagName.toLowerCase() + (e.id ? '#' + e.id : (e.getAttribute('class') || '')
+            .split(/\s+/).filter(Boolean).slice(0, 3).map((c) => '.' + c).join('')); };
+    const r1 = (v) => Math.round(v * 10) / 10;
+    const CAP = 3;
+
+    const CONTROL_SEL = 'button, input, select, a, [role=button], [role=combobox], [role=group]';
+    const isField = (c) => c.tagName === 'INPUT' || c.tagName === 'SELECT' || c.getAttribute('role') === 'combobox';
+    // The kind of a control: a select, a button, a date picker's trigger.
+    const kindOf = (c) => [c.tagName, c.getAttribute('role') || '', c.getAttribute('aria-haspopup') || '',
+        c.tagName === 'INPUT' ? c.type : ''].join('|');
+    // The control's FRAME — the box the eye sees: itself when it paints,
+    // else the painted wrapper of the same height (``ui.input`` draws its
+    // border around the ``<input>``). A control that paints nothing (a
+    // ghost button) shows no height: its frame is itself, unpainted. (The
+    // row check climbs to the outermost box of the same height instead:
+    // there, the box a row's child stands for.)
+    const paintedFrame = (c, stop) => {
+        if (paints(c)) return c;
+        for (let up = c.parentElement; up && up !== stop && up.offsetHeight - c.offsetHeight <= 4; up = up.parentElement)
+            if (paints(up)) return up;
+        return c;
+    };
+    // The small buttons inside a field's own frame (a clear cross, a
+    // calendar) are the field's.
+    const inField = (c) => {
+        for (let up = c.parentElement, i = 0; up && i < 3; up = up.parentElement, i++)
+            if (up.querySelector(':scope > input:not([type=hidden]), :scope > textarea')
+                && parseFloat(css(up).borderTopWidth) > 0) return true;
+        return false;
+    };
+    // Inside another control (a toggle group's buttons are the group's),
+    // or inside a small box laid over the flow (a field's clear button).
+    const sheltered = memo((e) => !!e && e !== document.body && (isControl(e)
+        || (/absolute/.test(css(e).position) && e.offsetHeight < 64) || sheltered(e.parentElement)));
+    const LISTS = 'nav, ol, ul, [role=navigation], [role=list], [role=listbox]';
+    const controls = [...document.querySelectorAll(CONTROL_SEL)].filter((c) => {
+        if (!isControl(c) || !shown(c) || /absolute|fixed/.test(css(c).position)) return false;
+        // A list's or a navigation's items (pages, steps, links, a row's
+        // actions) and a disclosure's header (an accordion) are not boxes
+        // one lines up with the panel's fields.
+        if (c.closest(LISTS)) return false;
+        if (c.hasAttribute('aria-expanded') && !c.hasAttribute('aria-haspopup') && !isField(c)) return false;
+        if (sheltered(c.parentElement)) return false;
+        return c.tagName === 'INPUT' || c.tagName === 'SELECT' || !inField(c);
+    });
+    const controlSet = new Set(controls);
+    const frameOf = new Map(controls.map((c) => [c, paintedFrame(c, null)]));
+    const frames = new Set(frameOf.values());
+    const inControl = memo((e) => !!e && (controlSet.has(e) || inControl(e.parentElement)));
+
+    const all = [...document.body.querySelectorAll('*')];
+    const isPanel = (e) => {
+        if (frames.has(e) || !paints(e) || e.closest('svg') || isControl(e) || !shown(e)) return false;
+        // A picture, a video, a frame: media, drawn at their own ratio.
+        if (/^(IMG|VIDEO|IFRAME|CANVAS|PICTURE|OBJECT|EMBED)$/.test(e.tagName)) return false;
+        const r = rect(e);
+        if (r.height < 48 || r.width < 120 || (r.width > VW * 0.95 && r.height > VH * 0.9)) return false;
+        return !inControl(e.parentElement);
+    };
+    const panels = all.filter(isPanel);
+    const panelSet = new Set(panels);
+    const holderOf = memo((e) => { for (let up = e.parentElement; up; up = up.parentElement)
+        if (panelSet.has(up)) return up; return null; });
+    // The deepest panel bottom under each element, in one pass.
+    const deepest = new Map();
+    for (const p of panels) { const b = rect(p).bottom;
+        for (let up = p; up && up !== document.body; up = up.parentElement)
+            if (!(deepest.get(up) >= b)) deepest.set(up, b); }
+    const visualBottom = (e) => deepest.get(e) ?? -1;
+    const out = {bottoms: [], empty: [], tables: [], tiers: []};
+
+    // Rows: the children of a flex row or a grid laid side by side.
+    const rowsOf = (parent) => {
+        const st = css(parent);
+        const row = (/flex/.test(st.display) && /^row/.test(st.flexDirection)) || /grid/.test(st.display);
+        if (!row) return [];
+        const kids = [...parent.children].filter((k) => shown(k) && !/absolute|fixed/.test(css(k).position));
+        if (kids.length < 2) return [];
+        const lines = {};
+        for (const k of kids) { const r = rect(k); (lines[Math.round(r.top / 4)] ||= []).push({k, r}); }
+        return Object.values(lines).filter((l) => l.length >= 2);
+    };
+    // The panel a child IS, or wraps box for box.
+    const panelOf = (k) => { let p = k;
+        while (p && !panelSet.has(p) && p.children.length === 1) p = p.children[0];
+        return p && panelSet.has(p) && Math.abs(rect(p).height - rect(k).height) <= 2 ? p : null; };
+    // A navigation as tall as the child: a sidebar, which the page beside
+    // it has no reason to end with.
+    const NAVS = 'aside, nav, [role=navigation]';
+    const sidebar = (k) => { const h = rect(k).height;
+        return (k.matches(NAVS) ? [k] : []).concat(...k.querySelectorAll(NAVS)).some((e) => rect(e).height >= h * 0.8); };
+    // Identical units (same panel, same inner layout): a collection, whose
+    // rhythm is equal heights — a unit shorter than its neighbours is not
+    // a hole.
+    const unit = (p) => p.className + '|' + (p.firstElementChild
+        ? p.firstElementChild.tagName + '.' + p.firstElementChild.className : '');
+    const stretched = new Map();   // panel → whether it stands in a collection
+    const lopsided = [];
+    for (const parent of all) {
+        // Panes a person resizes (a splitter between them) are sized by hand.
+        if (parent.querySelector(':scope > [role=separator]')) continue;
+        for (const line of rowsOf(parent)) {
+            const boxes = line.map((x) => ({...x, vb: visualBottom(x.k), p: panelOf(x.k)})).filter((x) => x.vb > 0);
+            if (boxes.length < 2) continue;
+            const units = boxes.map((b) => b.p && unit(b.p));
+            const collection = units.every((u) => u && u === units[0]);
+            for (const b of boxes)
+                if (b.p && boxes.some((o) => o !== b && o.r.height >= b.r.height - 2)) stretched.set(b.p, collection);
+            // Compared: a column whose panels stop short, beside a PANEL
+            // that fills the row, both boxes ending together (the row
+            // stretched them). A child laid at its own height
+            // (align="start"), two columns of a label and a panel each (two
+            // samples, two kanban lists, two days of a schedule) are not.
+            const fillers = boxes.filter((o) => o.p);
+            for (const lo of boxes) {
+                const peers = fillers.filter((o) => Math.abs(o.r.bottom - lo.r.bottom) <= 3);
+                if (!peers.length) continue;
+                const hi = peers.reduce((a, b) => (a.vb > b.vb ? a : b));
+                if (hi.vb - lo.vb <= 3) continue;
+                if (hi.vb - hi.r.top > VH) continue;             // a feed that scrolls
+                if (hi.r.top <= 2 && hi.vb >= VH - 2) continue;   // the app's frame
+                if (sidebar(hi.k)) continue;                      // a sidebar beside its page
+                lopsided.push({lo, hi});
+            }
+        }
+    }
+    out.bottoms = lopsided.slice(0, CAP).map(({lo, hi}) =>
+        ({short: name(lo.k), shortAt: r1(lo.vb), long: name(hi.k), longAt: r1(hi.vb)}));
+
+    // Emptiness of a stretched panel: its content reaches its padding.
+    for (const [s, collection] of stretched) {
+        if (collection || out.empty.length >= CAP) continue;
+        // A drop zone keeps its room empty for what will be dropped there.
+        if (s.matches('[data-bz-dropzone]')) continue;
+        const st = css(s), r = rect(s);
+        if (/auto|scroll/.test(st.overflowY) || r.height >= VH * 0.9) continue;
+        const inner = r.top + parseFloat(st.borderTopWidth) + parseFloat(st.paddingTop);
+        let top = Infinity, bottom = inner;
+        const reach = (rr) => { top = Math.min(top, rr.top); bottom = Math.max(bottom, rr.bottom); };
+        const walker = document.createTreeWalker(s, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            if (!n.textContent.trim() || !shown(n.parentElement)) continue;
+            const range = document.createRange(); range.selectNodeContents(n);
+            for (const rr of range.getClientRects()) reach(rr);
+        }
+        for (const e of s.querySelectorAll('*')) {
+            if (!shown(e)) continue;
+            const atom = /^(IMG|SVG|CANVAS|INPUT|BUTTON|SELECT|TEXTAREA|TABLE|VIDEO|IFRAME|ICONIFY-ICON)$/i.test(e.tagName)
+                || e.getAttribute('role') === 'img' || panelSet.has(e)
+                // a painted box is content (an icon's disc, a chip), short of
+                // a wrapper that fills the panel
+                || (paints(e) && (!e.children.length || rect(e).height < r.height * 0.5));
+            if (atom) reach(rect(e));
+        }
+        const gap = r.bottom - parseFloat(st.paddingBottom) - parseFloat(st.borderBottomWidth) - bottom;
+        // Content CENTRED in its height (an empty state in its card) is
+        // composed, not a hole at the foot: as much air above as below.
+        const centred = top !== Infinity && Math.abs((top - inner) - gap) <= 12;
+        if (gap > Math.max(48, r.height * 0.15) && !centred)
+            out.empty.push({panel: name(s), gap: r1(gap), height: r1(r.height)});
+    }
+
+    // Tables: header and rows one height, the toolbar above at the header's.
+    // What makes a row taller: a control filling the content box of its cell.
+    const driver = (tr) => {
+        for (const cell of tr.children) {
+            const st = css(cell);
+            const room = cell.clientHeight - parseFloat(st.paddingTop) - parseFloat(st.paddingBottom);
+            for (const c of cell.querySelectorAll(CONTROL_SEL + ', [role=checkbox]')) {
+                if (!shown(c)) continue;
+                const h = rect(paintedFrame(c, cell)).height;
+                if (h >= room - 1.5) return {control: name(c), height: r1(h)};
+            }
+        }
+        return null;
+    };
+    for (const t of document.querySelectorAll('table')) {
+        if (out.tables.length >= CAP || !shown(t)) continue;
+        const head = t.querySelector(':scope > thead > tr');
+        const rows = [...t.querySelectorAll(':scope > tbody > tr')].filter((r) => shown(r) && r.children.length > 1);
+        if (!head || !shown(head) || !rows.length) continue;
+        const hh = rect(head).height;
+        const sorted = rows.map((r) => [rect(r).height, r]).sort((a, b) => a[0] - b[0]);
+        const [rh, mid] = sorted[Math.floor(sorted.length / 2)];
+        const found = {table: name(head), head: r1(hh), row: r1(rh), by: null, toolbar: []};
+        if (Math.abs(rh - hh) > 3) found.by = driver(rh > hh ? mid : head);
+        const tr = rect(t);
+        // The table's panel, not the bordered frame that wraps it box for box.
+        let zone = holderOf(t);
+        while (zone && rect(zone).height - tr.height <= 4) zone = holderOf(zone);
+        for (const c of controls) {
+            const f = frameOf.get(c), r = rect(f);
+            if (r.bottom > tr.top + 1 || r.bottom < tr.top - 48 || r.right <= tr.left || r.left >= tr.right) continue;
+            if (Math.abs(r.height - hh) <= 2 || !paints(f) || t.contains(c) || holderOf(c) !== zone) continue;
+            found.toolbar.push({control: name(c), height: r1(r.height)});
+        }
+        if (found.by || found.toolbar.length) out.tables.push(found);
+    }
+
+    // Tiers: one size step per panel. Two kinds of control with no height
+    // in common are two steps; one kind at several heights (a size demo)
+    // is not, and does not hide a third control of another step.
+    const zones = new Map();
+    for (const c of controls) {
+        if (c.closest('table')) continue;
+        const f = frameOf.get(c);
+        if (!paints(f)) continue;
+        // The LAYOUT height: the current page drawn at scale-110 is the
+        // same box as its neighbours.
+        const h = f.offsetHeight;
+        const zone = holderOf(c);
+        if (h > 64 || !zone) continue;
+        if (!zones.has(zone)) zones.set(zone, []);
+        zones.get(zone).push({c, h, kind: kindOf(c)});
+    }
+    for (const [zone, items] of zones) {
+        if (out.tiers.length >= CAP) break;
+        const byKind = new Map();
+        for (const i of items) { if (!byKind.has(i.kind)) byKind.set(i.kind, []); byKind.get(i.kind).push(i.h); }
+        const sets = [...byKind.values()];
+        const apart = sets.some((a, i) => sets.slice(i + 1).some((b) =>
+            !a.some((ha) => b.some((hb) => Math.abs(ha - hb) <= 2))));
+        if (apart) out.tiers.push({zone: name(zone),
+            controls: items.slice(0, 6).map(({c, h}) => ({control: name(c), height: h}))});
+    }
+    return out;
+}
+"""
+_COMPOSITION_JS = _COMPOSITION_JS.replace("@CONTROL_FAMILY@", _CONTROL_FAMILY_JS)
 
 
 def sweep(
@@ -674,6 +1027,47 @@ def _aligned(check: Check, window: Window, label: str) -> None:
     )
 
 
+def _composed(check: Check, window: Window, label: str) -> None:
+    """C9 — the page is composed: bottoms, fill, a table's rhythm, one step per panel."""
+    found: dict[str, list[dict[str, Any]]] = window.page.evaluate(_COMPOSITION_JS)
+    check(
+        f"[{window.name}] {label} — the panels of a row end on one line",
+        not found["bottoms"],
+        [f"{b['short']} ends at {b['shortAt']} px, {b['long']} at {b['longAt']} px — "
+         "the short column fills its cell (flex-1 on its last panel)"
+         for b in found["bottoms"]],
+    )
+    check(
+        f"[{window.name}] {label} — a stretched panel is filled",
+        not found["empty"],
+        [f"{e['gap']} px empty at the foot of {e['panel']} ({e['height']} px high) — "
+         "spread its content (a grid h-full auto-rows-fr, justify=\"between\") "
+         "or do not stretch it" for e in found["empty"]],
+    )
+    check(
+        f"[{window.name}] {label} — a table, its rows and its toolbar share one height",
+        not found["tables"],
+        [_table_finding(t) for t in found["tables"]],
+    )
+    check(
+        f"[{window.name}] {label} — the controls of a panel are of one size step",
+        not found["tiers"],
+        [f"{t['zone']}: " + ", ".join(f"{c['control']} {c['height']} px" for c in t["controls"])
+         + " — one size= for the panel" for t in found["tiers"]],
+    )
+
+
+def _table_finding(t: dict[str, Any]) -> str:
+    parts = [f"{t['table']}: header {t['head']} px, rows {t['row']} px"]
+    if t["by"]:
+        parts.append(f"made taller by {t['by']['control']} ({t['by']['height']} px) — "
+                     "a control one size step below the table's in its cells")
+    if t["toolbar"]:
+        parts.append("above it " + ", ".join(f"{c['control']} {c['height']} px" for c in t["toolbar"])
+                     + " — the toolbar and the table take the same size=")
+    return "; ".join(parts)
+
+
 def _stuck(check: Check, window: Window, label: str) -> None:
     """C6 — a stuck element lets nothing show between it and its edge."""
     stuck: list[dict[str, Any]] = window.page.evaluate(_STICKY_JS)
@@ -696,7 +1090,7 @@ _TAB_START_JS = """() => {
 
 #: What is measured again at each window size.
 _AT_EACH_SIZE: tuple[Callable[[Check, Window, str], None], ...] = (
-    _geometry, _stuck, _rows, _aligned,
+    _geometry, _stuck, _rows, _aligned, _composed,
 )
 
 

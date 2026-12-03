@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import hmac
 import json
 import logging
 import secrets
@@ -22,6 +21,7 @@ from bretzel.server.auth import (
     request_scheme,
     resolve_cookie_secure,
 )
+from bretzel.server.crypto import same_secret
 from bretzel.server.crypto import sign as _crypto_sign
 from bretzel.server.crypto import verify as _crypto_verify
 from bretzel.server.navigation import _leave_origin, redirect_response
@@ -257,7 +257,7 @@ class _Door:
             try:
                 state, verifier, nonce = self._unseal(request)
                 supplied = request.query_params.get("state", "")
-                if not supplied or not hmac.compare_digest(supplied, state):
+                if not supplied or not same_secret(state, supplied):
                     raise OAuthError("state absent ou non concordant.")
                 code = request.query_params.get("code", "")
                 if not code:
@@ -454,7 +454,7 @@ class OIDC(_Door):
         # sent one. That is exactly the replay door the nonce exists
         # to close, and OIDC Core requires it the other way round ("if a
         # nonce was sent, its presence AND its value MUST be verified").
-        if nonce and not hmac.compare_digest(str(claims.get("nonce", "")), nonce):
+        if nonce and not same_secret(nonce, str(claims.get("nonce", ""))):
             raise OAuthError("nonce absent ou non concordant — rejeu possible.")
 
         subject = str(claims.get("sub", ""))

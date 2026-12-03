@@ -662,7 +662,7 @@ def page() -> None:
                     verbes = VerbDemo()
                     with ui.hstack(gap="sm", align="center"):
                         ui.input(value=verbes.secret, size="sm",
-                                 id="meta-verb-input")
+                                 id="meta-verb-input", attrs={"aria-label": 'Live — copies what you type (sm)'})
                         ui.button("Copier", size="sm",
                                   id="meta-verb-copy",
                                   on_click=bretzel.copy(verbes.secret))

@@ -30,9 +30,9 @@ from bretzel.runtime.protocol import (
     HEADER_ZONES,
 )
 from bretzel.server.handlers import encode_action_id, sign_action
-from tests._carriers import zone_stamp
 from bretzel.state import AppState, field
-from tests._session import session_of
+from tests._carriers import zone_stamp
+from tests._session import proven, session_of
 from tests.integration.server._refetch import refetch_url
 
 _SECRET = "x" * 32
@@ -94,7 +94,7 @@ def act(client: TestClient, fn, held: str | None):
     response = client.post(
         f"/_bretzel/action/{action_id}",
         headers={"X-Bz-Sig": sig, "X-Bz-Ts": ts,
-                 HEADER_ZONES: f"{board.id}:{held}" if held else board.id},
+                 HEADER_ZONES: proven(client, f"{board.id}:{held}" if held else board.id)},
         data={"_args": ""},
     )
     assert response.status_code in (200, 204), response.text[:200]
@@ -152,7 +152,7 @@ def test_a_refetch_patches_and_announces_its_fingerprint(client) -> None:
     act(client, rename_third, None)
     response = client.get(
         refetch_url(_app, client, board.zone_qualname),
-        headers={HEADER_ZONES: f"{board.id}:{held}"},
+        headers={HEADER_ZONES: proven(client, f"{board.id}:{held}")},
     )
     assert response.status_code == 200
     assert 'id="row-3"' in response.text and 'id="row-4"' not in response.text

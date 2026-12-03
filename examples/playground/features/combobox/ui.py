@@ -37,7 +37,7 @@ from examples.playground.features.combobox.state import (
     ComboboxPlayground,
     ComboboxServerEvents,
 )
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 # ── Helpers ───────────────────────────────────────────────────────────
 
@@ -90,13 +90,6 @@ def build_preview(state: ComboboxPlayground) -> dict:
     if state.visible == "off":
         kwargs["visible"] = False
     return kwargs
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -234,7 +227,7 @@ def events_panel() -> None:
             trigger=ui.button("close (tick, then shut)",
                               variant="soft", icon_left="list-filter"),
             on_close=log_close,
-            attrs={"hx-include": "#cb-close input[type=hidden]"},
+            attrs={"hx-include": "#cb-close input[type=hidden]"},  # bretzel: allow hand-written-transport — the bench shows the swap engine driven by hand
         )
 
     ui.divider()
@@ -385,7 +378,7 @@ def page() -> None:
                     with ui.grid(cols={"base": 1, "md": 2}, gap="md"):
                         for v in ("surface", "ghost"):
                             with ui.vstack(gap="xs"):
-                                ui.combobox(COUNTRIES, value=["fr", "de"], multiple=True, variant=v)
+                                ui.combobox(COUNTRIES, value=["fr", "de"], multiple=True, variant=v, attrs={"aria-label": 'Variants — surface / ghost'})
 
                     ui.heading("Sizes (xs → xl)", level=3)
                     with ui.vstack(gap="md"):
@@ -408,14 +401,14 @@ def page() -> None:
                                     options=COUNTRIES[:5],
                                     value="fr",
                                     color=c,
-                                )
+                                    attrs={"aria-label": f"Colors ({c})"})
 
                     ui.heading("Disabled / required", level=3)
                     with ui.grid(cols={"base": 1, "md": 2}, gap="md"):
                         with ui.vstack(gap="xs"):
                             ui.text("disabled", color="muted", size="xs")
                             ui.combobox(options=COUNTRIES[:4],
-                                        value="fr", disabled=True)
+                                        value="fr", disabled=True, attrs={"aria-label": 'Disabled / required'})
                         with ui.vstack(gap="xs"):
                             ui.text("required", color="muted", size="xs")
                             ui.combobox(options=COUNTRIES[:4],
@@ -428,7 +421,7 @@ def page() -> None:
                                 empty_text='No result')
 
                     ui.heading("name (form field key)", level=3)
-                    ui.combobox(options=COUNTRIES[:4], name="country")
+                    ui.combobox(options=COUNTRIES[:4], name="country", attrs={"aria-label": 'name (form field key)'})
 
             # ── Card 3 — Edge cases ─────────────────────────────────
             with ui.card():
@@ -442,7 +435,7 @@ def page() -> None:
                                 placeholder="Nothing to pick")
 
                     ui.heading("One option only", level=3)
-                    ui.combobox(options=[("a", "Alpha")], value="a")
+                    ui.combobox(options=[("a", "Alpha")], value="a", attrs={"aria-label": 'One option only'})
 
                     ui.heading("Initial value not in options", level=3)
                     ui.combobox(options=COUNTRIES[:5],
@@ -455,7 +448,7 @@ def page() -> None:
                     )
                     ui.combobox(options=COUNTRIES[:5],
                                 value=["zz", "yy"],
-                                multiple=True)
+                                multiple=True, attrs={"aria-label": 'Multi with initial values not in options'})
 
                     ui.heading("Disabled option", level=3)
                     ui.combobox(
@@ -465,7 +458,7 @@ def page() -> None:
                              "disabled": True},
                             {"value": "c", "label": "Available"},
                         ],
-                    )
+                        attrs={"aria-label": 'Disabled option'})
 
                     ui.heading(
                         "Emoji + multi-script labels", level=3,
@@ -556,13 +549,13 @@ def page() -> None:
                             multiple=True,
                             bulk_actions=True,
                             id="cb-many",
-                        )
+                            attrs={"aria-label": 'Multi with many picks — one line, then « +N »'})
                         ui.combobox(
                             options=COUNTRIES,
                             value=[c[0] for c in COUNTRIES[:2]],
                             multiple=True,
                             id="cb-two",
-                        )
+                            attrs={"aria-label": 'Multi with many picks — one line, then « +N »'})
 
             # ── Card 5 — A11y ───────────────────────────────────────
             with ui.card():
@@ -731,7 +724,7 @@ def page() -> None:
                     )
                     both = ComboboxClient(key="both")
                     m3 = ui.combobox(options=COUNTRIES,
-                                     value=both.picked)
+                                     value=both.picked, attrs={"aria-label": 'Mode 3 — Both (write-through)'})
                     with ui.hstack(wrap=True, gap="sm"):
                         ui.button("Set 'de' via combo.set()",
                                   on_click=m3.set("de"))
@@ -754,7 +747,7 @@ def page() -> None:
                         value=multi.picked,
                         multiple=True,
                         bulk_actions=True,
-                    )
+                        attrs={"aria-label": 'Bonus — multi with array binding'})
                     with ui.hstack(wrap=True, gap="sm"):
                         ui.button("Select all",
                                   on_click=mult_cb.select_all())
@@ -764,7 +757,7 @@ def page() -> None:
                     ui.divider()
 
                     preview = ui.combobox(options=COUNTRIES[:5],
-                                          value=bound.picked)
+                                          value=bound.picked, attrs={"aria-label": 'Bonus — multi with array binding'})
                     emitted_html_block(
                         "Emitted HTML — Mode 2 (binding only) : "
                         "``get value`` reads the bound path ; "

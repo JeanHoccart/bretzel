@@ -44,7 +44,7 @@ from typing import Any, ClassVar, Final, Literal, Self
 from bretzel.core.tracking import TRACKER
 from bretzel.state.base import State
 from bretzel.state.fields.descriptor import Field
-from bretzel.state.scopes.client import _RENDERING
+from bretzel.state.scopes.client import _RENDERING, UNSTAMPED_READS
 
 # Tuple form for runtime validation, Literal for static checking.
 SCOPES: Final[tuple[str, ...]] = ("page", "session", "user", "app")
@@ -273,6 +273,51 @@ _BoundDateTime.__reduce__ = lambda self: (  # type: ignore[method-assign]
 _BoundDateTime.__reduce_ex__ = lambda self, protocol: self.__reduce__()  # type: ignore[method-assign]
 
 
+class FieldOrigin:
+    """The field a value was read from, when the value cannot carry it.
+
+    ``None``, an ``Enum`` member, a ``time``, a ``Decimal``, a ``UUID``
+    leave :func:`_stamp` raw. The read is noted (:func:`take_unstamped_reads`)
+    and the component built right after, given that very value for its
+    ``names_field=`` prop, takes its field — with the two attributes a
+    stamp carries, so every reader of a stamp reads it too.
+    """
+
+    __slots__ = ("field_name", "owner")
+
+    def __init__(self, field_name: str, owner: Any) -> None:
+        self.field_name = field_name
+        self.owner = owner
+
+
+def _note_unstamped_read(raw: Any, field_name: str, owner: Any) -> None:
+    reads = UNSTAMPED_READS.get()
+    if reads is None:  # a render entered without ``rendering_scope``
+        reads = []
+        UNSTAMPED_READS.set(reads)
+    reads.append((raw, field_name, owner))
+
+
+def take_unstamped_reads() -> list[tuple[Any, str, Any]]:
+    """The unstamped reads since the last call, and forget them."""
+    reads = UNSTAMPED_READS.get()
+    if not reads:
+        return []
+    taken = reads[:]
+    reads.clear()
+    return taken
+
+
+def origin_of(value: Any, reads: list[tuple[Any, str, Any]]) -> FieldOrigin | None:
+    """The field ``value`` IS among ``reads`` — ``None`` when it was read
+    from none, or from two fields (two fields at ``None``)."""
+    found = {(id(owner), name): (name, owner) for raw, name, owner in reads if raw is value}
+    if len(found) != 1:
+        return None
+    name, owner = next(iter(found.values()))
+    return FieldOrigin(name, owner)
+
+
 def _stamp(raw: Any, field_name: str, owner: Any = None) -> Any:
     """Wrap a supported value with a ``field_name`` + ``owner`` stamp, or
     return as-is.
@@ -427,4 +472,7 @@ class ServerState(State):
             return _stamp(raw_overrides[name], name, self)
 
         raw = object.__getattribute__(self, name)
-        return _stamp(raw, name, self)
+        stamped = _stamp(raw, name, self)
+        if stamped is raw:
+            _note_unstamped_read(raw, name, self)
+        return stamped

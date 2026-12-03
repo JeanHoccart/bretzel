@@ -38,7 +38,7 @@ from bretzel import refreshable, ui
 from bretzel.components import DatatableState, Query, apply_query
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression, ClientState, PageState, field
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 PATH = "/datatable"
 
@@ -184,6 +184,23 @@ class StaticQuery(DatatableState):
 
 class EdgeQuery(DatatableState):
     per_page: int = field(default=5)
+
+
+class ColorQuery(DatatableState):
+    """Two rows a page: the colour demos get a pager, where ``color=`` shows."""
+
+    per_page: int = field(default=2)
+
+
+@refreshable
+def color_tables() -> None:
+    """One table per colour, paged two rows at a time — the pager is where
+    ``color=`` shows. A zone: paging redraws it."""
+    with ui.vstack():
+        for c in COLORS:
+            ui.text(f"color={c}", color="muted", size="xs")
+            ui.datatable(state=ColorQuery, columns=PLAIN_COLUMNS,
+                         rows=ISSUES[:3], color=c, search=False)
 
 
 class ComposeQuery(DatatableState):
@@ -336,13 +353,6 @@ def parse_extra_attrs(blob: str) -> dict:
         key, _, value = line.partition("=")
         result[key.strip()] = value.strip()
     return result
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 def build_preview(state: DatatablePlayground):
@@ -667,15 +677,10 @@ def page() -> None:
                     )
                     size_ladder_panel()
 
-                    ui.heading("Color — header tint + pager accent",
-                               level=3)
-                    with ui.vstack():
-                        for c in COLORS:
-                            ui.text(f"color={c}", color="muted", size="xs")
-                            ui.datatable(state=StaticQuery,
-                                         columns=PLAIN_COLUMNS,
-                                         rows=ISSUES[:3], color=c,
-                                         search=False)
+                    # The header is neutral since 2026-11-25: ``color=`` shows
+                    # on the pager's current page and the active sort arrow.
+                    ui.heading("Color — the pager's accent", level=3)
+                    color_tables()
 
                     ui.heading("search=False — no toolbar at all", level=3)
                     ui.datatable(state=StaticQuery, columns=PLAIN_COLUMNS,

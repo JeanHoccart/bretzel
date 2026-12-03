@@ -302,7 +302,7 @@ class TestSidebarRoot:
         with render_isolated():
             out = serialize(Sidebar(collapsible="overlay").render())
         assert "escapeKey" in out
-        assert "scrollLock" in out
+        assert "helpers.modal(" in out
 
     @pytest.mark.parametrize("mode", ["rail", "offcanvas", "none"])
     def test_flow_modes_never_trap_the_page(self, mode: str) -> None:
@@ -312,7 +312,7 @@ class TestSidebarRoot:
         with render_isolated():
             out = serialize(Sidebar(collapsible=mode).render())
         assert "escapeKey" not in out
-        assert "scrollLock" not in out
+        assert "helpers.modal(" not in out
         assert "bg-backdrop" not in out
 
     def test_overlay_keeps_its_current_path_resync(self) -> None:

@@ -82,6 +82,12 @@ def exit_with_parent(poll: float = 1.0) -> None:
     threading.Thread(target=watch, daemon=True, name="bretzel-exit-with-parent").start()
 
 
+#: A reload stops the child with a tab open: its SSE stream would hold
+#: uvicorn until watchfiles kills it (``sigint_timeout``, 5 s), racing the
+#: ``@app.shutdown`` hooks. One second ends the stream and leaves them the rest.
+_DEV_GRACEFUL_SHUTDOWN_SECONDS = 1
+
+
 def _run_uvicorn(target: str, host: str, port: int, log_level: str) -> None:
     """Run a uvicorn server against a ``"module:varname"`` target.
 
@@ -95,7 +101,8 @@ def _run_uvicorn(target: str, host: str, port: int, log_level: str) -> None:
 
     exit_with_parent()
 
-    uvicorn.run(target, host=host, port=port, log_level=log_level)
+    uvicorn.run(target, host=host, port=port, log_level=log_level,
+                timeout_graceful_shutdown=_DEV_GRACEFUL_SHUTDOWN_SECONDS)
 
 
 def run_dev_server(

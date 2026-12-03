@@ -23,6 +23,7 @@ compiler cannot see assembled class strings.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 from bretzel.components.base import ComponentUsageError, reject_component
@@ -45,10 +46,12 @@ def notification(
     *,
     color: str = "info",
     title: str | None = None,
-    duration_ms: int = 4000,
+    duration_ms: int | None = None,
     position: str = "top-right",
     dismissible: bool = True,
     icon: str | bool | None = None,
+    on_action: Callable[..., Any] | str | list[Any] | None = None,
+    action_label: str | None = None,
     **retired: Any,
 ) -> None:
     """Queue a toast to fire at end-of-request.
@@ -61,15 +64,22 @@ def notification(
     / ``"error"`` — these are the four semantic states the framework
     ships with pre-compiled Tailwind classes. Anything else raises
 :class:`ComponentUsageError`, as does a ``position`` the theme's
-    ``positions`` table does not list. App theme overrides can add new variants ;
-    add their names to ``notification/theme.py`` and they'll be
-    accepted automatically.
+    ``positions`` table does not list. A theme cannot add a colour: the
+    four are the runtime's own class map.
 
     ``icon`` :
     - ``None`` (default) → use the colour's default icon.
     - ``"rocket"`` (string) → override with a specific Iconify glyph
       from the lucide set.
     - ``False`` → render the toast without any icon at all.
+
+    ``on_action=`` puts one button in the toast — « Archived · Undo » — and
+    takes what any ``on_click`` takes: a server handler (a module-level
+    function, or ``functools.partial`` to bind an id), signed the same way;
+    a client expression (``draft.text.set("")``); or a list of both. The
+    click runs it, then the toast goes. ``action_label=`` is the button's
+    word, « Undo » by default in the page's language. A toast that carries
+    an action stays 8 s by default instead of 4, to leave time to click.
     """
 
     if retired:
@@ -87,7 +97,8 @@ def notification(
                 f"{sorted(known)}."
             )
 
-    for prop, value in (("message", message), ("title", title)):
+    for prop, value in (("message", message), ("title", title),
+                        ("action_label", action_label)):
         reject_component(
             value,
             owner="ui.notification",
@@ -103,11 +114,20 @@ def notification(
             ),
         )
 
+    handlers = _handlers(on_action)
+    if action_label is not None and on_action is None:
+        raise ComponentUsageError(
+            "ui.notification(action_label=…) names the button of ``on_action=``, "
+            "which is missing."
+        )
+
     from bretzel.render.context import maybe_current_context
 
     ctx = maybe_current_context()
     if ctx is None:
         return
+    if duration_ms is None:
+        duration_ms = 8000 if on_action is not None else 4000
     payload: dict[str, Any] = {
         "message": message,
         "variant": color,
@@ -124,7 +144,55 @@ def notification(
         payload["icon"] = ""
     elif icon is not None:
         payload["icon"] = icon
+    if on_action is not None:
+        payload["action"] = _action(ctx, action_label or text("notification.undo"), handlers)
     ctx.notifications.append(payload)
+
+
+def _handlers(on_action: Any) -> list[Any]:
+    """``on_action`` as any ``on_*`` takes it: one server handler at most
+    (the button posts once), client expressions around it."""
+    from bretzel.components.base.events import HandlerError
+
+    if on_action is None:
+        return []
+    handlers = list(on_action) if isinstance(on_action, (list, tuple)) else [on_action]
+    for one in handlers:
+        if not (isinstance(one, str) or callable(one)):
+            raise HandlerError(
+                f"ui.notification(on_action=) received {type(one).__name__}. Expected: "
+                "a module-level callable (server action), a string (client "
+                "expression), or a list of both."
+            )
+    if sum(1 for one in handlers if not isinstance(one, str)) > 1:
+        raise HandlerError(
+            "ui.notification(on_action=) takes one server handler: the button "
+            "posts once. Call the others from it."
+        )
+    return handlers
+
+
+def _action(ctx: Any, label: str, handlers: list[Any]) -> dict[str, str]:
+    """What the toast's button needs: the client part to run, and the server
+    part to post as a button would — the action route, the bound arguments,
+    and the render's signature and timestamp, which the runtime sets on the
+    button at the click."""
+    from bretzel.core.base_path import with_base
+    from bretzel.runtime.protocol import ROUTE_ACTION
+
+    action: dict[str, str] = {"label": label}
+    client = [one for one in handlers if isinstance(one, str)]
+    if client:
+        action["run"] = "; ".join(client)
+    for handler in handlers:
+        if isinstance(handler, str):
+            continue
+        action_id, args_blob, sig = ctx.register_action(handler, "notification", "click")
+        # ``with_base``: an address in an ``hx-post`` is prefixed on its way
+        # out (``BASED_ATTRS``); this one rides in JSON, so it is prefixed here.
+        action.update(url=with_base(f"{ROUTE_ACTION}/{action_id}"), args=args_blob,
+                      sig=sig, ts=ctx.render_ts or "")
+    return action
 
 
 def _js_object_literal(obj: dict[str, str]) -> str:
@@ -217,6 +285,9 @@ def skeleton_html() -> str:
             f'bz-show="t.title" bz-text="t.title"></div>'
             f'<div class="{slots["message"]}" bz-text="t.message"></div>'
             f'</div>'
+            # The toast's action, when it has one: it runs and goes.
+            f'<button type="button" class="{slots["action"]}" bz-show="t.action" '
+            f'bz-text="t.action && t.action.label" bz-on:click="act(t, $el)"></button>'
             # Dismiss button
             f"{dismiss}"
             f'</div>'

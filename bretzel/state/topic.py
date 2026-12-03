@@ -20,7 +20,9 @@ import functools
 import inspect
 import sys
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, TypeVar
 
 from bretzel.core.tracking import TRACKER
@@ -32,6 +34,24 @@ F = TypeVar("F", bound=Callable[..., Any])
 
 def _nothing() -> None:
     return None
+
+
+#: Who makes a ring visible when no response will carry it. ``None``: the
+#: ring lands in the request's registry, which the request saves and
+#: broadcasts. A ``@background`` task sets one — its registry is saved
+#: only when it ends, and a stream of writes must show as it goes.
+_RINGER: ContextVar[Callable[[Topic], None] | None] = ContextVar("bretzel_ringer", default=None)
+
+
+@contextmanager
+def ring_through(ringer: Callable[[Topic], None] | None) -> Iterator[None]:
+    """Route the rings of this context through ``ringer`` (``None``: the
+    plain ring, into the current registry)."""
+    token = _RINGER.set(ringer)
+    try:
+        yield
+    finally:
+        _RINGER.reset(token)
 
 
 class Topic:
@@ -69,6 +89,10 @@ class Topic:
         return f"Topic({self.__name__!r})"
 
     def _ring(self) -> None:
+        ringer = _RINGER.get()
+        if ringer is not None:
+            ringer(self)
+            return
         self._revision().rev += 1
 
 

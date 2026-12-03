@@ -34,7 +34,7 @@ from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 from examples.playground.features.sidebar.logic import (
     clear_log,
     log_home,
@@ -71,12 +71,6 @@ def frame(height: str = "h-[400px]"):
         ),
     )
 
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 def build_preview(state: SidebarPlayground):
     kwargs: dict = {
@@ -889,10 +883,7 @@ def page() -> None:
                             ' sidebar read the same client signal.',
                         color="muted", size="xs",
                     )
-                    with ui.hstack(gap="sm", align="center"):
-                        ui.switch(checked=client.expanded)
-                        ui.text("client.expanded", color="muted", size="xs",
-                                classes="font-mono")
+                    ui.switch(label="client.expanded", checked=client.expanded)
                     with frame("h-[240px]"):
                         with ui.sidebar(slots=FIT, collapsible="none",
                                         open=client.expanded):
@@ -913,8 +904,7 @@ def page() -> None:
                                       open=client.expanded)
                     with ui.hstack(gap="sm", align="center"):
                         ui.button("toggle()", size="xs", on_click=both.toggle())
-                        ui.switch(checked=client.expanded)
-                        ui.text('the same signal', color="muted", size="xs")
+                        ui.switch(label="the same signal", checked=client.expanded)
                     with frame("h-[240px]"):
                         with both:
                             ui.sidebar_title('Both', icon="zap")

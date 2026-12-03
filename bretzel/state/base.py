@@ -30,6 +30,7 @@ top of this skeleton.
 
 from __future__ import annotations
 
+import asyncio
 import re
 import typing
 from collections.abc import Iterator
@@ -387,6 +388,22 @@ class _StateMeta(type):
         cached = registry.get_cached(cls, key)
         if cached is not None:
             return cached
+        if _on_the_loop():
+            # Never wait for the lock on the loop: a worker that holds it
+            # may be waiting for the loop itself (a store read through the
+            # registry's thread → loop bridge). The loop is one thread; the
+            # race the lock closes is between workers.
+            return cls._obtain(registry, key, args, kwargs)
+        with registry.obtaining():
+            return cls._obtain(registry, key, args, kwargs)
+
+    def _obtain(cls, registry: Any, key: str, args: Any, kwargs: Any) -> Any:
+        """Obtain the first instance of ``cls`` for this request, under the
+        registry's lock — looked up again first: another zone rendered side
+        by side may have obtained it meanwhile."""
+        cached = registry.get_cached(cls, key)
+        if cached is not None:
+            return cached
 
         # ServerState: hydrate from the backend, whatever it is. The
         # memory backend reads directly (``load_sync``); a backend that
@@ -421,6 +438,15 @@ class _StateMeta(type):
 # ───────────────────────────────────────────────────────────────────────────
 # Abstract State
 # ───────────────────────────────────────────────────────────────────────────
+
+
+def _on_the_loop() -> bool:
+    """Whether this thread runs an event loop."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
 
 
 class State(metaclass=_StateMeta):

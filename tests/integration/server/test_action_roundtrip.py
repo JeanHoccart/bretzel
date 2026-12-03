@@ -40,7 +40,7 @@ from fastapi.testclient import TestClient
 from bretzel import Bretzel, idempotent, page, refreshable, ui
 from bretzel.server.handlers import encode_action_id, sign_action
 from bretzel.state import AppState, field
-from tests._session import session_of
+from tests._session import session_of, zones_header
 
 _SECRET = "x" * 32
 
@@ -192,11 +192,11 @@ def _sign(action, client: TestClient, args_blob: str = ""):
 class TestMutationRoundTrip:
     def test_action_rerenders_zone_with_new_value(self) -> None:
         with TestClient(_app) as client:
-            client.get("/")  # render the zone → establish session + bz-id
+            html = client.get("/").text  # render the zone → establish session + bz-id
             action_id, sig = _sign(counter_bump, client)
             response = client.post(
                 f"/_bretzel/action/{action_id}",
-                headers={"X-Bz-Sig": sig},
+                headers={"X-Bz-Sig": sig, **zones_header(html)},
                 data={"_args": ""},
             )
         assert response.status_code == 200
@@ -239,11 +239,11 @@ class TestReplayCharacterization:
         # signed (action_id|args|ts) key. counter_bump is not @idempotent, so
         # the replay still runs — hence 0→1→2.
         with TestClient(_app) as client:
-            client.get("/")
+            html = client.get("/").text
             action_id, sig = _sign(counter_bump, client)
             payload = {
                 "url": f"/_bretzel/action/{action_id}",
-                "headers": {"X-Bz-Sig": sig},
+                "headers": {"X-Bz-Sig": sig, **zones_header(html)},
                 "data": {"_args": ""},
             }
             first = client.post(**payload)
@@ -271,11 +271,11 @@ class TestUnsignedBodyCharacterization:
         # fields — and needn't, since those are the user's own session values
         # (no privilege escalation). So this stays accepted.
         with TestClient(_app) as client:
-            client.get("/")
+            html = client.get("/").text
             action_id, sig = _sign(counter_bump, client)  # signed over _args=""
             response = client.post(
                 f"/_bretzel/action/{action_id}",
-                headers={"X-Bz-Sig": sig},
+                headers={"X-Bz-Sig": sig, **zones_header(html)},
                 data={"_args": "", "step": "5"},
             )
         assert response.status_code == 200

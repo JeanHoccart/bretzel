@@ -45,6 +45,9 @@
  *   $bz.locale.monthName(i)     a single one, 0-indexed
  *   $bz.locale.weekdayNames()     7 NARROW names ("M", "T"…), SUNDAY first
  *   $bz.locale.weekdayLongNames() the same in full, for a ``title=``
+ *   $bz.locale.weekdayShortNames() the language's own abbreviation
+ *                                ("Mon", "lun.", "Mo."), for a column wide
+ *                                enough — never a full name cut short
  *
  * ⚠️ NARROW, not short: the calendar's column is written in density
  * steps and its text in text steps, and only the first follows
@@ -100,6 +103,10 @@
         weekday: "long",
         timeZone: "UTC",
       });
+      const weekdayShort = new Intl.DateTimeFormat(tag, {
+        weekday: "short",
+        timeZone: "UTC",
+      });
       entry = {
         months: FALLBACK_MONTHS.map(function (_, i) {
           return month.format(new Date(Date.UTC(2023, i, 15)));
@@ -110,6 +117,9 @@
         weekdaysLong: FALLBACK_WEEKDAYS.map(function (_, i) {
           return weekdayLong.format(new Date(SUNDAY + i * DAY_MS));
         }),
+        weekdaysShort: FALLBACK_WEEKDAYS.map(function (_, i) {
+          return weekdayShort.format(new Date(SUNDAY + i * DAY_MS));
+        }),
       };
     } catch (e) {
       // The fallback has no full names: the abbreviation is the
@@ -118,6 +128,7 @@
         months: FALLBACK_MONTHS,
         weekdays: FALLBACK_NARROW,
         weekdaysLong: FALLBACK_WEEKDAYS,
+        weekdaysShort: FALLBACK_WEEKDAYS,
       };
     }
     memo[tag] = entry;
@@ -136,6 +147,9 @@
     },
     weekdayNames: function () {
       return names(this.tag()).weekdays;
+    },
+    weekdayShortNames: function () {
+      return names(this.tag()).weekdaysShort;
     },
     weekdayLongNames: function () {
       return names(this.tag()).weekdaysLong;

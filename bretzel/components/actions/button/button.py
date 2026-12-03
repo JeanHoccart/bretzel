@@ -10,6 +10,11 @@ says "link" to a screen reader. A call to action that NAVIGATES should
 therefore use ``href=`` rather than a manual tag change.
 :class:`~bretzel.components.layout.card.Card` follows the same contract.
 
+``href=`` and ``on_click=`` together make a link that acts, as a table row
+with ``row_href=``: a plain click runs the action and the page stays;
+Ctrl/⌘/Shift+click or a middle click open the address in a new tab and run
+nothing.
+
 ``loading=True`` swaps the ``icon_left`` slot for a :class:`Spinner`,
 suppresses ``icon_right``, and forces the rendered ``<button>`` into the
 disabled state (50 % opacity, ``cursor-not-allowed`` via the root slot's
@@ -38,7 +43,11 @@ from bretzel.state.scopes.client import ClientBinding
 
 
 class Button(Component):
-    """Action button with variant / size / color theming + named slots."""
+    """Action button with variant / size / color theming + named slots.
+
+    ``href=`` makes it a link; with ``on_click=`` too, a link that acts: a
+    plain click runs the action, a modified or middle click opens the
+    address in a new tab."""
 
     THEME: ClassVar[dict[str, Any]] = BUTTON_THEME
     THEME_KEY: ClassVar[str] = "button"

@@ -196,7 +196,7 @@ class Banner(Component):
             # the root's ``bz-show="open"`` unmounts the banner. Emission
             # + detach + gating single-sourced in ``dismiss_button``.
             children.append(dismiss_button(
-                button_class=slots.get("close", ""),
+                button_class=self.compose_class("close"),
                 aria_label=text("banner.dismiss"),
                 icon_size="sm",
             ))

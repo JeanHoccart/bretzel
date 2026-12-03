@@ -40,11 +40,11 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
-import json
 import types
 import typing
 from typing import Any, ClassVar, TypeVar
 
+from bretzel.core.client_json import loads_client_json
 from bretzel.core.errors import BretzelError
 
 T = TypeVar("T", bound="EventPayload")
@@ -77,7 +77,7 @@ class EventPayload:
                 f"cannot know which form field carries it."
             )
         try:
-            data = json.loads(raw)
+            data = loads_client_json(raw)
         except (TypeError, ValueError) as exc:
             raise BretzelError(
                 f"{cls.__name__}: the {cls.WIRE_FIELD!r} field did not "

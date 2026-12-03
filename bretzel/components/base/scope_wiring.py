@@ -212,10 +212,20 @@ def bound_wire_name(bound: Any) -> str | None:
     return wire_name(cls, key, field)
 
 
+def rendered_disabled(component: Any) -> bool:
+    """Is ``component`` disabled for good in what the server renders? A
+    ``disabled=`` bound to the client can be lifted in the browser: no."""
+    return bool(component._reactive_values.get("disabled")) and (
+        component._binding_metadata.get("disabled") is None)
+
+
 def own_field(component: Any) -> str | None:
     """The field a control sends on its own: its explicit ``name=``, else
     the one its binding derives. Signed into its action's blob, it is the
     only field that action may write into a state without a form around
-    it (:func:`bretzel.server.handlers.writable_fields`)."""
+    it (:func:`bretzel.server.handlers.writable_fields`). A control
+    rendered disabled sends nothing: it signs nothing either."""
+    if rendered_disabled(component):
+        return None
     explicit = component._reactive_values.get("name")
     return explicit if isinstance(explicit, str) else component._derive_field_name()

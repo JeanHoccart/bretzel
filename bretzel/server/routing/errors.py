@@ -12,9 +12,10 @@ Four handlers wired at startup, one per concrete exception class :
   always renders the 500 page (message kept in debug, stripped in
   prod).
 - :class:`Exception` (catch-all) — wired **only** when
-  ``config.expose_errors`` is False. In dev we let FastAPI surface its
-  interactive traceback ; in prod we never leak a stack trace to
-  the client.
+  ``config.expose_errors`` is False: the last resort, outside every
+  middleware (no render context, no security headers). What a route lets
+  through is answered before, inside the stack, by
+  ``RenderContextMiddleware`` (:func:`render_error`, :func:`error_detail`).
 
 Each handler looks up an optional user-registered
 ``@error_page(code)`` function in ``app._error_handlers`` and runs it
@@ -77,7 +78,7 @@ def register_error_handlers(fastapi: FastAPI, bretzel_app: BretzelApp) -> None:
         request: Request,
         exc: StarletteHTTPException,
     ) -> Response:
-        return await _render_error(
+        return await render_error(
             bretzel_app,
             request,
             exc.status_code,
@@ -93,7 +94,7 @@ def register_error_handlers(fastapi: FastAPI, bretzel_app: BretzelApp) -> None:
         # No log : an anonymous visitor hitting a user-scoped page is a
         # normal outcome, not an incident. Detail stays out of the
         # response — "who is missing" is never the client's business.
-        return await _render_error(bretzel_app, request, 401)
+        return await render_error(bretzel_app, request, 401)
 
     async def on_bretzel_error(
         request: Request,
@@ -103,7 +104,7 @@ def register_error_handlers(fastapi: FastAPI, bretzel_app: BretzelApp) -> None:
         # Surface the message in debug, strip in prod : keeps internal
         # invariants from leaking on a production page.
         detail = str(exc) if expose else ""
-        return await _render_error(bretzel_app, request, 500, detail=detail)
+        return await render_error(bretzel_app, request, 500, detail=detail)
 
     fastapi.add_exception_handler(StarletteHTTPException, on_http_exception)
     fastapi.add_exception_handler(AuthRequiredError, on_auth_required)
@@ -116,7 +117,7 @@ def register_error_handlers(fastapi: FastAPI, bretzel_app: BretzelApp) -> None:
             exc: Exception,
         ) -> Response:
             _log.exception("Unhandled exception", exc_info=exc)
-            return await _render_error(bretzel_app, request, 500)
+            return await render_error(bretzel_app, request, 500)
 
         fastapi.add_exception_handler(Exception, on_unhandled)
 
@@ -126,7 +127,14 @@ def register_error_handlers(fastapi: FastAPI, bretzel_app: BretzelApp) -> None:
 # ───────────────────────────────────────────────────────────────────────────
 
 
-async def _render_error(
+def error_detail(app: BretzelApp, exc: BaseException) -> str:
+    """What an unexpected exception shows of itself: its type and message
+    with ``expose_errors``, nothing otherwise — it can name a table, a
+    file, an invariant of the app."""
+    return f"{type(exc).__name__}: {exc}" if app.config.expose_errors else ""
+
+
+async def render_error(
     app: BretzelApp,
     request: Request,
     status_code: int,

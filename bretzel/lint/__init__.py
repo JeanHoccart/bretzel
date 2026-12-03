@@ -25,12 +25,14 @@ package.
 from __future__ import annotations
 
 import inspect
+from collections.abc import Sequence
 from functools import cache
 from pathlib import Path
 from types import MappingProxyType
 
+from bretzel.lint.allow import apply as apply_allowances
 from bretzel.lint.corpus import bound as corpus_bound
-from bretzel.lint.corpus import modules
+from bretzel.lint.corpus import modules, with_their_apps
 from bretzel.lint.deep import lint_app, run_deep
 from bretzel.lint.hidden import notes as hidden_notes
 from bretzel.lint.mode import notes as mode_notes
@@ -93,7 +95,7 @@ def _stated_by(check: object) -> str:
 
 
 def run(
-    paths: list[Path] | tuple[Path, ...],
+    paths: Sequence[Path | str],
     *,
     rules: tuple[str, ...] | None = None,
 ) -> Report:
@@ -112,16 +114,22 @@ def run(
                 f"unknown rule(s): {unknown}. Available: {list(available_rules())}."
             )
     selected = {name: check for name, check in STATIC.items() if rules is None or name in rules}
+    paths = [Path(p) for p in paths]
     found = modules(paths)
     report = Report(files_scanned=len(found), rules_run=tuple(sorted(selected)))
     # The corpus is exposed for the duration of the pass: a rule
     # reporting on one module may need to know what ANOTHER file
     # declares (cf. ``corpus.bound``). Bound here and nowhere else, so
-    # the scope is exactly the call's.
-    with corpus_bound(found):
+    # the scope is exactly the call's. It is the whole app each path
+    # belongs to, and only ``paths`` are reported on: a hook checking
+    # the file just edited gets the verdict the whole app would give it.
+    # A finding the code says it means (``# bretzel: allow <rule> —
+    # <reason>``) is excused where it stands; a marker without a reason,
+    # naming no rule or excusing nothing is a finding itself (``allow.py``).
+    with corpus_bound(with_their_apps(paths, found)):
         for module in found:
-            for check in selected.values():
-                report.findings.extend(check(module))
+            raised = [f for check in selected.values() for f in check(module)]
+            report.findings.extend(apply_allowances(module, raised, selected))
     report.findings.sort(key=lambda f: (f.path.as_posix(), f.line, f.rule))
     # The notes read the corpus as a whole, and belong to a full pass: a
     # gate narrowed to its own rule has no use for them.

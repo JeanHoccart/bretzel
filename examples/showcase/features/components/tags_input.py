@@ -38,7 +38,7 @@ def recipients() -> None:
             with ui.hstack(gap="sm", align="center"):
                 ui.text(label, color="muted", size="sm", classes="w-6 shrink-0")
                 ui.tags_input(PEOPLE, value=value, render=person, pattern=EMAIL,
-                              variant="ghost",
+                              variant="ghost", attrs={"aria-label": label},
                               placeholder="Add people" if label == "To" else None)
 
 
@@ -62,7 +62,8 @@ class Guests(ClientState):
 def live_list() -> None:
     guests = Guests()
     with ui.vstack(gap="sm", classes="w-full max-w-md"):
-        ui.tags_input(PEOPLE, value=guests.emails, render=person, pattern=EMAIL)
+        ui.tags_input(PEOPLE, value=guests.emails, render=person, pattern=EMAIL,
+                      attrs={"aria-label": "Guests"})
         with ui.hstack(gap="xs", align="baseline"):
             ui.text(guests.emails.length(), weight="semibold")
             ui.text("invited", color="muted", size="sm")

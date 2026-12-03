@@ -12,6 +12,9 @@ permissions:
 jobs:
   tests:
     name: Python ${{ matrix.python-version }} · ${{ matrix.os }}
+    # Actions minutes are free on a public repository only: a private copy
+    # skips the jobs instead of spending them, and the suite runs locally.
+    if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -33,6 +36,7 @@ jobs:
 
   package:
     name: Build and inspect distribution
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

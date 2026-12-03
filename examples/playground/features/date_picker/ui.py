@@ -22,7 +22,7 @@ from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 from examples.playground.features.date_picker.state import (
     COLORS,
     DatePickerClient,
@@ -125,13 +125,6 @@ def build_preview(state: DatePickerPlayground):
     if state.visible == "off":
         kwargs["visible"] = False
     return ui.date_picker(**kwargs)
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -645,11 +638,11 @@ def page() -> None:
                         # same field, and the picker follows — the other
                         # half of « two-way » (playground-pattern.md § 8).
                         with ui.hstack(gap="sm", wrap=True, justify="center"):
-                            ui.button("1 Jan 2027", variant="outline", size="sm",
+                            ui.button("1 Jan 2027", variant="outline",
                                       on_click=client.picked.set("2027-01-01"))
-                            ui.button("25 Dec 2026", variant="outline", size="sm",
+                            ui.button("25 Dec 2026", variant="outline",
                                       on_click=client.picked.set("2026-12-25"))
-                            ui.button("Clear", variant="ghost", size="sm",
+                            ui.button("Clear", variant="ghost",
                                       on_click=client.picked.set(""))
                     ui.divider()
                     emitted_html_block(

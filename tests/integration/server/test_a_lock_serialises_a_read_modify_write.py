@@ -94,6 +94,23 @@ def supprimer_avec_verrou(cible: str = "a") -> None:
         store.taches = [t for t in store.taches if t["id"] != cible]
 
 
+def ajouter_sur_place(cible: str = "x") -> None:
+    """La forme naturelle : un ``append`` sous verrou, sans réaffectation.
+    Le ``sleep`` APRÈS le bloc tient ouverte la fenêtre entre la libération
+    et le commit de fin de requête — celle où l'autre carte se perdait."""
+    with Kanban.lock() as store:
+        store.taches.append({"id": cible})
+    time.sleep(_LENT)
+
+
+def vider_puis_echouer(cible: str = "") -> None:
+    """Un bloc qui modifie, puis refuse : rien ne doit en rester."""
+    with Kanban.lock() as store:
+        store.taches = []
+        store.taches.append({"id": "moitie"})
+        raise ValueError("rupture de stock")
+
+
 @page("/")
 def home() -> None:
     ui.text("RESTE[" + ",".join(t["id"] for t in Kanban().taches) + "]")
@@ -102,7 +119,7 @@ def home() -> None:
 _app.include(home)
 
 
-def _deux_suppressions(client: TestClient, handler) -> str:
+def _deux_suppressions(client: TestClient, handler, cibles=("a", "b")) -> str:
     """Supprimer « a » et « b » EN MÊME TEMPS ; rendre ce qui subsiste."""
     action_id = encode_action_id(handler)
     sig = sign_action(_app.config._action_key, action_id, "", session_id=session_of(client))
@@ -114,7 +131,7 @@ def _deux_suppressions(client: TestClient, handler) -> str:
             data={"_args": "", "cible": cible},
         )
 
-    threads = [threading.Thread(target=poste, args=(c,)) for c in ("a", "b")]
+    threads = [threading.Thread(target=poste, args=(c,)) for c in cibles]
     for t in threads:
         t.start()
     for t in threads:
@@ -166,3 +183,21 @@ def test_with_the_lock_both_deletions_hold(client) -> None:
     client.cookies.clear()  # une session neuve, donc l'état d'origine
     client.get("/")
     assert _deux_suppressions(client, supprimer_avec_verrou) == "c"
+
+
+def test_two_locked_appends_in_place_both_hold(client) -> None:
+    """Audit du 2026-11-21 : un ``append`` ne passe pas par
+    ``Field.__set__`` ; la sortie du verrou n'écrivait rien, le commit de
+    fin de requête écrivait APRÈS la libération, et une carte disparaissait."""
+    client.cookies.clear()
+    client.get("/")
+    assert _deux_suppressions(client, ajouter_sur_place, ("x", "y")) in ("a,b,c,x,y", "a,b,c,y,x")
+
+
+def test_a_block_that_raises_keeps_nothing(client) -> None:
+    """Le bloc vide la liste puis lève : l'action échoue, la liste reste."""
+    client.cookies.clear()
+    client.get("/")
+    _deux_suppressions(client, vider_puis_echouer, ("",))
+    trouve = re.search(r"RESTE\[([^\]]*)\]", client.get("/").text)
+    assert trouve and trouve.group(1) == "a,b,c", trouve and trouve.group(1)

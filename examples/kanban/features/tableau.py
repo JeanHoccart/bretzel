@@ -152,7 +152,9 @@ def colonne(cle: str, libelle: str, limite: int | None) -> None:
         # the page.
         with ui.dropzone(
             name=cle, accepts=[GROUPE], on_move=deposer, color="primary",
-            classes="flex-1 min-h-0 overflow-y-auto px-4 pb-4",
+            # ``pt-1``: a card's focus ring overflows it by 4 px, and a
+            # zone that scrolls cuts what overflows it.
+            classes="flex-1 min-h-0 overflow-y-auto px-4 pt-1 pb-4",
         ), ui.vstack(gap="md"):
             for carte in ui.drag_each(cartes, group=GROUPE, key="id"):
                 vignette(carte)
@@ -201,8 +203,10 @@ def plateau() -> None:
     """
     with ui.vstack(gap="sm",
                    classes="flex-1 min-h-0 min-w-0 px-5 pt-5 pb-3"):
+        # ``pb-1``: scrolling sideways, the row cuts vertically too — the
+        # focus ring of a card at the foot of a column went with it.
         with ui.hstack(gap="lg", align="stretch",
-                       classes="flex-1 min-h-0 min-w-0 overflow-x-auto"):
+                       classes="flex-1 min-h-0 min-w-0 overflow-x-auto pb-1"):
             for cle, libelle, limite in colonnes():
                 colonne(cle, libelle, limite)
         bande_archive()

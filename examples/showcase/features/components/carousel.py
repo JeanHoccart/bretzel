@@ -86,8 +86,8 @@ def onboarding() -> None:
 def page() -> None:
     page_header("carousel", "Carousel", SUMMARY)
     example("A photo gallery", gallery,
-            note="Every child is a slide. Arrows and dots appear on their own, "
-                 "and the arrows switch off at either end.")
+            note="Every child is a slide. Dots appear on their own, arrows "
+                 "show under the mouse and switch off at either end.")
     example("Several at once", several_at_once, uses=[products], full=True,
             note="per_view= takes a number, or one per breakpoint: one card on "
                  "a phone, three on a desktop. With more than one in view, "

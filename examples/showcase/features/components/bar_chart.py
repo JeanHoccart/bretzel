@@ -134,10 +134,13 @@ def pick_region(label: str, value: float) -> None:
 def region_detail() -> None:
     region = Drilldown().region
     revenue, accounts, remark = region_facts(region)
-    with ui.card(padding="md"), ui.vstack(gap="xs"):
-        ui.text(region, size="sm", color="muted")
-        ui.heading(revenue, level=3, size="2xl")
-        ui.badge(accounts, color="primary", variant="soft", size="sm")
+    # The figures at the top, the remark at the foot: the card fills the
+    # height the chart beside it gives the row.
+    with ui.card(padding="md"), ui.vstack(gap="md", justify="between", classes="h-full"):
+        with ui.vstack(gap="xs"):
+            ui.text(region, size="sm", color="muted")
+            ui.heading(revenue, level=3, size="2xl")
+            ui.badge(accounts, color="primary", variant="soft", size="sm")
         ui.text(remark, size="sm")
 
 

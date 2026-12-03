@@ -17,11 +17,18 @@ from the active layout name on the render context (``ctx.layout``).
 A custom suffix can be passed via ``id="left"`` to support multiple
 outlets in the same layout (``outlet_<layout>_left``).
 
-⚠️ **Full-height layout: the outlet passes on NO constraint.**
+Inside a ``ui.viewport``, the frame gives its outlet the room it leaves:
+the viewport's theme sets ``flex-1 min-w-0 min-h-0`` on its direct
+``<main>``, which, a block in a flex row beside a ``ui.sidebar``, would
+otherwise take the width of its page
+(``tests/runtime_js/test_a_viewport_gives_its_outlet_the_room.py``).
+
+⚠️ **Full-height layout elsewhere: the outlet passes on NO constraint.**
 
 The ``<main>`` is an ordinary block, with no height and no ``flex``. A
 page that wants to fill the screen and scroll an INTERNAL zone (chat,
-mailbox, dashboard) must therefore wire the chain by hand, on TWO links
+mailbox, dashboard), outside a ``ui.viewport``, must therefore wire the
+chain by hand, on TWO links
 — the outlet's parent **and** the outlet ::
 
     with ui.container(classes="flex-1 min-h-0 overflow-hidden flex flex-col"):

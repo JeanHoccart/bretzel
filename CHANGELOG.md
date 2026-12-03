@@ -7,6 +7,338 @@ change between alpha releases.
 
 ## [Unreleased]
 
+## [0.1.0a10] - 2026-12-03
+
+### Added
+
+- Inter is the default `sans`. The font ships with the package (SIL OFL 1.1)
+  and is served at `/_bretzel/fonts/`, split into a latin and an extended
+  latin file by `unicode-range`; a theme that names its own `sans` keeps it
+  and downloads nothing more.
+- `classes="light"` keeps a subtree light in a dark page — the preview of a
+  CV, an invoice, a mail as printed. Every colour, dose and the `dark:`
+  variant switch back to the light theme inside it.
+- `bretzel check --deep` lists the pages that open with nothing lit in
+  their navigation: a page under a layout with a `ui.sidebar` / `ui.navbar`
+  whose path no entry covers (`/offre/12` with entries `/fil`,
+  `/candidatures`; `/` lights only `/`). The fix it gives is the address —
+  one URL per section. It starts the app in memory to render one page per
+  layout; a layout none of whose pages renders without parameters or a
+  sign-in is named as not checked.
+- `ui.spacer()` takes the room its siblings leave in a stack, so what
+  follows goes to the end of the line (or the bottom of a column) — the
+  word every layout library has.
+- Three `bretzel check` rules for faults that only showed on the first
+  click or render: `unfilled-handler-parameter` (`def set_tab(value: str)`
+  on `ui.tabs(value=view.tab)` — a parameter is filled by NAME, and the tabs
+  send `tab`), `server-choice-without-action` (a choice bound to a server
+  state with no `on_change=`, while a zone reads the field: the screen shows
+  the new choice, the zone the old one) and `link-attribute-off-a-link`
+  (`ui.badge(href=…)`, a `<span>` the render refuses). `bretzel describe`
+  of a choice says, on an « On server » line, that a server state learns
+  the value with the next action.
+- `ui.notification(..., on_action=partial(restore, item_id))` puts one
+  button in the toast — « Archived · Undo ». It takes what any `on_click`
+  takes — a server handler, signed the same way, a client expression, or a
+  list of both — then the toast goes. `action_label=` is its word (« Undo »
+  by default, in the page's language). A toast with an action stays 8 s by
+  default instead of 4.
+- `ui.tags_input` folds out of focus: tags that would take more than one
+  line show as one line of names — « Sophie Martin, Laura Petit and 5
+  more » — and come back when the field takes the focus. A field with an
+  invalid tag stays open.
+- `bretzel check` reads the framework methods of a state: `Todos.lock("todos")`
+  or `Todos().load("x")` are reported before they run — both take their key
+  by name. A method the app's class defines itself is not judged.
+- `bretzel describe ui.form` says what the `on_submit` handler receives: a
+  state typed in its signature, a field by its name, `partial` arguments.
+- A `bretzel check` finding the code is FOR (a demo of the very thing the
+  rule refuses) is marked at its line, with its reason:
+  `# bretzel: allow <rule> — <why>`.
+- A recipe also answers at the address its title gives
+  (`/recipes/add-screens-to-a-fastapi-app.md`), and an unknown recipe address
+  lists the real ones instead of a bare 404.
+
+### Changed
+
+- `ui.message_input` reads as a chat box: one line high to start, body-size
+  text, and a solid « Stop » button where the solid « Send » was — the
+  pale one read as switched off.
+- **Breaking:** `grow=` is retired from `ui.flex` / `hstack` / `vstack` /
+  `pane` / `viewport`. It sized the CHILDREN, while everyone reads « grow »
+  as « this box grows »: `vstack(grow=True)` left the column at its
+  content's width. It raises with the three forms that replace it: a box
+  that takes the free room is `classes="flex-1"` (on the child), fields
+  that share a line and wrap are `ui.grid(min_col="16rem")`, pushing to
+  the end is `ui.spacer()`.
+- `ui.button` and `ui.icon_button` take `href=` and `on_click=` together:
+  a link that acts, as a table row with `row_href=`. A plain click runs the
+  action and the page stays; Ctrl/⌘/Shift+click or a middle click open the
+  address in a new tab and run nothing — neither the action nor a client
+  expression. The pair used to be refused.
+- The zones an action redraws render side by side when they are known
+  apart (none inside another, as earlier responses showed): a zone
+  waiting on its database no longer holds the others back. The response
+  is the one the zones gave rendered in turn — each renders in its own
+  context, handed over in document order. Measured on a helpdesk with a
+  database 1 ms away: the four zones of a status change take 137 ms
+  instead of 184.
+- Less memory per open page: a live stream no longer holds a gzip
+  compressor (Starlette built one, ~400 KB, for every request before
+  knowing the stream would go uncompressed), and the table row memo keeps
+  at most 1 024 rows for the whole app instead of 4 096.
+- The backdrop of a dialog, a drawer and the mobile sidebar dims the page
+  without blurring it: a blur is redrawn on every frame of the fade, and
+  without a GPU (a virtual machine, a remote desktop) the 150 ms exit took
+  close to 400.
+- A disabled control wrapped in a tooltip (`tooltip=` or
+  `with ui.tooltip(…)`) can be reached by the keyboard: the tooltip takes
+  the focus and says why, and the control stays disabled. With a
+  `disabled` bound to a state, that tab stop goes when the control is
+  enabled again; a `tabindex` the app sets on the tooltip is kept.
+- The framework's default icon (`favicon.svg`, `apple-touch-icon.png`)
+  wears the brand's brown.
+
+### Fixed
+
+- `bretzel describe` cards say how a call is written: a `*` line where the
+  keyword-only parameters begin, `async` before a coroutine
+  (`async load(*, key='default')`), and a state class lists what it
+  inherits (`lock`, `load`, `to_dict` on `SessionState`). The JSON schema
+  is 3.1: `is_async` on callables and methods.
+- `describe capabilities` shows calls that run: `filter_each` and
+  `paginate_each` are iterated with `for`, `column` takes `label=` by name,
+  `ui.dropdown_item`, and `t()` for the app's own sentences. `--theme` on a
+  helper says it has no theme, and `ui.notification` no longer promises
+  colours a theme cannot add.
+- `bretzel check` judges `ui.*` however the module names it:
+  `from bretzel import ui as u`, `bretzel.ui.html(…)`, `import bretzel as
+  bz` were silent for every component rule, the injection rule included.
+  `bretzel.lint.run()` accepts paths as `str`.
+
+- An exception no route handled answers with the app's `@error_page(500)`
+  and the security headers — a page, an action or a route of `app.fastapi`.
+  It used to reach Starlette's outermost catch-all, where no render context
+  was bound: the generic page went out without `X-Frame-Options` or
+  `nosniff`. With `expose_errors`, the page shows the exception's type and
+  message.
+- `refresh(zone)` inside a `@background` task warns that no screen can
+  receive it (its response has left), as it does outside a request. Write
+  the state the zone reads, or ring a Topic.
+- Under `base_path`, three addresses kept the prefix off: a boosted link
+  into a page outside the current layout, `push_url()`, and
+  `ui.table(row_href=…)`.
+- The order of `app.include()` no longer decides which page serves a URL:
+  `/items/new` is mounted before `/items/{item_id}` whatever the order, and
+  two pages one URL could reach either way (the same path twice, two
+  overlapping patterns) stop the app at startup, naming both.
+  `app.include()`, `@app.middleware` and `@app.startup` after the app
+  started raise instead of being accepted and ignored.
+- `Bretzel(mode="prod", debug=True)` no longer refuses to start on a
+  Feature contract drift — it prints it; `mode="dev", debug=False` checks
+  it.
+
+- `@idempotent` no longer swallows a retry: a run that fails or is refused
+  (an exception, an answer of 400 or more) gives its key back, so clicking
+  the same button again after a gateway timeout runs the handler. The key
+  also covers the posted fields — the same button sent with other text is
+  another operation.
+- An origin listed in `cors_origins` can no longer drive the actions of a
+  signed-in visitor: `/_bretzel/action/*` keeps the Origin check every
+  other write has (it skips the session token only, its signature standing
+  for it). Writing from such an origin takes `trusted_hosts`, as elsewhere.
+- An attribute name that is not one (`attrs={f"data-{col}": v}` over a CSV
+  header such as `x=1 onmouseover=… y`) is refused with a `ValueError`
+  instead of writing a live event handler.
+- In production, an app whose state lives in memory says at startup that
+  its logouts are forgotten on restart: a cookie copied before a logout
+  opens the account again. A `state_url` keeps them.
+
+- `bretzel check <file>` judges the file within its app: the rules that
+  read other files (a topic's readers, a theme's variants, the components
+  the app uses) see every module of the folder holding `main.py`, and
+  only the given file is reported on. Both editing hooks check one file,
+  so they condemned correct code — « add `@reads` » to a topic read in
+  another feature, « declare it » for a variant `core/theme.py` declares.
+- The state rules (`unknown-kwarg` on `Todos.lock(…)`,
+  `state-built-on-the-loop`, `undeclared-shared-counter`,
+  `server-choice-without-action`) follow a state class imported from
+  another file of the app (`state.py` / `logic.py`), and
+  `undeclared-shared-counter` sees `scope="app"` and `self.views += 1`.
+  Two features each declaring `CHANGES = Topic(…)` have two topics: one
+  feature's writer no longer covers the other's missing one.
+- `interpolated-handler-script` judges a value where it lands: inside a
+  JS string `json.dumps` does not protect (an apostrophe closes the
+  string) and `escape_js` does; outside, the reverse. A `%` format, a
+  name bound to a built script and a helper returning one are judged too.
+- The server stops while a tab holds its live stream. `app.run()` gives
+  uvicorn `timeout_graceful_shutdown=5` (`bretzel dev` one second); a bare
+  `uvicorn main:app` takes `--timeout-graceful-shutdown 5` (the demo's
+  Dockerfile does). Ctrl+C and `docker stop` waited on the open stream for
+  good, and the `@app.shutdown` hooks never ran.
+- Every `@app.shutdown` hook runs, and the SSE broker and the state backend
+  are closed, even when a hook raises; the failures are raised together at
+  the end. One raising hook skipped the others and left the database open.
+- The Redis SSE relay survives a dropped connection (a Redis restart, a
+  failover): it logs it, subscribes again with a backoff, and tells every
+  followed zone to refetch. It died at the first drop, without a log, and
+  no tab heard the other workers again.
+- `Bretzel(workers=N).run()` starts N workers: it hands uvicorn the import
+  string it requires beyond one process. uvicorn refused the instance and
+  the process exited.
+- Reading a `@computed` no longer leaks: the dependency tracker drops a
+  state instance's observers when the instance dies. Each read left them
+  in a process-wide map for good, and each request got slower.
+- Boxes that share a `name` (`ui.checkbox(name="ids", value=…)`) bring
+  every ticked one: a `list` state field, a `list[int]` parameter and
+  `form_value(name, cast=list)` get them all, in their item type. Only the
+  last one arrived. A `ClientState` list arrives whole too.
+- A double click on an `@idempotent` button that its own action redraws
+  runs the action once: the signature is taken at the click, not read
+  back from the redrawn button.
+- `with MyState.lock()` writes what the block changed in place
+  (`tasks.append(…)`) before it releases, and a block that raises writes
+  nothing and puts the state back as it read it.
+- A table row whose `repr` shows only its key (a Tortoise or Django
+  model) is no longer served stale by the row memo: rows are recognised
+  by their content, and an object with none to read is rebuilt.
+- `disabled=0`, `checked=0`, `required=0` or `numpy.False_` leave the
+  attribute off, and `visible=0` hides, as `False` does.
+- Open modals share one stack. The page scrolls again after a link
+  followed from an open dialog or drawer, after a zone re-rendered
+  without its open dialog, and after two dialogs closed in either order.
+  The last one opened is painted above the others and closes first on
+  Escape, wherever it is declared in the page: a confirm declared before
+  the dialog that opens it opened underneath it.
+- `disabled=` reaches everything a component draws: the hidden input a
+  select, a combobox, a date or time picker, a slider, a tags input or a
+  toggle group posts its value with, a tag's ×, a held file's ×. A
+  disabled field is no longer posted, and the form no longer accepts it:
+  a forged post cannot write a field the page showed disabled.
+- A control bound to a state field whose value is `None`, an `Enum`, a
+  `time`, a `Decimal` or a `UUID` (`due: date | None = None` at its
+  default) is named after its field and written by the form. It rendered
+  with no `name`, and the handler received the old value.
+- `ui.dialog` / `ui.drawer` / an anchored overlay whose `open=` is a
+  server state field and that the person can close is refused without
+  `on_close=`: Escape and × closed it in the browser only, the field kept
+  `True`, and setting it to `True` again never reopened it.
+
+- What a `@background` task writes is saved and reaches the open tabs. It
+  ran after its request had committed and wrote into that registry: a
+  `@writes(TOPIC)` or a state field changed there was lost without a word,
+  and a chat stayed on « thinking… » until a reload. The task now runs in
+  a fresh registry; its writes are diffed, committed, then broadcast to
+  every tab, the one that scheduled it included. A `@writes` goes out as
+  soon as it returns, during the task — a streamed answer shows as it goes.
+- `bretzel check --deep` no longer counts a page whose body is only a
+  `redirect()`: it never shows its layout.
+- A retired framework name says what replaced it: `bretzel describe
+  follow` and `bretzel check` on `from bretzel.state import follow` now
+  point at `Topic` / `@reads` / `@writes`, where they promised a
+  replacement `describe` did not know.
+- `bretzel probe` no longer reports two false faults: the « latest » pill
+  of a `ui.message_list` (`sticky bottom-3`, a gap the component writes)
+  as content leaking past a stuck element, and a focus ring at the bottom
+  of a `ui.pane` as cut by the `ui.viewport` around it, when the pane
+  already scrolls on past that edge.
+- A handler parameter nothing fills answers with what the submission sent
+  and the shapes that work (`def set_tab(tab: str)`, `def set_tab(view:
+  View)`, a `partial`, a default) instead of Python's bare
+  `missing 1 required positional argument`.
+- A `ClientState` value the browser kept from an older deploy
+  (`persist="local"`) that its field now refuses no longer answers 500 to
+  every action of that visitor: the default stays, the log says it, and
+  the response writes the default back over the browser's value. A value
+  a decoder refuses in its own words (`Decimal("12,50")`, a `date` or a
+  `UUID` of the wrong type) is refused like any other — the default stays —
+  instead of escaping as a 500.
+- A `NaN` — the missing value of pandas and numpy — is a hole in a line
+  chart, as `None` is, and an infinity a said error everywhere: they went
+  into the drawing as `nan` (a broken curve, an error at each hover), or
+  answered 500 for the whole page when the `NaN` came first. `ui.stat`
+  takes a `NaN` value as no value.
+- A `NaN` or an infinity in a `ClientState` no longer breaks the page in
+  the browser: it was written as `NaN` / `Infinity`, which is not JSON, so
+  the whole envelope failed to parse (no client state for any state of the
+  page, no CSRF token, no live updates) and a patch carrying one was
+  dropped. Such a number now reaches the browser as `null`, and a form
+  field typed `float` refuses "nan", "inf" and "1e999".
+- A chart whose values differ only by a float rounding (`0.1 + 0.2` and
+  `0.3`) no longer hangs its worker.
+- `ui.viewport(direction="row")` with a `ui.sidebar()` and a `ui.outlet()`:
+  the outlet takes the room the frame leaves it. It was as wide as its
+  page, and the page jumped when its widest element went.
+- An element alone in a `@refreshable` zone keeps its own `id=`: the
+  zone's id was written over it, and `#total` left the page.
+- `attrs=` reaches the DOM on the children a parent draws (`ui.tab`,
+  `ui.step`, `ui.tree_node`, `ui.toggle_button`, `ui.breadcrumb_item`…):
+  it was dropped in silence.
+- Tab leaves an open `ui.combobox` or `ui.select` for the next control
+  instead of landing on its first option.
+- A breadcrumb segment or a step hidden on the client (`visible=` bound)
+  takes its chevron, or the line to it, with it.
+- The sidebar's rail hides a child it cannot fold (a toggle group, a
+  picker) instead of cutting it at 64 px.
+- The grab zone of a `ui.resizable` handle no longer covers the
+  scrollbar of the pane before it.
+- `ui.scheduler` names the days in the page's own abbreviation (« Mi »,
+  « mer. ») instead of cutting the full name to three letters.
+- While a dialog or a drawer locks the page's scroll, the scrollbar's
+  width is published as `--bz-scrollbar-gap`, for an app's fixed
+  elements to keep their place.
+- Without the zone order a browser sends, a zone inside another one no
+  longer renders alone first (its notification went out twice).
+- `bretzel check` no longer reports `interpolated-handler-script` on a
+  variable whose every assignment is safe, or on `a if c else b` with two
+  safe branches.
+- The feature check counts `from features import mail` as a dependency
+  on `mail`.
+- Claude Code plugin 0.1.2: the check hook judges each session on the
+  files it wrote. With two sessions in one folder, it judged every Bretzel
+  file changed since the session began, by date — a session was told to
+  fix another's work, in files that session was still writing — and a
+  shell command against a stamp all sessions shared. A session now keeps
+  the list of what its Write, Edit and shell commands wrote, a command
+  being judged on the files changed since it started.
+- Claude Code plugin 0.1.3: the skill says a file is judged with the rest of
+  its app, and how a finding the code is for is marked at its line.
+
+### Security
+
+- The memory store, the default one, keeps JSON text, as SQLite and Redis
+  do. It kept the objects a request handed over: a nested edit of an
+  action that raised was kept, and a value read during a render (holding
+  the state instance that read it) could reach another session as that
+  object. What JSON cannot hold is now refused there too, as elsewhere.
+- The address of an `addressable=True` table reads only what the table
+  shows: `?sort=` keeps a column declared `sortable` (a sort on a hidden
+  field ranked it — the salaries), and `?size=` has a ceiling,
+  `Datatable.MAX_PER_PAGE` (200, or the state's default when larger).
+- A logout revokes the session for an app that guards its pages with an
+  `@app.middleware` calling `auth.user_id(request)`, as the docs show: a
+  copy of the cookies taken before the logout opened the account again.
+  App middlewares now run just inside the session layer, so they see a
+  session already checked.
+- JSON a client sends (a `list` or `dict` field, an event payload) is
+  refused when it holds a lone surrogate (`\ud800`): ten ASCII characters
+  posted to a shared `AppState` made every visitor's page answer 500.
+- A client could no longer skip an access check by describing its screen.
+  A partial navigation (`HX-Target: outlet_<layout>`) now still runs the
+  layouts it does not redraw, so an `abort(403)` or `redirect()` written in
+  a `@layout` holds on every way in. And after an action or a partial
+  navigation the server redraws only the zones the client proves it was
+  drawn: each zone carries `data-bz-zp`, a signature of its id for the
+  person, presented back in `X-Bretzel-Zones` as `id~proof`. Before, a
+  client could name any zone, or omit the header, and receive a zone of a
+  page it may not open. A hand-written client (a test POSTing an action)
+  now gets no zone unless it sends that header.
+- A `javascript:` URL given as a URL object (pydantic `AnyUrl`,
+  `httpx.URL`) or through `ui.table(row_href=)` is no longer written in the
+  page; an `id=` is escaped in the JavaScript of `.open()`, `.focus()` and
+  `.blur()`; a signature, CSRF token or OAuth `state` holding a non-ASCII
+  character is refused (403) instead of answering 500.
+
 ## [0.1.0a9] - 2026-11-19
 
 ### Added

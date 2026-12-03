@@ -342,7 +342,7 @@ def push_url(url: str) -> None:
             "address is ALREADY the one the browser displays: there is "
             "nothing to push."
         )
-    ctx.set_header(_HX_PUSH_URL, url)
+    ctx.set_header(_HX_PUSH_URL, with_base(url))
 
 
 #: The header htmx reloads the displayed page with. THIRD member of

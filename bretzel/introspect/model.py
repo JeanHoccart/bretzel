@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-SCHEMA_VERSION = "3.0"
+SCHEMA_VERSION = "3.1"
 
 # How a parameter reaches the component. The distinction is
 # *load-bearing*, not cosmetic: see ``_component_params`` — a component
@@ -54,6 +54,8 @@ class CallableInfo:
     name: str
     params: tuple[ParamInfo, ...]
     doc: str | None
+    #: A coroutine function: it is called with ``await``.
+    is_async: bool = False
 
 
 @dataclass(frozen=True)
@@ -99,7 +101,7 @@ class ComponentInfo:
     #: (``fragment``, ``outlet``, ``interval``, ``meta_tag``).
     theme_key: str
     #: The theme's **vocabulary**: ``(group, keys)``, sorted. The values
-    #: — the 114 components' Tailwind class strings — are NOT  count:components
+    #: — the 115 components' Tailwind class strings — are NOT  count:components
     #: in it: what a reader and a lint rule need to know is which names
     #: exist, not what they render (the code is there for that).
     #:
@@ -172,6 +174,8 @@ class MethodInfo:
     params: tuple[ParamInfo, ...]  # ``self`` dropped
     returns_label: str
     doc: str | None
+    #: A coroutine method: it is called with ``await``.
+    is_async: bool = False
 
 
 @dataclass(frozen=True)

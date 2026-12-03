@@ -25,19 +25,22 @@ truth, here, is the mark ``@page`` sets on the function — cf.
 
 from __future__ import annotations
 
-import sys
+import importlib
+import pkgutil
 
 from bretzel import page, ui
-
 from examples.docs.features.shell import NAV, shell
 
 
 def routes_livrees() -> frozenset[str]:
     """The routes a REAL chapter already serves.
 
-    Read from the ``_bz_page`` mark the decorator sets, in the sibling
-    modules ALREADY IMPORTED — ``main`` imports this module last, so they
-    all are.
+    Read from the ``_bz_page`` mark the decorator sets, in every sibling
+    module — each imported here, so the answer does not depend on what
+    was imported before this module. Reading only what ``sys.modules``
+    already held made it depend on import order: a test importing the
+    chapters alphabetically loads ``stubs`` before ``tree``, and a stub
+    was generated beside the real ``/tree``.
 
     Why this source and not the ``PATH`` constants
     -----------------------------------------------
@@ -47,16 +50,15 @@ def routes_livrees() -> frozenset[str]:
     undelivered, and one would have replaced one duplicate by six.
 
     The mark, on the other hand, is set by the decorator whatever the
-    writing form. It is the same mechanism the framework uses everywhere
-    else to find a handler (``sys.modules`` + ``getattr``), so there is
-    nothing new to understand.
+    writing form.
     """
-    paquet = __name__.rsplit(".", 1)[0] + "."
+    paquet = __name__.rsplit(".", 1)[0]
     livrees: set[str] = set()
-    for nom, module in list(sys.modules.items()):
-        if not nom.startswith(paquet) or nom == __name__ or module is None:
+    for info in pkgutil.iter_modules(importlib.import_module(paquet).__path__):
+        nom = f"{paquet}.{info.name}"
+        if nom == __name__:
             continue
-        for objet in vars(module).values():
+        for objet in vars(importlib.import_module(nom)).values():
             marque = getattr(objet, "_bz_page", None)
             chemin = getattr(marque, "path", None)
             if isinstance(chemin, str):

@@ -1,7 +1,7 @@
 """``Flex`` — generic CSS-flex container (Archetype 2).
 
 The component is intentionally light : it owns the *axis-agnostic* API
-(direction / align / justify / gap / wrap / grow) ; the convenience subclasses
+(direction / align / justify / gap / wrap) ; the convenience subclasses
 (:class:`VStack`, :class:`HStack`) bake one direction in and expose a
 smaller surface for the most common cases.
 
@@ -46,7 +46,7 @@ class Flex(Component):
     # Inherited by VStack / HStack via MRO.
     BINDABLE_PROPS: ClassVar[tuple[str, ...]] = ()
 
-    #: Prop → theme group, for the family's six props.
+    #: Prop → theme group, for the family's five props.
     #:
     #: Written once and READ by the render, rather than repeated in every
     #: place that needs it. What made it necessary: ``ui.pane`` and
@@ -65,7 +65,22 @@ class Flex(Component):
         "justify": "justifies",
         "gap": "gaps",
         "wrap": "wrap",
-        "grow": "grows",
+    }
+
+    #: ``grow=`` is retired. It sized the CHILDREN
+    #: (``*:grow *:basis-64``) while every reader — Tailwind, Reflex,
+    #: Flutter, SwiftUI — reads "grow" as "this element grows": three
+    #: apps wrote ``vstack(grow=True)`` meaning the column, and got a
+    #: column at its content's width. Each former use has its place.
+    REFUSED_PROPS: ClassVar[dict[str, str]] = {
+        "grow": (
+            "it was removed — it sized the CHILDREN, not this box. For this "
+            "box to take the free space: `classes=\"flex-1\"` (on the child, "
+            "as everywhere). For fields that share a line and wrap below a "
+            "width: `ui.grid(min_col=\"16rem\")`. For equal shares: "
+            "`classes=\"flex-1\"` on each child. To push what follows to the "
+            "end of the line: `ui.spacer()`."
+        ),
     }
 
     #: The tables ``RESPONSIVE_PROPS`` goes through — so those whose
@@ -94,26 +109,6 @@ class Flex(Component):
     justify: str = reactive_prop(default="start", emit_attr=False)
     gap: Any = reactive_prop(default="md", emit_attr=False)
     wrap: bool = reactive_prop(default=False, emit_attr=False)
-    #: How the direct children share the MAIN axis — the width in a row,
-    #: the height in a column. ``None`` by default, and it is
-    #: load-bearing: a stack that asks for nothing emits no extra class.
-    #:
-    #: The gap it closes: every control's root carries
-    #: ``w-full``, and it is the right convention — a field fills its
-    #: column. But in a ``wrap=True``, an item whose basis is 100 % can
-    #: **never** share its line, so the bar becomes a STACK.
-    #:
-    #: It is the PARENT that distributes, through the ``*:`` variant
-    #: ("direct children"): no component needs to know it is inside one,
-    #: so it also works with those that declare no width.
-    #:
-    #: ``*:`` and not the bracketed form ``ui.pane`` writes
-    #: (``[&>*]:shrink-0``): both say the same thing, but the bracketed
-    #: one escapes in the HTML (``[&amp;&gt;*]:``) and weighs more on the
-    #: wire, whereas ``*:`` is a NAMED Tailwind variant, not an arbitrary
-    #: one, so the simplest case for the scanner. The pane keeps the
-    #: other spelling: a documentation gate cites it.
-    grow: Any = reactive_prop(default=None, emit_attr=False)
 
     def __init__(
         self,
@@ -123,7 +118,6 @@ class Flex(Component):
         justify: str | None = None,
         gap: str | dict | None = None,
         wrap: bool | None = None,
-        grow: bool | str | None = None,
         **kwargs: Any,
     ) -> None:
         # Direct forward: the base layer drops reactive ``None`` kwargs
@@ -137,32 +131,11 @@ class Flex(Component):
             justify=justify,
             gap=gap,
             wrap=wrap,
-            grow=grow,
             **kwargs,
         )
-        # ``grow=`` is validated HERE, not at render, and it is
-        # measurable: a raise from ``_compose_classes`` gives a stack
-        # with NO frame of the caller (``wrapped_render → render →
-        # _compose_classes``), so it names the accepted values without
-        # saying which of the page's N ``grow=`` is at fault. The base
-        # layer says it in black and white (``ComponentUsageError``:
-        # *raised at instantiation time*), 18 refusals in the catalogue
-        # do it, and ``_reject_unknown_slot_keys`` solves the same
-        # problem the same way — ``_resolved_theme()`` is readable from
-        # ``__init__``.
-        #
-        # After ``super()`` necessarily: it is what fills
-        # ``_reactive_values``. Same constraint, same comment, as
-        # ``Resizable.__init__`` for its ``orientation``.
-        resolved = self._reactive_values.get("grow")
-        if resolved:
-            # Result thrown away: we only want the raise. The render
-            # will redo the lookup — a dict `.get`, and it can no longer
-            # fail.
-            self._grow_class(resolved, self._grow_table())
-
-        # ⚠️ These props refuse an out-of-table value, as ``grow`` does:
-        # one mechanism for one class of error. With a
+        # ⚠️ These props refuse an out-of-table value — validated HERE and
+        # not at render, so the raise has the caller's frame. One mechanism
+        # for one class of error. With a
         # ``table.get(value, "")``, ``align="stretchy"`` would render an
         # EMPTY class, with no error, no warning, and perfectly valid
         # HTML: the dead kwarg.
@@ -189,10 +162,10 @@ class Flex(Component):
     def _table_of(self, prop: str) -> dict[str, str]:
         """``prop``'s theme table, user override included.
 
-        Same reason as :meth:`_grow_table`: ``__init__`` validates and
-        ``_compose_classes`` resolves, and the two must look at exactly
-        the same table — otherwise a ``Theme(components=…)`` would make
-        validation pass and render something else.
+        ``__init__`` validates and ``_compose_classes`` resolves, and the
+        two must look at exactly the same table — otherwise a
+        ``Theme(components=…)`` would make validation pass and render
+        something else.
         """
         return self._resolved_theme().get(self.THEME_TABLES[prop], {})
 
@@ -221,56 +194,14 @@ class Flex(Component):
             )
         return entry
 
-    def _grow_table(self) -> dict[str, str]:
-        """THIS component's ``grows`` table, user override included.
-
-        One method and not two reads: ``__init__`` validates and
-        ``_compose_classes`` resolves, and the two must look at exactly
-        the same table — otherwise a ``Theme(components=…)`` would make
-        validation pass and render something else.
-        """
-        return self._resolved_theme().get(self.THEME_TABLES["grow"], {})
-
-    @staticmethod
-    def _grow_class(grow: Any, table: dict[str, str]) -> str:
-        """``grow=``'s class, or a raise that NAMES the values.
-
-        A value outside the table would render the empty string — so a
-        call that does nothing, with valid HTML and a bar that stays
-        stacked. It is the repository's dominant failure mode (the dead
-        kwarg), and there is no reason to carry it over onto a new prop.
-
-        ``True`` is an alias of ``"equal"`` and not a fifth key: the
-        table would otherwise be indexed by mixed types, and
-        ``bretzel describe flex`` would show ``True`` among three
-        lengths.
-        """
-        # No refusal of the dict here: the base layer did it at
-        # construction (``reject_stray_breakpoints``), and its message
-        # names the component in addition to the prop.
-        key = "equal" if grow is True else grow
-        entry = table.get(key)
-        if entry is None:
-            accepted = ", ".join(repr(k) for k in table)
-            raise ComponentUsageError(
-                f"grow={key!r} is not a known basis. Accepted values: "
-                f"{accepted} (``grow=True`` means 'equal'). The table is "
-                f"closed so that every class is WHOLE, hence visible to the "
-                f"production Tailwind compiler; for another basis, write it "
-                f"at the call site with classes=."
-            )
-        return entry
-
     def _compose_classes(self) -> str:
-        """Six props, six theme groups (``THEME_TABLES``) — all too
+        """Five props, five theme groups (``THEME_TABLES``) — all too
         axis-specific for the base layer's variant/size path. We pull the
         theme and the user classes through the base layer's helpers, and
         apply Flex's own lookups in between.
 
-        Four go through the loop. ``wrap`` is a boolean (its group is a
-        string, not a table) and ``grow`` refuses an out-of-table value
-        instead of rendering the empty string: two separate branches, for
-        two different reasons.
+        Four go through the loop; ``wrap`` is a boolean (its group is a
+        string, not a table).
         """
         theme = self._resolved_theme()
         parts: list[str] = []
@@ -300,12 +231,6 @@ class Flex(Component):
             wrap_class = theme.get(self.THEME_TABLES["wrap"])
             if wrap_class:
                 parts.append(wrap_class)
-
-        grow = self._reactive_values.get("grow")
-        if grow:
-            # Can no longer raise: ``__init__`` has already refused the
-            # unknown.
-            parts.append(self._grow_class(grow, self._grow_table()))
 
         # User classes set by the ``_apply_universal_modifiers`` wrap on
         # the real root — do not re-append here (a "X X" duplicate,

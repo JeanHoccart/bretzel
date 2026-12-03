@@ -14,7 +14,7 @@ from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression, ClientState, PageState, field
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 
 PATH = "/icon-button"
@@ -38,7 +38,8 @@ class IconButtonPlayground(PageState):
     # Escape hatches.
     classes:    str  = field(default="")
     custom_id:  str  = field(default="")
-    aria_label: str  = field(default="")
+    # The preview starts named: an icon alone says nothing to a screen reader.
+    aria_label: str  = field(default="Save")
     style:      str  = field(default="")
     extra_attrs: str = field(default="")
     # Universal modifiers.
@@ -137,13 +138,6 @@ def build_preview(state: IconButtonPlayground):
         kwargs["on_click"] = [playground_click_handler,
                               _CLIENT_CLICK_EXPR]
     return ui.icon_button(state.icon or "save", **kwargs)
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 @refreshable

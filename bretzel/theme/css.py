@@ -14,9 +14,10 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
+from typing import Final
 from urllib.parse import quote
 
-from bretzel.runtime.protocol import DATA_BZ_SCROLLING
+from bretzel.runtime.protocol import DATA_BZ_SCROLLING, ROUTE_FONTS
 from bretzel.theme.bridges import generate_color_bridges
 from bretzel.theme.config import ScrollbarConfig
 from bretzel.theme.palette import Palette
@@ -246,6 +247,32 @@ _BODY_FILLS_THE_WINDOW = """\
   body { min-height: 100dvh; }
 }
 """
+
+
+#: Inter, the default ``sans`` (``tailwind.DEFAULT_FONTS``), shipped in
+#: ``bretzel/static/fonts`` with its licence: one file per subset, split by
+#: ``unicode-range`` (fontsource's), so a French or English page loads the
+#: latin file alone and a Polish one adds the extended file. The version is in
+#: the name, so the route can cache the files for good.
+INTER_FACES: Final[tuple[tuple[str, str], ...]] = (
+    ("inter-5.2.8-latin-ext.woff2",
+     "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, "
+     "U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, "
+     "U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"),
+    ("inter-5.2.8-latin.woff2",
+     "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, "
+     "U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, "
+     "U+FEFF, U+FFFD"),
+)
+
+# Declared even when the theme names another ``sans``: a face no text uses is
+# never downloaded.
+_FONT_FACES = "/* Inter — SIL OFL 1.1, bretzel/static/fonts/OFL.txt */\n" + "".join(
+    f'@font-face {{ font-family: "Inter"; font-style: normal; font-weight: 100 900; '
+    f'font-display: swap; src: url("{ROUTE_FONTS}/{name}") format("woff2"); '
+    f"unicode-range: {ranges}; }}\n"
+    for name, ranges in INTER_FACES
+)
 
 
 # Signal to the browser which scheme its **native widgets** should
@@ -643,6 +670,7 @@ def generate_theme_css_full(
         _AUTOFILL_FIX,
         _BUTTON_CURSOR,
         _BODY_FILLS_THE_WINDOW,
+        _FONT_FACES,
         _COLOR_SCHEME,
         _SELECTION,
         _RAIL_SCROLL,

@@ -71,6 +71,7 @@ import collections
 
 from bretzel.lint.corpus import Module, catalogue
 from bretzel.lint.report import Finding
+from bretzel.lint.rules._app_calls import ui_name
 
 RULE = "mixed-sizes"
 
@@ -107,20 +108,6 @@ def _judged() -> dict[str, str]:
     return out
 
 
-def _ui_name(node: ast.AST) -> str | None:
-    """``ui.input(...)`` → ``"input"``, sinon ``None``."""
-    if not isinstance(node, ast.Call):
-        return None
-    func = node.func
-    if (
-        isinstance(func, ast.Attribute)
-        and isinstance(func.value, ast.Name)
-        and func.value.id == "ui"
-    ):
-        return func.attr
-    return None
-
-
 def _resolved_size(call: ast.Call, ui_name: str, defaults: dict[str, str]) -> str | None:
     """This call's EFFECTIVE size, or ``None`` when unreadable."""
     for kw in call.keywords:
@@ -137,12 +124,12 @@ def _opens_a_row(node: ast.AST) -> bool:
 
     The ``Call`` check above only sees ``ui.hstack(...)`` as an expression;
     written as a ``with``, the container is an ``ast.With`` whose
-    ``_ui_name`` is ``None``, and its body would be swept as part of the
+    ``ui_name`` is ``None``, and its body would be swept as part of the
     row above: a textarea and the file picker in the ``hstack`` UNDER it
     would be judged neighbours.
     """
     return isinstance(node, ast.With) and any(
-        _ui_name(item.context_expr) in _ROW_CONTAINERS for item in node.items
+        ui_name(item.context_expr) in _ROW_CONTAINERS for item in node.items
     )
 
 
@@ -160,7 +147,7 @@ def _controls_in(
     """
     found: list[tuple[ast.Call, str]] = []
     for node in nodes:
-        name = _ui_name(node)
+        name = ui_name(node)
         if name in judged:
             found.append((node, name))  # type: ignore[arg-type]
             continue

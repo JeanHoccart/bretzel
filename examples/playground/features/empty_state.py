@@ -13,7 +13,7 @@ from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientState, PageState, field
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 
 PATH = "/empty_state"
@@ -95,13 +95,6 @@ def build_preview(state: EmptyStatePlayground) -> dict:
     if state.visible == "off":
         kwargs["visible"] = False
     return kwargs
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 # ── Refreshable ───────────────────────────────────────────────────────
@@ -273,7 +266,8 @@ def page() -> None:
                     ui.heading("Colors", level=3)
                     with ui.grid(cols={"base": 1, "sm": 2, "md": 4}, gap="md"):
                         for c in ui.each(COLORS):
-                            with ui.card():
+                            # Centred in a card the row stretches.
+                            with ui.card(classes="grid place-items-center"):
                                 ui.empty_state(
                                     c.title(),
                                     icon="circle-dot",

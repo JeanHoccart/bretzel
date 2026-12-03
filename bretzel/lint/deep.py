@@ -22,6 +22,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from bretzel.introspect._target import TARGET_SYNTAX, load_target
+from bretzel.lint.navigation import RULE_NAV, uncovered_pages
 from bretzel.lint.report import Finding, Report
 
 RULE_UNDECLARED = "routable-non-declare"
@@ -46,13 +47,18 @@ def run_deep(target: str) -> Report:
     return lint_app(app, origin=origin, label=target)
 
 
-def lint_app(app: object, *, origin: Path, label: str = "l'app") -> Report:
+def lint_app(app: object, *, origin: Path, label: str = "l'app",
+             navigation: bool = True) -> Report:
     """The core, separated from the import.
 
     Separated on purpose: a gate must be able to build an app in memory
     and check that both lints see it, without going through a module on
     disk nor touching ``sys.path``. A lint that can only be exercised
     through its entry point ends up untested.
+
+    ``navigation`` (:mod:`bretzel.lint.navigation`) is the one that STARTS
+    the app in memory, to render one page per layout and read its
+    navigation entries.
     """
     from bretzel.server.feature import dependency_drift, undeclared_provides
 
@@ -65,7 +71,7 @@ def lint_app(app: object, *, origin: Path, label: str = "l'app") -> Report:
             f"has no business being lectured."
         )
 
-    report = Report(rules_run=(RULE_UNDECLARED, RULE_DRIFT), files_scanned=1)
+    report = Report(rules_run=(RULE_UNDECLARED, RULE_DRIFT, RULE_NAV), files_scanned=1)
     module_path = origin
 
     for name, route in undeclared_provides(features, getattr(app, "routables", ())):
@@ -110,6 +116,11 @@ def lint_app(app: object, *, origin: Path, label: str = "l'app") -> Report:
                     hint="Remove them from its contract — a stale contract lies.",
                 )
             )
+
+    if navigation:
+        lost, notes = uncovered_pages(app, module_path)
+        report.findings.extend(lost)
+        report.notes.extend(notes)
 
     report.findings.sort(key=lambda f: (f.rule, f.message))
     return report

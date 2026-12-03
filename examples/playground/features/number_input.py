@@ -12,7 +12,7 @@ from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression, ClientState, PageState, field
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 
 PATH = "/number_input"
@@ -168,13 +168,6 @@ def build_preview(state: NumberInputPlayground) -> dict:
     return kwargs
 
 
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
-
-
 # ──────────────────────────────────────────────────────────────────────
 # Refreshable panels
 # ──────────────────────────────────────────────────────────────────────
@@ -264,9 +257,11 @@ def events_panel() -> None:
     ses = NumberInputServerEvents()
     with ui.flex(wrap=True, gap="md", justify="center"):
         ui.number_input(value=ses.value, min=0, max=100,
-                        on_change=log_change)
-        ui.number_input(value=0, min=0, max=100, on_focus=log_focus)
-        ui.number_input(value=0, min=0, max=100, on_blur=log_blur)
+                        on_change=log_change, attrs={"aria-label": "on_change"})
+        ui.number_input(value=0, min=0, max=100, on_focus=log_focus,
+                        attrs={"aria-label": "on_focus"})
+        ui.number_input(value=0, min=0, max=100, on_blur=log_blur,
+                        attrs={"aria-label": "on_blur"})
 
     ui.divider()
 
@@ -329,13 +324,13 @@ def page() -> None:
                     )
 
                     ui.heading("Basic", level=3)
-                    ui.number_input(value=42)
+                    ui.number_input(value=42, attrs={"aria-label": 'Basic'})
 
                     ui.heading("With min / max", level=3)
-                    ui.number_input(value=50, min=0, max=100)
+                    ui.number_input(value=50, min=0, max=100, attrs={"aria-label": 'With min / max'})
 
                     ui.heading("Custom step (5)", level=3)
-                    ui.number_input(value=0, step=5)
+                    ui.number_input(value=0, step=5, attrs={"aria-label": 'Custom step (5)'})
 
                     ui.heading(
                         "Float step (0.1) — drift handled", level=3,
@@ -345,38 +340,38 @@ def page() -> None:
                         "(not 0.7000000000000001).",
                         color="muted", size="xs",
                     )
-                    ui.number_input(value=0, min=0, max=1, step=0.1)
+                    ui.number_input(value=0, min=0, max=1, step=0.1, attrs={"aria-label": 'Float step (0.1) — drift handled'})
 
                     ui.heading("Negative range", level=3)
-                    ui.number_input(value=-25, min=-100, max=0, step=5)
+                    ui.number_input(value=-25, min=-100, max=0, step=5, attrs={"aria-label": 'Negative range'})
 
                     ui.heading("Sizes (xs → xl)", level=3)
                     with ui.vstack(gap="md"):
                         for s in ui.each(SIZES):
                             with ui.vstack(gap="xs"):
                                 ui.text(s, color="muted", size="xs")
-                                ui.number_input(value=42, size=s)
+                                ui.number_input(value=42, size=s, attrs={"aria-label": 'Sizes (xs → xl)'})
 
                     ui.heading("Colors (focus ring)", level=3)
                     with ui.grid(cols={"base": 1, "md": 2}, gap="md"):
                         for c in ui.each(COLORS):
                             with ui.vstack(gap="xs"):
                                 ui.text(c, color="muted", size="xs")
-                                ui.number_input(value=42, color=c)
+                                ui.number_input(value=42, color=c, attrs={"aria-label": 'Colors (focus ring)'})
 
                     ui.heading("Disabled / required", level=3)
                     with ui.grid(cols={"base": 1, "md": 2}, gap="md"):
-                        ui.number_input(value=42, disabled=True)
+                        ui.number_input(value=42, disabled=True, attrs={"aria-label": 'Disabled / required'})
                         ui.number_input(required=True,
                                         placeholder="required")
 
                     ui.heading("Wheel (scroll while focused)", level=3)
                     with ui.grid(cols={"base": 1, "md": 2}, gap="md"):
-                        ui.number_input(value=42, wheel=True)
-                        ui.number_input(value=42, wheel=False)
+                        ui.number_input(value=42, wheel=True, attrs={"aria-label": 'Wheel (scroll while focused)'})
+                        ui.number_input(value=42, wheel=False, attrs={"aria-label": 'Wheel (scroll while focused)'})
 
                     ui.heading("name (form field key)", level=3)
-                    ui.number_input(value=42, name="quantity")
+                    ui.number_input(value=42, name="quantity", attrs={"aria-label": 'name (form field key)'})
 
             # ── Card 3 — Edge cases ─────────────────────────────────
             with ui.card():
@@ -384,33 +379,33 @@ def page() -> None:
                     ui.heading("Edge cases", level=2)
 
                     ui.heading("No bounds (unbounded)", level=3)
-                    ui.number_input(value=1234567)
+                    ui.number_input(value=1234567, attrs={"aria-label": 'No bounds (unbounded)'})
 
                     ui.heading(
                         "Value out of bounds (clamped on blur)",
                         level=3,
                     )
-                    ui.number_input(value=50, min=0, max=100)
+                    ui.number_input(value=50, min=0, max=100, attrs={"aria-label": 'Value out of bounds (clamped on blur)'})
 
                     ui.heading(
                         "Bad input (NaN reverts on blur)", level=3,
                     )
-                    ui.number_input(value=42, min=0, max=100)
+                    ui.number_input(value=42, min=0, max=100, attrs={"aria-label": 'Bad input (NaN reverts on blur)'})
 
                     ui.heading(
                         "Step doesn't divide range", level=3,
                     )
-                    ui.number_input(value=0, min=0, max=10, step=3)
+                    ui.number_input(value=0, min=0, max=10, step=3, attrs={"aria-label": "Step doesn't divide range"})
 
                     ui.heading("Float min / max / step", level=3)
                     ui.number_input(value=0.5, min=0.0, max=1.0,
-                                    step=0.05)
+                                    step=0.05, attrs={"aria-label": 'Float min / max / step'})
 
                     ui.heading("Empty (null) value", level=3)
                     ui.number_input(placeholder="empty start")
 
                     ui.heading("Wheel disabled", level=3)
-                    ui.number_input(value=42, wheel=False)
+                    ui.number_input(value=42, wheel=False, attrs={"aria-label": 'Wheel disabled'})
 
             # ── Card 4 — Composability ──────────────────────────────
             with ui.card():
@@ -430,10 +425,10 @@ def page() -> None:
 
                     ui.heading("Quantity picker", level=3)
                     ui.number_input(value=1, min=1, max=99, step=1,
-                                    color="success")
+                                    color="success", attrs={"aria-label": 'Quantity picker (success)'})
 
                     ui.heading("Price input (float)", level=3)
-                    ui.number_input(value=19.99, min=0, step=0.01)
+                    ui.number_input(value=19.99, min=0, step=0.01, attrs={"aria-label": 'Price input (float)'})
 
             # ── Card 5 — A11y ───────────────────────────────────────
             with ui.card():
@@ -449,7 +444,7 @@ def page() -> None:
                         "native ``type=\"number\"``.",
                         color="muted", size="sm",
                     )
-                    ui.number_input(value=42, min=0, max=100, step=5)
+                    ui.number_input(value=42, min=0, max=100, step=5, attrs={"aria-label": 'A11y'})
 
             # ── Card 6 — Server playground ──────────────────────────
             with ui.card():
@@ -488,7 +483,7 @@ def page() -> None:
                     with ui.flex(justify="center", align="center"):
                         ui.number_input(value=client.amount,
                                          min=0, max=100,
-                                         disabled=client.disabled)
+                                         disabled=client.disabled, attrs={"aria-label": 'Client playground'})
 
                     ui.divider()
 
@@ -498,7 +493,7 @@ def page() -> None:
                         serialize_html(
                             ui.number_input(value=client.amount,
                                              min=0, max=100,
-                                             disabled=client.disabled)
+                                             disabled=client.disabled, attrs={"aria-label": 'Client playground'})
                         ),
                     )
 
@@ -510,7 +505,7 @@ def page() -> None:
 
                     ui.heading("Mode 1 — Imperative only", level=3)
                     m1 = ui.number_input(value=10, min=0, max=100,
-                                          step=5)
+                                          step=5, attrs={"aria-label": 'Mode 1 — Imperative only'})
                     with ui.hstack(wrap=True, gap="sm"):
                         ui.button("Set 0", on_click=m1.set(0))
                         ui.button("Set 50", on_click=m1.set(50))
@@ -528,7 +523,7 @@ def page() -> None:
                             ui.text("Value :", color="muted", size="sm")
                             ui.code(bound.amount, lang="text")
                         ui.number_input(value=bound.amount, min=0,
-                                        max=100, color="warning")
+                                        max=100, color="warning", attrs={"aria-label": 'Mode 2 — ClientBinding only (warning)'})
                         with ui.hstack(wrap=True, gap="sm"):
                             ui.button("Force 0",
                                       on_click=bound.amount.set(0))
@@ -541,7 +536,7 @@ def page() -> None:
                                level=3)
                     both = NumberInputClient(key="both")
                     m3 = ui.number_input(value=both.amount, min=0,
-                                          max=100, step=5)
+                                          max=100, step=5, attrs={"aria-label": 'Mode 3 — Both (write-through)'})
                     with ui.hstack(wrap=True, gap="sm"):
                         ui.button("Set 25 via n.set()",
                                   on_click=m3.set(25))
@@ -553,7 +548,7 @@ def page() -> None:
                     ui.divider()
 
                     preview = ui.number_input(value=bound.amount,
-                                               min=0, max=100)
+                                               min=0, max=100, attrs={"aria-label": 'Mode 3 — Both (write-through)'})
                     emitted_html_block(
                         "Emitted HTML — Mode 2 (binding only)",
                         serialize_html(preview),
@@ -577,7 +572,7 @@ def page() -> None:
                             on_change=cevents.log.push(_new_value),
                             on_focus=cevents.log.push("focus"),
                             on_blur=cevents.log.push("blur"),
-                        )
+                            attrs={"aria-label": 'Client events'})
 
                     ui.divider()
 
@@ -609,6 +604,6 @@ def page() -> None:
                             ui.number_input(
                                 value=42,
                                 on_change=cevents.log.push(_new_value),
-                            )
+                                attrs={"aria-label": 'Client events'})
                         ),
                     )

@@ -325,6 +325,26 @@ class TestLineChart:
         assert all(datetime.fromtimestamp(t).hour == 0 for t in ticks)
         assert 3 <= len(ticks) <= 6
 
+    def test_a_year_is_graduated_on_firsts_of_months(self) -> None:
+        """Past two weeks a step, nice numbers of seconds put the ticks on
+        « Oct 09, Feb 02, May 28 »; the axis counts in months instead, on
+        the first, and names each tick by its month (2026-11-25)."""
+        from datetime import date, datetime
+
+        from bretzel.components.charts._svg import compute_time_ticks
+        ticks = compute_time_ticks(datetime(2025, 9, 1).timestamp(),
+                                   datetime(2026, 8, 1).timestamp())
+        moments = [datetime.fromtimestamp(t) for t in ticks]
+        assert all((m.day, m.hour) == (1, 0) for m in moments), moments
+        assert [m.month for m in moments] == [10, 1, 4, 7]
+        data = [(date(2025, m, 1), m) for m in range(9, 13)] + \
+               [(date(2026, m, 1), m) for m in range(1, 9)]
+        with render_isolated():
+            out = serialize(LineChart(data).render())
+        axis = re.search(r'bz-line-x-labels.*?</g>', out).group(0)
+        assert "Jan 2026" in axis and "Oct 2025" in axis
+        assert not re.search(r">[A-Z][a-z]{2} \d\d<", axis), axis
+
     def test_explicit_x_format_wins_over_date_auto_detect(self) -> None:
         from datetime import date
         data = [(date(2026, 1, i + 1), i) for i in range(5)]

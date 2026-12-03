@@ -17,7 +17,7 @@ from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 from examples.playground.features.date_range_picker.state import (
     COLORS,
     DateRangePickerClient,
@@ -107,13 +107,6 @@ def build_preview(state: DateRangePickerPlayground):
     if state.visible == "off":
         kwargs["visible"] = False
     return ui.date_range_picker(**kwargs)
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 @refreshable
@@ -637,13 +630,13 @@ def page() -> None:
                         # The EXTERNAL control: the buttons write the same
                         # pair, the picker follows (playground-pattern.md § 8).
                         with ui.hstack(gap="sm", wrap=True, justify="center"):
-                            ui.button("Christmas week", variant="outline", size="sm",
+                            ui.button("Christmas week", variant="outline",
                                       on_click=client.picked_range.set(
                                           ["2026-12-21", "2026-12-27"]))
-                            ui.button("January", variant="outline", size="sm",
+                            ui.button("January", variant="outline",
                                       on_click=client.picked_range.set(
                                           ["2027-01-01", "2027-01-31"]))
-                            ui.button("Clear", variant="ghost", size="sm",
+                            ui.button("Clear", variant="ghost",
                                       on_click=client.picked_range.set([]))
                     ui.divider()
                     emitted_html_block(

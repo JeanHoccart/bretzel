@@ -41,7 +41,7 @@ from bretzel.components.charts._layers import (
 )
 from bretzel.components.charts._svg import _fmt, arc_path, format_value
 from bretzel.components.charts.pie_chart.theme import PIE_CHART_THEME
-from bretzel.components.charts.series import bad_point, coloured_slot
+from bretzel.components.charts.series import bad_point, coloured_slot, finite
 from bretzel.core.tree import Element
 from bretzel.core.tree import TextNode as TextNode
 from bretzel.render import text
@@ -342,7 +342,7 @@ def _coerce_slices(data: Any) -> list[tuple[str, float]]:
         try:
             if not (isinstance(item, (tuple, list)) and len(item) == 2):
                 raise bad_point("PieChart", item, "a (label, value) pair, value a number")
-            value = float(item[1])
+            value = finite(item[1])
         except (TypeError, ValueError):
             raise bad_point("PieChart", item, "a (label, value) pair, value a number") from None
         # Negative / zero slices don't make a pie — skip silently.

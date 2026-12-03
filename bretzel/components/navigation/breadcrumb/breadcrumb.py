@@ -49,7 +49,7 @@ from typing import Any, ClassVar
 from bretzel.components.base import Component, ComponentUsageError, reactive_prop
 from bretzel.components.base.composition import unwrap_transparent
 from bretzel.components.base.theme_values import theme_context
-from bretzel.components.base.universals import finish_render
+from bretzel.components.base.universals import finish_render, hide_with
 from bretzel.components.navigation.breadcrumb.theme import BREADCRUMB_THEME
 from bretzel.components.primitives.icon import Icon
 from bretzel.core.tree import Element, Node
@@ -110,25 +110,11 @@ class Breadcrumb(Component):
     # ── Render ─────────────────────────────────────────────────────────
 
     def render(self) -> Element:
-        _theme, slots, sizes, size_key, _color = theme_context(self, size_default="sm", color_default="current")
-        size_class = sizes.get(size_key, sizes.get("sm", ""))
-
-        item_class = " ".join(
-            p
-            for p in (
-                slots.get("item", ""),
-                size_class,
-            )
-            if p
-        )
-        current_class = " ".join(
-            p
-            for p in (
-                slots.get("current", ""),
-                size_class,
-            )
-            if p
-        )
+        _theme, slots, _sizes, _size, _color = theme_context(self, size_default="sm", color_default="current")
+        # The size row is keyed by slot: ``compose_class`` lays each
+        # segment's entry and merges the app's ``slots=`` after it.
+        item_class = self.compose_class("item")
+        current_class = self.compose_class("current")
         separator_class = slots.get("separator", "")
 
         # ``unwrap_transparent``: a WRAPPED segment — a
@@ -142,25 +128,26 @@ class Breadcrumb(Component):
         ]
         children: list[Element] = []
         for index, (seg, rewrap) in enumerate(segments):
-            if children:
-                children.append(
-                    _render_separator(self._separator, separator_class, self)
-                )
             # ``finish_render`` here, at the call, and not in
             # ``_render_segment``: the segment's own ``render()`` reuses
             # that method and already goes through the metaclass wrap.
-            children.append(
-                rewrap(finish_render(seg, seg._render_segment(
-                    is_last=index == len(segments) - 1,
-                    item_class=item_class,
-                    current_class=current_class,
-                )))
-            )
+            node = finish_render(seg, seg._render_segment(
+                is_last=index == len(segments) - 1,
+                item_class=item_class,
+                current_class=current_class,
+            ))
+            if children:
+                separator = _render_separator(self._separator, separator_class, self)
+                # The separator goes with the segment it leads to: a
+                # segment hidden on the client (``visible=`` bound) left
+                # its chevron behind.
+                if isinstance(node, Element) and isinstance(separator, Element):
+                    separator = hide_with(node, separator)
+                children.append(separator)
+            children.append(rewrap(node))
 
         root_attrs = self.emit_attrs()
-        root_attrs["class"] = " ".join(p for p in (self.compose_class(
-            "root", apply_variant_size_modifiers=False
-        ), size_class) if p)
+        root_attrs["class"] = self.compose_class("root")
         root_attrs.setdefault("aria-label", text("breadcrumb.label"))
         return Element(
             tag=self._tag, attrs=root_attrs, children=tuple(children)

@@ -22,10 +22,10 @@ import pytest
 from starlette.testclient import TestClient
 
 from bretzel import Bretzel, page, refreshable, ui
-from bretzel.runtime.protocol import DATA_ZONE_HASH, HEADER_ZONES
+from bretzel.runtime.protocol import HEADER_ZONES
 from bretzel.server.handlers import encode_action_id, sign_action
 from bretzel.state import AppState, field
-from tests._session import session_of
+from tests._session import session_of, zones_header
 
 _SECRET = "x" * 32
 _app = Bretzel(secret_key=_SECRET, mode="dev")
@@ -79,15 +79,10 @@ def client():
 
 
 def held_zones(html: str) -> str:
-    """What the browser presents: each zone of the page and its stamp."""
-    found = []
-    for tag in re.findall(r"<[^>]+\bbz-id=\"refresh_[^>]+>", html):
-        zone = re.search(r'bz-id="(refresh_[^"]+)"', tag)
-        stamp = re.search(rf'{DATA_ZONE_HASH}="([0-9a-f]+)"', tag)
-        if zone and stamp:
-            found.append(f"{zone.group(1)}:{stamp.group(1)}")
-    assert found, "the page stamps no zone"
-    return ",".join(found)
+    """What the browser presents: each zone of the page, its proof and its stamp."""
+    header = zones_header(html)
+    assert header, "the page stamps no zone"
+    return header[HEADER_ZONES]
 
 
 def pose(client: TestClient, html: str):

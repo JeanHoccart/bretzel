@@ -71,7 +71,8 @@ class TestThemeCss:
         react to the user's toggle.
         """
         out = generate_theme_css(palette)
-        assert "@custom-variant dark (&:where(.dark, .dark *));" in out
+        assert ("@custom-variant dark (&:where(.dark, .dark *):not(.light, .light *));"
+                in out)
 
     def test_every_semantic_present(self, palette: Palette) -> None:
         out = generate_theme_css(palette)
@@ -109,7 +110,7 @@ class TestThemeCss:
         from bretzel.theme.tokens import GENERATED_COLOR_NAMES
 
         p = Palette(DEFAULT_SEMANTIC_LIGHT)
-        dark = generate_theme_css(p).split(".dark {", 1)[1]
+        dark = generate_theme_css(p).split(".dark {", 1)[1].split(".light {", 1)[0]
         restated = set(re.findall(r"--color-([\w-]+):", dark))
         assert restated and restated <= set(GENERATED_COLOR_NAMES)
 

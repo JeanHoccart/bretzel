@@ -16,8 +16,8 @@ def pipeline() -> None:
         ("unit tests", "build image"),
         ("build image", "deploy staging"),
         ("build image", "security scan"),
-        ("deploy staging", "deploy production"),
-        ("security scan", "deploy production"),
+        ("deploy staging", "deploy prod"),
+        ("security scan", "deploy prod"),
     ], size="sm")
 
 
@@ -30,7 +30,7 @@ def service_map() -> None:
                     color="primary"),
             ui.node("orders", label="Orders", icon="shopping-cart"),
             ui.node("billing", label="Billing", icon="credit-card",
-                    color="warning", badge="degraded"),
+                    color="warning", badge="slow"),
             ui.node("postgres", label="Postgres", icon="database"),
             ui.node("stripe", label="Stripe", icon="landmark", color="info"),
         ],
@@ -47,8 +47,10 @@ def service_map() -> None:
 
 
 def person(node):
-    with (ui.card(padding="sm", classes="h-full w-full") as box,
-          ui.hstack(gap="sm", align="center")):
+    # The node's height (52 px at ``lg``) holds two lines and an avatar, not
+    # a card's padding around them: the row is centred in it instead.
+    with (ui.card(padding="none", classes="h-full w-full") as box,
+          ui.hstack(gap="sm", align="center", classes="h-full px-3")):
         ui.avatar(src=f"https://i.pravatar.cc/96?u={node.key}",
                   name=node.label, size="sm")
         with ui.vstack(gap="none", classes="min-w-0"):

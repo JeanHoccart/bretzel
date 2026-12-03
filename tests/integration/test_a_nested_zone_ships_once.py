@@ -72,7 +72,7 @@ from fastapi.testclient import TestClient
 from bretzel import Bretzel, page, refreshable, ui
 from bretzel.server.handlers import encode_action_id, sign_action
 from bretzel.state import AppState, field
-from tests._session import session_of
+from tests._session import session_of, zones_header
 
 _SECRET = "n" * 32
 _LIGNES = 40
@@ -238,12 +238,12 @@ _app.include(home)
 def _post(handler) -> str:
     action_id = encode_action_id(handler)
     with TestClient(_app) as client:
-        client.get("/")  # établit la session et les bz-id
+        html = client.get("/").text  # établit la session et les bz-id
         sig = sign_action(_app.config._action_key, action_id, "",
                           session_id=session_of(client))
         response = client.post(
             f"/_bretzel/action/{action_id}",
-            headers={"X-Bz-Sig": sig},
+            headers={"X-Bz-Sig": sig, **zones_header(html)},
             data={"_args": ""},
         )
     assert response.status_code == 200, response.text

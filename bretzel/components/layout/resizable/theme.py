@@ -102,11 +102,18 @@ RESIZABLE_THEME: dict[str, Any] = {
         # would be present and invisible. It is the bug
         # ``test_disabled_affordance`` locks down, paid for by Tree.
         "handle_locked": "cursor-not-allowed",
+        # The grab zone overflows on ONE side only, the one after the
+        # handle: a pane's vertical scrollbar sits at its inline end, a
+        # horizontal one at its bottom — right where a zone overflowing on
+        # both sides lay, 4 px wide, so the thumb could not be grabbed
+        # (with ``gap="none"``). Same width in total.
         "handle_h": (
-            "w-(length:--bz-stroke) cursor-col-resize before:-inset-x-1 before:inset-y-0"
+            "w-(length:--bz-stroke) cursor-col-resize "
+            "before:start-0 before:-end-2 before:inset-y-0"
         ),
         "handle_v": (
-            "h-(length:--bz-stroke) cursor-row-resize before:-inset-y-1 before:inset-x-0"
+            "h-(length:--bz-stroke) cursor-row-resize "
+            "before:top-0 before:-bottom-2 before:inset-x-0"
         ),
         # Transparent at rest, drawn under the pointer, on keyboard focus
         # and while held (module docstring). A colour, not an

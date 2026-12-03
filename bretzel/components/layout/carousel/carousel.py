@@ -35,7 +35,9 @@ unconditionally would be wrong in two real cases:
   referent any more. With a responsive ``per_view``, they come out in
   ``md:hidden`` — the decision stays in CSS.
 
-The arrows, for their part, **disable themselves at the edges** by
+The arrows **show only under a mouse or on keyboard focus**: laid over
+the slides, they would hide their edges, and a touch screen swipes. They
+**disable themselves at the edges** by
 reading the browser's real geometry (``scrollLeft`` vs ``scrollWidth -
 clientWidth``), so without the slightest breakpoint computation in Python
 or JS.
@@ -272,7 +274,6 @@ class Carousel(IndexCommands, Component):
         binding_path = (
             self.path_of(value_binding) if value_binding is not None else None
         )
-        active_expr = binding_path or scope_key
 
         # ── The slides = the children, one by one ───────────────────
         per_view_table = theme.get("per_view", {})
@@ -407,7 +408,7 @@ class Carousel(IndexCommands, Component):
                     # extraction, ten of them without parenthesising
                     # their operand.
                     "bz-attr:data-selected": bool_attr(
-                        f"Number({active_expr}) === {index}"
+                        f"_selected === {index}"
                     ),
                     "bz-on:click": f"{touch}goTo({index})",
                 }
@@ -450,7 +451,9 @@ class Carousel(IndexCommands, Component):
         name = self._reactive_values.get("name") or self._derive_field_name()
         if name or relocated:
             hidden_attrs: dict[str, Any] = {
-                **hidden_carrier_attrs(active_expr, initial=initial_index),
+                **hidden_carrier_attrs(
+                    binding_path or scope_key, initial=initial_index
+                ),
             }
             if name:
                 hidden_attrs["name"] = str(name)
@@ -468,11 +471,18 @@ class Carousel(IndexCommands, Component):
         root_attrs["role"] = "group"
         root_attrs["aria-roledescription"] = "carousel"
         # The methods (geometry, ``goTo``/``next``/``prev``) live once in
-        # ``$bz.carousel.scope``. Three DECLARED client fields:
+        # ``$bz.carousel.scope``. Four DECLARED client fields:
         #
         # - ``still``, only with an autoplay: the ``$bz._tick($el, !still,
         #   ms)`` effect reads it, and an undeclared field would never
         #   re-run that effect — the rotation would never stop;
+        # - ``_selected``, the slide the carousel is on or gliding to
+        #   (``carousel.js``): the dots and the arrows read it from the
+        #   scan on, so it must exist before their first evaluation. Its
+        #   seed is a CONSTANT and the root's ``bz-init`` copies the value
+        #   in: ``resyncScopes`` adopts any field whose rendered seed
+        #   moved, so a seed taken from the value would pull the dot back
+        #   to the server's slide at a re-render landing mid-glide;
         # - ``_geom``, for the same reason: the bound is MEASURED
         #   (``scrollWidth - clientWidth``) and a measurement is not a
         #   signal. Without a declared field to read, the arrows'
@@ -480,7 +490,11 @@ class Carousel(IndexCommands, Component):
         # - ``_track``, filled by the root's ``bz-init``: a scope method
         #   has no ``$refs``, only directives do.
         fields = {"still": "false"} if autoplay else {}
-        fields.update({"_geom": "0", "_track": "null"})
+        fields.update({
+            "_selected": "0",
+            "_geom": "0",
+            "_track": "null",
+        })
         root_attrs["bz-data"] = scope_literal(
             "$bz.carousel.scope",
             cell=scope_key,
@@ -491,7 +505,9 @@ class Carousel(IndexCommands, Component):
         )
         # A scope method has no ``$refs`` — it is here, in directive
         # context, that we capture the track into the scope.
-        root_attrs["bz-init"] = "_track = $refs.bztrack"
+        root_attrs["bz-init"] = (
+            "_track = $refs.bztrack; _selected = Number(_read()) || 0"
+        )
         effects = ["_syncFromValue()"]
         if autoplay:
             ms = max(1, int(float(autoplay) * 1000))

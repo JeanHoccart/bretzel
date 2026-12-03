@@ -154,7 +154,8 @@ class TestSharedPlumbing:
                                 field_name="locked", value=False)
         out = _html(cls, value="2026-08" if cls is MonthPicker else "2026-08-03",
                     disabled=binding)
-        assert out.count("bz-attr:disabled") == 4
+        # Champ, ×, trigger, calendrier, et le porteur caché du nom.
+        assert out.count("bz-attr:disabled") == 5
 
     @pytest.mark.parametrize("cls", [MonthPicker, WeekPicker])
     def test_focus_handler_lands_on_the_editable_field(self, cls) -> None:

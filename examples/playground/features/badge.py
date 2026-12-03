@@ -22,7 +22,7 @@ from bretzel.state import (
     field,
 )
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 
 PATH = "/badge"
@@ -129,13 +129,6 @@ def build_preview(state: BadgePlayground):
     if state.visible == "off":
         kwargs["visible"] = False
     return ui.badge(state.label, **kwargs)
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 @refreshable

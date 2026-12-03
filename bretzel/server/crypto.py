@@ -28,6 +28,7 @@ PURPOSE_ACTION = "bretzel.action.v1"   # handlers.sign_action / verify_action
 PURPOSE_AUTH = "bretzel.auth.v1"       # auth.login / verify_auth_cookie
 PURPOSE_CSRF = "bretzel.csrf.v1"       # middleware.csrf — token for user POSTs
 PURPOSE_SESSION = "bretzel.session.v1" # auth.session_key / verify_session_key
+PURPOSE_ZONE = "bretzel.zone.v1"       # middleware.render_context — zone proofs
 
 
 def derive_key(master: str | bytes, purpose: str) -> bytes:
@@ -65,5 +66,15 @@ def sign(key: bytes, payload: str | bytes, *, hex_len: int | None = None) -> str
 
 def verify(key: bytes, payload: str | bytes, signature: str, *, hex_len: int | None = None) -> bool:
     """Constant-time check that ``signature`` matches ``sign(key, payload)``."""
-    expected = sign(key, payload, hex_len=hex_len)
-    return hmac.compare_digest(expected, signature)
+    return same_secret(sign(key, payload, hex_len=hex_len), signature)
+
+
+def same_secret(expected: str, supplied: str) -> bool:
+    """Constant-time equality of a secret and what a client sent.
+
+    Compared as UTF-8 bytes: ``hmac.compare_digest`` refuses two ``str``
+    holding a non-ASCII character with a ``TypeError``, so a header the
+    client wrote with an « é » answered 500 instead of a refusal."""
+    return hmac.compare_digest(
+        expected.encode("utf-8", "surrogatepass"), supplied.encode("utf-8", "surrogatepass")
+    )

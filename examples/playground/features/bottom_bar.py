@@ -26,7 +26,7 @@ from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression, ClientState, PageState, field
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 
 PATH = "/bottom-bar"
@@ -166,13 +166,6 @@ def build_preview(state: BottomBarPlayground):
     return bar
 
 
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
-
-
 @refreshable
 def server_panel() -> None:
     state = BottomBarPlayground()
@@ -304,8 +297,8 @@ def page() -> None:
                 'Two things to know to read this page: a bottom bar is '
                     'always stuck to the edge (no prop for that), so every '
                     'demo is wrapped in a container its own size that pins it'
-                    ' down — the only free bar showing it is right at the '
-                    'foot of the page. And their items carry real playground '
+                    ' down — the one that sticks is at the foot of the page, '
+                    'in a region of its own. And their items carry real playground '
                     'hrefs, so a click really navigates.',
                 color="muted", size="sm",
             )
@@ -739,12 +732,21 @@ def page() -> None:
                         serialize_html(preview),
                     )
 
-        # ── The real bar, sticky — outside the cards ─────────────────
-        # The page's only bar WITHOUT a wrapper — hence the only one free
-        # to stick. Its containing block is the page's container, much
-        # taller than it: it stays at the bottom of the viewport through
-        # the whole scroll, then settles into its place at the end of the
-        # document.
-        with ui.bottom_bar():
-            for label, icon, href in TABS:
-                ui.bottom_bar_item(label, icon=icon, href=href)
+        # ── The real bar, sticky — in a region of its own ────────────
+        # A bottom bar sticks to the edge of the region that scrolls,
+        # INSIDE that region's padding. Mounted free on this page, whose
+        # pane is padded, it floated 32 px above the edge with the page
+        # scrolling under it (bretzel probe, « nothing scrolls into view
+        # past a stuck element »). An app mounts it in its shell, beside a
+        # pane with no padding; here a fixed-height pane stands for it.
+        ui.heading("Sticky, in its shell", level=2)
+        ui.text("Scroll the list: the bar stays on the edge, and nothing "
+                "shows beneath it — its region has no padding.",
+                color="muted", size="sm")
+        with ui.card(padding="none", classes="h-80 overflow-hidden"),                 ui.pane(padding="none"):
+            with ui.vstack(gap="sm", classes="p-4"):
+                for i in range(1, 21):
+                    ui.text(f"Message {i}")
+            with ui.bottom_bar():
+                for label, icon, href in TABS:
+                    ui.bottom_bar_item(label, icon=icon, href=href)

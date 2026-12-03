@@ -47,7 +47,15 @@ PANE_THEME: dict[str, Any] = {
     "slots": {
         # ``flex`` alone: the direction comes from the table below
         # (``col`` by default, sealed — a pane is a column).
-        "root": "flex flex-1 h-full min-h-0 overflow-y-auto [&>*]:shrink-0",
+        # The focus ring is INSET: a pane holding only text is focusable by
+        # the keyboard (Chrome lets one scroll it), and it fills its frame —
+        # the browser's outline, drawn outside, was cut on three sides by
+        # the ``ui.viewport`` around it (``/screen-demo``, bretzel probe).
+        "root": (
+            "flex flex-1 h-full min-h-0 overflow-y-auto [&>*]:shrink-0 "
+            "focus-visible:outline-none focus-visible:ring-2 "
+            "focus-visible:ring-inset focus-visible:ring-(--bz-focus)"
+        ),
     },
     "directions": {
         "row": "flex-row",
@@ -108,13 +116,4 @@ PANE_THEME: dict[str, Any] = {
     # would be dead theme — and it came out in ``bretzel describe pane``,
     # which made visible a prop refused at the call. Exactly what
     # ``SEALED_PROPS`` exists to avoid.
-    # Copied from :data:`FLEX_THEME` like the neighbouring tables — a
-    # theme is self-sufficient in this repository. The three copies are
-    # kept identical by ``test_a_flex_family_declares_every_table``.
-    "grows": {
-        "equal": "*:grow *:basis-0",
-        "12rem": "*:grow *:basis-48",
-        "16rem": "*:grow *:basis-64",
-        "20rem": "*:grow *:basis-80",
-    },
 }

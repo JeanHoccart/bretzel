@@ -46,6 +46,7 @@ from bretzel.components.base import (
 )
 from bretzel.components.base.arguments import has_content, shown
 from bretzel.components.base.composition import unwrap_transparent
+from bretzel.components.base.nodes import merge_attr
 from bretzel.components.base.overlay_wiring import (
     anchored_dismiss_init,
     anchored_panel,
@@ -473,6 +474,13 @@ class Sidebar(Component):
                 elif isinstance(child, SidebarFooter):
                     footer_nodes.append(node)
                 else:
+                    # A zone or a fragment holding several children (nav
+                    # items among them) is left as it is: not ours to hide.
+                    if (isinstance(node, Element) and not isinstance(child, _FOLDS_IN_THE_RAIL)
+                            and not getattr(type(child), "IS_TRANSPARENT_WRAPPER", False)):
+                        foreign_attrs = dict(node.attrs)
+                        merge_attr(foreign_attrs, "class", slots.get("foreign", ""))
+                        node = Element(node.tag, foreign_attrs, node.children)
                     middle_nodes.append(node)
         finally:
             if ctx is not None:
@@ -1469,6 +1477,11 @@ def _render_rail_edge(
     )
 
 
+#: The children with a folded form of their own in the rail; any other
+#: child of the bar is hidden there (``slots["foreign"]``).
+_FOLDS_IN_THE_RAIL = (SidebarItem, SidebarSection, SidebarTitle, SidebarFooter, SidebarTrigger)
+
+
 __all__ = [
     "Sidebar",
     "SidebarFooter",
@@ -1477,5 +1490,3 @@ __all__ = [
     "SidebarSection",
     "SidebarTitle",
 ]
-
-

@@ -73,14 +73,14 @@ def _add(page: Page, label: str) -> None:
     Deux temps, et il faut les deux : le label visible dit que le swap a
     atterri, :func:`_settled` dit qu'on peut cliquer dedans.
     """
-    page.locator('input[name="label"]').fill(label)
+    page.locator('input[name$="label"]').fill(label)
     page.get_by_role("button", name="Add", exact=True).click()
     expect(page.get_by_text(label, exact=True).first).to_be_visible(timeout=2000)
     _settled(page)
 
 
 def _add_via_enter(page: Page, label: str) -> None:
-    inp = page.locator('input[name="label"]')
+    inp = page.locator('input[name$="label"]')
     inp.fill(label)
     inp.press("Enter")
     expect(page.get_by_text(label, exact=True).first).to_be_visible(timeout=2000)
@@ -100,8 +100,11 @@ def _set_done(page: Page, label: str, *, done: bool = True) -> None:
 
 
 def _item_row(page: Page, label: str):
-    """The row hstack whose label equals ``label`` exactly."""
-    return page.get_by_text(label, exact=True).first.locator("xpath=..")
+    """The row whose label equals ``label`` exactly: the first ancestor of
+    the words holding both the checkbox and the delete button (the words
+    sit inside the checkbox's own ``<label>``)."""
+    return page.get_by_text(label, exact=True).first.locator(
+        "xpath=ancestor::*[.//input[@type='checkbox'] and .//button][1]")
 
 
 def _checkbox_for(row):
@@ -128,7 +131,7 @@ class TestEmptyState:
 
     def test_input_field_present(self, page: Page, todo_url: str) -> None:
         page.goto(todo_url)
-        expect(page.locator('input[name="label"]')).to_be_visible()
+        expect(page.locator('input[name$="label"]')).to_be_visible()
 
 
 # ───────────────────────────────────────────────────────────────────────────
@@ -170,7 +173,7 @@ class TestAdd:
         # ``required`` client-side, submit, and assert nothing was appended.
         page.goto(todo_url)
         page.evaluate(
-            "document.querySelector('input[name=\"label\"]')"
+            "document.querySelector('input[name$=\"label\"]')"
             ".removeAttribute('required')"
         )
         page.get_by_role("button", name="Add", exact=True).click()
@@ -336,7 +339,9 @@ class TestDeleteTooltip:
     def test_hover_delete_button_reveals_tooltip(
         self, page: Page, todo_url: str
     ) -> None:
-        page.goto(todo_url, wait_until="networkidle")
+        # Not ``networkidle``: the page keeps its live stream open.
+        page.goto(todo_url)
+        page.wait_for_selector("html.bz-ready")
         _add(page, "Item one")
         _delete_button_for(_item_row(page, "Item one")).hover()
         tooltip = page.locator('[role="tooltip"]', has_text="Delete task")
@@ -356,6 +361,8 @@ class TestSmoke:
             lambda msg: errors.append(msg.text) if msg.type == "error" else None,
         )
         page.on("pageerror", lambda exc: errors.append(str(exc)))
-        page.goto(todo_url, wait_until="networkidle")
+        page.goto(todo_url)
+        page.wait_for_selector("html.bz-ready")
+        page.wait_for_timeout(500)  # what loads after the boot has its chance to fail
         relevant = [e for e in errors if "favicon" not in e.lower()]
         assert relevant == [], f"console errors at load : {relevant}"

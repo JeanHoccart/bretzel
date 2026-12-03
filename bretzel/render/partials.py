@@ -18,6 +18,7 @@ post-action client-state patches. Layer 6 wraps it in a Starlette
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -37,6 +38,7 @@ from bretzel.render.decorators.refreshable import (
     zone_attrs,
 )
 from bretzel.render.fusion import BZ_ID_ATTR, fuse_or_wrap
+from bretzel.render.parallel_zones import fork, merge
 from bretzel.render.shared_parts import shared_part_templates
 from bretzel.render.types import BretzelApp
 from bretzel.render.zone_diff import (
@@ -197,6 +199,13 @@ async def render_zones(
     # nothing. A zone it does not list keeps its place, after the others.
     rank = {zone_id: i for i, zone_id in enumerate(ctx.zone_order)}
     ordered.sort(key=lambda h: rank.get(h.id, len(rank)))
+    # Without that order (a refetch, a test client), what earlier responses
+    # taught does it: a zone known to hold another goes before it. Else the
+    # inner zone renders alone, then again inside its parent — its fragment
+    # is dropped, but what its render added (a notification) went out twice.
+    nesting = getattr(app, "zone_nesting", None)
+    if nesting is not None and not rank:
+        ordered = nesting.parents_first(ordered)
 
     emitted: dict[str, str] = {}
     covered: set[str] = set()
@@ -220,17 +229,30 @@ async def render_zones(
     #: in the response says where a re-render spent its time.
     timings: list[str] = []
     debug = bool(getattr(app, "debug", False))
+    # The zones known apart render side by side first, each in its own
+    # context (``render/parallel_zones.py``); the walk below takes them in
+    # document order, as it takes the others.
+    ahead = await _render_apart(app, ordered, ctx, nesting) if nesting is not None else {}
     for h in ordered:
         if h.id in covered:
             continue
         started = time.perf_counter()
         held = ctx.zone_hashes.get(h.id)
         known = maps.get(held) if maps is not None and held else None
-        try:
-            root = await _render_one(app, h, ctx, oob=True)
-        except Exception as exc:  # broad on purpose — see the docstring next door
-            emitted[h.id] = _zone_failure_fragment(app, h, exc)
-            continue
+        if h.id in ahead:
+            outcome, zone_ctx, before, took = ahead.pop(h.id)
+            merge(ctx, zone_ctx, before)
+            if isinstance(outcome, Exception):
+                emitted[h.id] = _zone_failure_fragment(app, h, outcome)
+                continue
+            root = outcome
+            started = time.perf_counter() - took
+        else:
+            try:
+                root = await _render_one(app, h, ctx, oob=True)
+            except Exception as exc:  # broad on purpose — see the docstring next door
+                emitted[h.id] = _zone_failure_fragment(app, h, exc)
+                continue
         if debug:
             timings.append(_timing(h, time.perf_counter() - started))
         for zone_id in _zone_ids_inside(root, among=seen):
@@ -247,6 +269,8 @@ async def render_zones(
         # ``render/zone_diff.py`` holds the how and the guarantees: an
         # absent, stale or lying fingerprint can only cause a re-ship.
         printed = fingerprinter.zone(root) if isinstance(root, Element) else None
+        if printed is not None and nesting is not None:
+            nesting.learn(h.id, printed.zones)
         if printed is None:
             emitted[h.id] = serialize(root)
             continue
@@ -291,6 +315,30 @@ async def render_zones(
     if timings:
         ctx.response_headers["Server-Timing"] = ", ".join(timings)
     return list(emitted.values())
+
+
+async def _render_apart(
+    app: BretzelApp, ordered: Sequence[RefreshableHandle], ctx: RenderContext, nesting: Any,
+) -> dict[str, tuple[Any, RenderContext, dict[str, Any], float]]:
+    """The zones of ``ordered`` known apart (:meth:`ZoneNesting.apart`),
+    rendered side by side, each in its own context: by zone, the root or
+    the exception, the context, its starting point and the time taken."""
+    by_id = {h.id: h for h in ordered}
+    apart = nesting.apart(by_id)
+    if not apart:
+        return {}
+
+    async def one(zone_id: str) -> tuple[str, tuple[Any, RenderContext, dict[str, Any], float]]:
+        zone_ctx, before = fork(ctx)
+        started = time.perf_counter()
+        outcome: Any
+        try:
+            outcome = await _render_one(app, by_id[zone_id], zone_ctx, oob=True)
+        except Exception as exc:  # the walk ships its failure fragment, as for the others
+            outcome = exc
+        return zone_id, (outcome, zone_ctx, before, time.perf_counter() - started)
+
+    return dict(await asyncio.gather(*(one(zone_id) for zone_id in apart)))
 
 
 def push_title(ctx: RenderContext, title: str) -> None:

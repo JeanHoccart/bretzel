@@ -66,7 +66,13 @@ from bretzel.server.handlers import (
     writable_fields,
 )
 from bretzel.server.idempotency import idempotency_key, idempotent_ttl
-from bretzel.state._wire_name import DEFAULT_KEY, lookup, state_view, wire_name
+from bretzel.state._wire_name import (
+    DEFAULT_KEY,
+    lookup,
+    split_wire_name,
+    state_view,
+    wire_name,
+)
 from bretzel.state.fields.descriptor import assign_fields, coerce_form_value
 from bretzel.state.registry import use_registry
 from bretzel.state.scopes.client import rendering_scope
@@ -183,17 +189,42 @@ async def _dispatch(
                        action_id=action_id)
     fields = writable_fields(args_blob, token)
 
-    # C — @idempotent : collapse a same-render double-submit. The key is
-    # the signed (action_id|args|ts|session) + user, so a re-rendered button (fresh
-    # ts) is a distinct op. A replay short-circuits to a no-op 204.
+    # C — @idempotent : collapse a double-submit of one rendered button.
+    # The claim is the "in progress" mark a simultaneous second click
+    # meets; a run that fails or is refused gives it back, so a retry of
+    # the same button runs (cf. ``server/idempotency.py``).
     ttl = idempotent_ttl(handler)
     store = getattr(bretzel_app, "idempotency_store", None)
-    if ttl is not None and ts and store is not None:
-        key = idempotency_key(ctx.user_id, action_id, args_blob, ts,
-                              session_id=ctx.session_id)
-        if not await store.claim(key, ttl):
-            return HTMLResponse(status_code=204)
+    run = functools.partial(_run, bretzel_app, ctx, request, action_id, handler,
+                            bound_args, bound_kwargs, fields, token)
+    if ttl is None or not ts or store is None:
+        return await run()
+    key = idempotency_key(ctx.user_id, action_id, args_blob, ts,
+                          session_id=ctx.session_id, posted=ctx.form_data or {})
+    if not await store.claim(key, ttl):
+        return HTMLResponse(status_code=204)
+    went_through = False
+    try:
+        response = await run()
+        went_through = response.status_code < 400
+    finally:  # an exception, a refusal, a client gone: the retry must run
+        if not went_through:
+            await store.release(key)
+    return response
 
+
+async def _run(
+    bretzel_app: BretzelApp,
+    ctx: Any,
+    request: Request,
+    action_id: str,
+    handler: Callable[..., Any],
+    bound_args: list[Any],
+    bound_kwargs: dict[str, Any],
+    fields: frozenset[str] | None,
+    token: dict[str, Any] | None,
+) -> Response:
+    """Run a verified action's handler and answer with what it changed."""
     # Bind the per-request registry so ``MyState()`` inside handlers
     # hits the cache + sync hydrate path. The rendering scope flips
     # the flag that turns ClientState reads into ``ClientBinding``s
@@ -558,9 +589,9 @@ async def _inject_signature_args(
             continue
         # ``mode`` itself, else THE one ``<State>.mode`` sent — two raise
         # (``state/_wire_name.lookup``): picking one was a silent loss.
-        found, raw = lookup(form_data, name)
+        annotation = _plain_hints(handler).get(name)
+        found, raw = lookup(form_data, name, annotation)
         if found:
-            annotation = _plain_hints(handler).get(name)
             if annotation is None:
                 kwargs[name] = raw
                 continue
@@ -583,7 +614,52 @@ async def _inject_signature_args(
                 continue
             kwargs[name] = value
 
+    if unfilled := _unfilled(sig, len(bound_args), kwargs):
+        raise BretzelError(_say_unfilled(handler, unfilled, form_data))
     return list(bound_args), kwargs
+
+
+def _unfilled(sig: inspect.Signature, bound: int, kwargs: dict[str, Any]) -> list[str]:
+    """The required parameters nothing fills: past the ``bound`` positional
+    values a ``partial`` carries, without a default, absent from ``kwargs``."""
+    missing: list[str] = []
+    for param in sig.parameters.values():
+        if param.kind in (param.VAR_POSITIONAL, param.VAR_KEYWORD):
+            continue
+        if bound and param.kind in (param.POSITIONAL_ONLY, param.POSITIONAL_OR_KEYWORD):
+            bound -= 1
+            continue
+        if param.default is param.empty and param.name not in kwargs:
+            missing.append(param.name)
+    return missing
+
+
+def _say_unfilled(handler: Callable[..., Any], missing: list[str],
+                  form_data: dict[str, Any]) -> str:
+    """Why the call would be a bare ``TypeError``, and the shapes that work.
+
+    ``def set_tab(value: str)`` on ``ui.tabs(value=view.tab)`` answered 500
+    with ``missing 1 required positional argument`` (Kairos):
+    the tabs post ``View.tab``, and a parameter is filled BY NAME.
+    """
+    fn = getattr(handler, "__name__", repr(handler))
+    sent = sorted(k for k in form_data if not k.startswith("_"))
+    parsed = [(k, split_wire_name(k)) for k in sent]
+    states = [parts[0] for _k, parts in parsed if parts]
+    name = missing[0]
+    shapes = [f"give the control `name={name!r}`"]
+    if parsed:
+        key, parts = parsed[0]
+        shapes[0] = f"name it after a field sent — `def {fn}({parts[2] if parts else key}: str)`"
+    if states:
+        state = min(states)
+        shapes.append(f"take the state — `def {fn}({state.lower()}: {state})`")
+    shapes.append("bind it with `functools.partial`, or give it a default")
+    return (
+        f"{fn}({', '.join(missing)}): nothing fills {name!r}. A handler "
+        f"parameter is filled BY NAME from the submission, and it sent "
+        f"{', '.join(sent) or 'no field'}. To fix: {'; '.join(shapes)}."
+    )
 
 
 #: Annotations a form field can fill — the only parameters worth a warning.

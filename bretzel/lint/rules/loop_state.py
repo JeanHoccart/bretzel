@@ -54,63 +54,31 @@ What it spares, and why that is the half that counts
 from __future__ import annotations
 
 import ast
-from functools import lru_cache
 
 from bretzel.lint.corpus import Module
 from bretzel.lint.report import Finding
+from bretzel.lint.symbols import framework_states, symbols
 
 RULE = "state-built-on-the-loop"
 
 
-@lru_cache(maxsize=1)
 def _server_state_names() -> frozenset[str]:
-    """The public SERVER state classes, derived and not copied.
-
-    Derived, because a hand-written table of names drifts from the code
-    it judges — that is the folder's rule. The filter is ``ServerState``
-    and not ``State`` — a ``ClientState`` has no backend to wait for, so
-    nothing to refuse.
-    """
-    import inspect
-
-    import bretzel
-    import bretzel.state as state_module
+    """The public SERVER state classes. The filter is ``ServerState`` and
+    not ``State`` — a ``ClientState`` has no backend to wait for, so
+    nothing to refuse."""
     from bretzel.state.scopes.server import ServerState
 
-    names = set()
-    for module in (bretzel, state_module):
-        for name in dir(module):
-            obj = getattr(module, name, None)
-            if inspect.isclass(obj) and issubclass(obj, ServerState):
-                names.add(name)
-    return frozenset(names)
-
-
-def _base_names(node: ast.ClassDef) -> set[str]:
-    """The base names written, ``module.Class`` reduced to ``Class``."""
-    names: set[str] = set()
-    for base in node.bases:
-        if isinstance(base, ast.Name):
-            names.add(base.id)
-        elif isinstance(base, ast.Attribute):
-            names.add(base.attr)
-    return names
+    return frozenset(n for n, c in framework_states().items() if issubclass(c, ServerState))
 
 
 def _local_server_states(module: Module) -> set[str]:
-    """The server states declared IN this module.
+    """The app's server states this module can name — declared here or
+    imported from another file of the app (``state.py``), whatever their
+    depth: an app readily derives a common base state."""
+    from bretzel.state.scopes.server import ServerState
 
-    An app readily derives a common base state; recognising only the
-    framework's classes would miss the whole second generation. The
-    classes are read in file order, so a local base is known before its
-    children — Python's writing order.
-    """
-    known = _server_state_names()
-    local: set[str] = set()
-    for node in module.nodes:
-        if isinstance(node, ast.ClassDef) and _base_names(node) & (known | local):
-            local.add(node.name)
-    return local
+    return {name for name, state in symbols().states(module).items()
+            if issubclass(state.base, ServerState)}
 
 
 def check(module: Module) -> list[Finding]:

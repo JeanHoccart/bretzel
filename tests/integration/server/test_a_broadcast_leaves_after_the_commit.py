@@ -38,7 +38,7 @@ from bretzel import Bretzel, page, refreshable, ui
 from bretzel.runtime import HEADER_PAGE_ID
 from bretzel.server.handlers import sign_action
 from bretzel.state import AppState, field
-from tests._session import session_of
+from tests._session import session_of, zones_header
 
 
 class Compteur(AppState):
@@ -85,6 +85,7 @@ def _cliquer(client: TestClient, app: Bretzel) -> None:
     reponse = client.post(url, data={"_args": ""}, headers={
         "X-Bz-Sig": sign_action(app.config._action_key, action_id, "", session_id=session_of(client)),
         HEADER_PAGE_ID: page_id,
+        **zones_header(html),
     })
     assert reponse.status_code == 200, reponse.text
 

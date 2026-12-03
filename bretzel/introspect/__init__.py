@@ -286,6 +286,10 @@ def _unknown_message(name: str) -> str:
     """
     forced_ui = name.startswith("ui.")
     symbol = name.removeprefix("ui.")
+    from bretzel.introspect.retired import RETIRED
+
+    if symbol in RETIRED:
+        return RETIRED[symbol]
     known_ui = ui_symbol_names()
     scopes = "the `ui.*` components" if forced_ui else "the `ui.*` components or modules"
     pool = set(known_ui) if forced_ui else set(known_ui) | set(symbol_names())

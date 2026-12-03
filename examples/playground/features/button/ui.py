@@ -38,17 +38,7 @@ from examples.playground.features.button.state import (
     ButtonEvents,
     ButtonPlayground,
 )
-from examples.playground.features.inspection import emitted_html_block
-
-
-def control(label: str):
-    """Mini-helper for a labelled control cell : a muted prop-name on
-    top of whichever input goes inside the ``with`` block. Used inside
-    the responsive controls grid below."""
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
+from examples.playground.features.inspection import control, emitted_html_block
 
 
 # client expression used when ``on_click_mode`` requests the client

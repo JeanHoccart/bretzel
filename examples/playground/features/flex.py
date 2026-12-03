@@ -13,7 +13,7 @@ from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import PageState, field
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 
 PATH = "/flex"
@@ -23,9 +23,6 @@ DIRECTIONS = ["row", "row-reverse", "col", "col-reverse"]
 ALIGNS     = ["start", "center", "end", "stretch", "baseline"]
 JUSTIFIES  = ["start", "center", "end", "between", "around", "evenly"]
 GAPS       = ["none", "xs", "sm", "md", "lg", "xl"]
-#: ``""`` = the prop is not asked for — and it is the default, because
-#: a stack asking for nothing emits none of these classes.
-GROWS      = ["", "equal", "12rem", "16rem", "20rem"]
 
 
 def swatch(label: str) -> None:
@@ -36,27 +33,12 @@ def swatch(label: str) -> None:
         ui.text(label)
 
 
-def bar_fields() -> None:
-    """Two filter fields — the real shape where ``grow=`` counts.
-
-    Tiles would show nothing: they have no width of their own. The case
-    that produced the prop is a field, whose root carries ``w-full``.
-    """
-    with ui.form_field(label="Search"):
-        ui.input(placeholder="Search name, email, company…",
-                 icon_left="search")
-    with ui.form_field(label="Status"):
-        ui.select(options=[("all", "All statuses"), ("live", "Live")],
-                  value="all")
-
-
 class FlexPlayground(PageState):
     direction:   str  = field(default="row")
     align:       str  = field(default="stretch")
     justify:     str  = field(default="start")
     gap:         str  = field(default="md")
     wrap:        bool = field(default=False)
-    grow:        str  = field(default="")
     # Escape hatches.
     classes:     str  = field(default="")
     custom_id:   str  = field(default="")
@@ -94,8 +76,6 @@ def build_preview(state: FlexPlayground) -> dict:
         "gap": state.gap,
         "wrap": state.wrap,
     }
-    if state.grow:
-        kwargs["grow"] = state.grow
     if state.classes:
         kwargs["classes"] = state.classes
     if state.custom_id:
@@ -113,13 +93,6 @@ def build_preview(state: FlexPlayground) -> dict:
     if state.visible == "off":
         kwargs["visible"] = False
     return kwargs
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 @refreshable
@@ -145,10 +118,6 @@ def server_panel() -> None:
                       on_change=server_changed)
         with control("wrap"):
             ui.switch(checked=state.wrap, on_change=server_changed)
-        with control("grow (the children's basis)"):
-            ui.select(value=state.grow,
-                      options=[(g, g or '— (not asked for)') for g in GROWS],
-                      on_change=server_changed)
         with control("classes"):
             ui.input(value=state.classes,
                      placeholder="!border !border-dashed",
@@ -263,38 +232,27 @@ def page() -> None:
                                     swatch("B")
                                     swatch("C")
 
-                    ui.heading("Grow", level=3)
+                    ui.heading("Spacer", level=3)
                     ui.text(
-                        '``grow=`` says how the direct children share the'
-                            ' main axis. The parent distributes it — no child'
-                            ' needs to know, so it works with any component.',
+                        "ui.spacer() takes the room its siblings leave, so "
+                        "what follows goes to the end of the line.",
                         color="muted", size="xs",
                     )
                     with ui.vstack():
-                        # The control first: without it, one does not
-                        # see what the prop changes. Two fields whose
-                        # root carries ``w-full`` (every control's
-                        # convention) cannot share a wrapping row — the
-                        # bar becomes a STACK.
-                        ui.text('with no grow= — the bar stacks up',
+                        with ui.card(padding="sm"):
+                            with ui.flex(gap="sm", align="center"):
+                                swatch("A")
+                                swatch("B")
+                                ui.spacer()
+                                swatch("C")
+                        ui.text("A child that takes the free room says it "
+                                'itself: classes="flex-1".',
                                 color="muted", size="sm")
                         with ui.card(padding="sm"):
-                            with ui.flex(gap="md", align="end", wrap=True):
-                                bar_fields()
-                        for base in ("16rem", "12rem"):
-                            ui.text(f'grow="{base}" — at least {base} per '
-                                    f"field, then a line break",
-                                    color="muted", size="sm")
-                            with ui.card(padding="sm"):
-                                with ui.flex(gap="md", align="end",
-                                             wrap=True, grow=base):
-                                    bar_fields()
-                        ui.text('grow=True — strictly equal shares, whatever the '
-                            'content',
-                                color="muted", size="sm")
-                        with ui.card(padding="sm"):
-                            with ui.flex(gap="md", align="end", grow=True):
-                                bar_fields()
+                            with ui.flex(gap="sm"):
+                                swatch("A")
+                                with ui.card(padding="sm", classes="flex-1"):
+                                    ui.text("flex-1")
 
                     ui.heading("Wrap", level=3)
                     with ui.vstack():
@@ -381,7 +339,11 @@ def page() -> None:
                                     ui.text("Nav", weight="bold")
                                     ui.text("Item 1", color="muted")
                                     ui.text("Item 2", color="muted")
-                            with ui.card(padding="lg"):
+                            # A placeholder region: its word sits in the
+                            # middle of the height the nav gives it.
+                            with ui.card(padding="lg"), ui.flex(
+                                    align="center", justify="center",
+                                    classes="h-full"):
                                 ui.text("Main content area",
                                         color="muted")
 

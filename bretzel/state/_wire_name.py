@@ -37,6 +37,9 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from bretzel.core.form_fields import every_value
+from bretzel.state.fields.descriptor import wants_every
+
 DEFAULT_KEY = "default"
 
 #: ``Class.field`` or ``Class[key].field`` — one dot, any class name
@@ -70,24 +73,37 @@ def state_view(form_data: Mapping[str, Any], state_cls: type) -> dict[str, Any]:
     ``{field: value}`` — its wire names first, else the bare field names
     of controls the app named itself."""
     view: dict[str, Any] = {}
-    for field in state_cls._all_fields():  # type: ignore[attr-defined]
+    fields = state_cls._all_fields()  # type: ignore[attr-defined]
+    for field, declared in fields.items():
         qualified = wire_name(state_cls.__name__, DEFAULT_KEY, field)
-        if qualified in form_data:
-            view[field] = form_data[qualified]
-        elif field in form_data:
-            view[field] = form_data[field]
+        for key in (qualified, field):
+            if key in form_data:
+                view[field] = submitted(form_data, key, declared.type_)
+                break
     return view
 
 
-def lookup(form_data: Mapping[str, Any], name: str) -> tuple[bool, Any]:
-    """``(found, value)`` for a handler parameter or ``form_value(name)``.
+def submitted(form_data: Mapping[str, Any], key: str, type_: Any) -> Any:
+    """What a reader declared ``type_`` takes under ``key``: every value of
+    a name sent several times for a ``list`` (a group of boxes sharing a
+    ``name``), else the last one (a box and its hidden ``"false"``) —
+    ``core/form_fields.py``."""
+    if key in getattr(form_data, "repeated", {}) and wants_every(type_):
+        return every_value(form_data, key)
+    return form_data[key]
+
+
+def lookup(form_data: Mapping[str, Any], name: str,
+           type_: Any = None) -> tuple[bool, Any]:
+    """``(found, value)`` for a handler parameter or ``form_value(name)``,
+    read as a ``type_`` reader takes it (:func:`submitted`).
 
     ``name`` itself if sent (a control the app named so), else the ONE
     ``<State>.name`` sent. Two of them raise :class:`AmbiguousFieldError`:
     picking one would be the silent loss this module exists to end.
     """
     if name in form_data:
-        return True, form_data[name]
+        return True, submitted(form_data, name, type_)
     matches = [
         key for key in form_data
         if (parts := split_wire_name(key)) is not None and parts[2] == name
@@ -102,7 +118,7 @@ def lookup(form_data: Mapping[str, Any], name: str) -> tuple[bool, Any]:
             f"instead — `def handler(d: Delivery)` reads `d.{name}` — or "
             f"give one control its own `name=`."
         )
-    return True, form_data[matches[0]]
+    return True, submitted(form_data, matches[0], type_)
 
 
 __all__ = [

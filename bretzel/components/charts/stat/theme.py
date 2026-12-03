@@ -5,6 +5,11 @@ scale read from the same ``--bz-pad-*`` steps, so an app that tightens
 its cards tightens its key figures with them. The classes are written
 here, not shared: they are harmonised, not factored.
 
+Inside a ``ui.card`` (its ``bz-card`` marker) the figure drops its own
+surface — no hairline, no fill, no padding — and takes the text colour of
+the card: a card around a stat drew a card in a card, and a stat on a
+coloured card wrote the page's text colour on it, unreadable in dark.
+
 Slots :
 - ``root``        : the surface, a column
 - ``label``       : what the number is
@@ -28,9 +33,14 @@ STAT_THEME: dict[str, Any] = {
         "root": (
             "flex flex-col gap-1 w-full min-w-0 rounded-box bg-surface text-text "
             "border-(length:--bz-stroke) border-line "
-            "p-(--bz-pad-4) sm:p-(--bz-pad-6)"
+            "p-(--bz-pad-4) sm:p-(--bz-pad-6) "
+            "in-[.bz-card]:border-0 in-[.bz-card]:bg-transparent "
+            "in-[.bz-card]:text-inherit in-[.bz-card]:rounded-none "
+            "in-[.bz-card]:p-0 in-[.bz-card]:sm:p-0"
         ),
-        "label": "text-sm text-muted",
+        # In a card, the label follows the card's own text colour, quieted:
+        # the page's muted grey does not read on every card colour.
+        "label": "text-sm text-muted in-[.bz-card]:text-inherit in-[.bz-card]:opacity-75",
         "value_row": "flex flex-wrap items-center gap-2",
         # One line, never split inside « 48 240 € »; in a cell narrower
         # than the number it ends in « … » (its ``title`` says it whole)
@@ -44,6 +54,6 @@ STAT_THEME: dict[str, Any] = {
         "scale": "flex justify-between gap-2 text-xs tabular-nums text-muted",
         "toned": "text-(--bz-text)",
         "status": "text-sm text-(--bz-text)",
-        "description": "text-sm text-muted",
+        "description": "text-sm text-muted in-[.bz-card]:text-inherit in-[.bz-card]:opacity-75",
     },
 }

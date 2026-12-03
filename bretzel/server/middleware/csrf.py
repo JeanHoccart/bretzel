@@ -29,10 +29,13 @@ both required, impossible from a hostile origin.
 
 **Exemptions** — three, for one reason each:
 
-- ``/_bretzel/action/*`` skips both checks: its own per-call HMAC on
-  ``action_id + bound_args`` (cf. :mod:`bretzel.server.handlers`)
+- ``/_bretzel/action/*`` skips the session token: its own per-call HMAC
+  on ``action_id + bound_args`` (cf. :mod:`bretzel.server.handlers`)
   already binds the request to something only the page render could
-  have signed. The dispatcher remains the single auth point there.
+  have signed. The Origin check STAYS: an origin granted through
+  ``cors_origins`` reads the victim's pages with their cookies, signatures
+  included, and posts them back — the bridge itself only ever posts from
+  the page's own origin.
 - a request carrying ``Authorization: Bearer <token>`` — an app's JSON
   API called by another program — skips the session-token check. The
   browser attaches the session cookie on its own, never a bearer token,
@@ -64,13 +67,13 @@ through: no cookie, a bearer token, or the token echoed from a page.
 
 from __future__ import annotations
 
-import hmac
 import json
 from urllib.parse import urlsplit
 
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from bretzel.runtime.protocol import HEADER_CSRF, ROUTE_ACTION
+from bretzel.server.crypto import same_secret
 from bretzel.server.crypto import sign as _crypto_sign
 from bretzel.server.middleware._state import ensure_state
 
@@ -165,15 +168,6 @@ class CSRFMiddleware:
             await self.app(scope, receive, send)
             return
 
-        path = scope.get("path", "")
-        # Action route — HMAC on ``action_id + bound_args`` already
-        # binds the call to render-time signing. Re-checking CSRF here
-        # is redundant and would force the dispatcher to ship a token
-        # it doesn't need.
-        if path.startswith(ROUTE_ACTION + "/"):
-            await self.app(scope, receive, send)
-            return
-
         # Single-pass scan of the ASGI headers list — avoids the
         # per-request ``dict()`` alloc, picks up only the entries we
         # care about. Header NAMES are normalised to lowercase bytes
@@ -209,6 +203,13 @@ class CSRFMiddleware:
             await _reject(send, "CSRF: untrusted origin")
             return
 
+        # Action route — HMAC on ``action_id + bound_args`` stands for the
+        # token (cf. the module docstring); the Origin check above did not
+        # skip it.
+        if scope.get("path", "").startswith(ROUTE_ACTION + "/"):
+            await self.app(scope, receive, send)
+            return
+
         # A bearer token speaks for the caller: no session token to
         # check (cf. the module docstring).
         scheme, _, token = authorization_b.partition(b" ")
@@ -227,7 +228,7 @@ class CSRFMiddleware:
         session_id = getattr(state, "session_id", "") or ""
         supplied = supplied_b.decode("latin-1")
         expected = csrf_token_for(session_id, self._csrf_key)
-        if not expected or not supplied or not hmac.compare_digest(expected, supplied):
+        if not expected or not supplied or not same_secret(expected, supplied):
             if supplied_b or hx_b or b"text/html" in accept_b:
                 await _reject(send, "CSRF: token missing or invalid")
             else:

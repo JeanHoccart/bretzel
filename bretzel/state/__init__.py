@@ -101,7 +101,11 @@ def form_value(
     *,
     cast: Callable[[Any], Any] | None = None,
 ) -> Any:
-    """Read a raw value from the current request form data."""
+    """Read a raw value from the current request form data.
+
+    ``cast=list``: every value sent under ``name`` — a group of boxes that
+    share it, one per ticked box — as a list (``[]`` when none is).
+    """
     registry = current_registry()
     if registry is None:
         return default
@@ -110,7 +114,9 @@ def form_value(
     # (``state/_wire_name.py``) — two raise rather than pick one.
     from bretzel.state._wire_name import lookup
 
-    found, raw = lookup(registry.form_data, name)
+    found, raw = lookup(registry.form_data, name, list if cast is list else None)
+    if cast is list:
+        return (raw if isinstance(raw, list) else [raw]) if found else []
     if not found:
         return default
 

@@ -189,7 +189,7 @@ def test_weekday_names_render_on_the_server() -> None:
 def test_by_default_the_browser_names_the_days() -> None:
     root = _render(events=[], date=MONDAY)
     names = [e.attrs["bz-text"] for e in _walk(root) if "bz-text" in e.attrs]
-    assert names[0] == "$bz.locale.weekdayLongNames()[1].slice(0, 3)"
+    assert names[0] == "$bz.locale.weekdayShortNames()[1]"
 
 
 # ── Refus ──────────────────────────────────────────────────────────────
@@ -421,8 +421,7 @@ def test_a_short_card_is_one_compact_line_with_the_full_text_on_hover() -> None:
     assert texts == ["short", "9:00"]
 
 
-# ── Only today is marked (Jean, 2026-10-26: « seul le jour actuel est
-# marqué, partout ») — the day of ``date=`` wore a soft mark for a day ──
+# ── Only today is marked, everywhere — the day of ``date=`` wore a soft mark for a day ──
 
 TODAY = SCHEDULER_THEME["slots"]["today"]
 
@@ -487,7 +486,7 @@ def test_a_card_ending_at_the_default_end_can_still_grow() -> None:
     assert _grid_end(_render(events=lesson, date=MONDAY, on_resize="noop()")) == 19 * 60
 
 
-# ── Hours in the page's language (Jean, 2026-10-25: « 8h », not « 8:00 ») ──
+# ── Hours in the page's language (« 8h », not « 8:00 », in French) ──
 
 
 def test_clock_writes_french_hours_the_french_way() -> None:
@@ -513,7 +512,7 @@ def test_a_french_page_gets_french_hours_and_tells_the_runtime() -> None:
     assert "8h05 – 9h" in card.attrs["aria-label"]
 
 
-# ── on_create (Jean, 2026-10-25: a new event traced on the empty grid) ──
+# ── on_create: a new event traced on the empty grid ──
 
 
 def _carriers(root: Element) -> list[str]:

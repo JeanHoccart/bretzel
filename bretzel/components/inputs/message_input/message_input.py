@@ -277,7 +277,9 @@ class MessageInput(ValueCommands, FocusCommands, Component):
         send = dict(variant="solid", color="primary", type="submit", disabled=disabled,
                     tooltip=text("message_input.send"), aria_label=text("message_input.send"),
                     attrs={"data-bz-message-send": ""})
-        stop = dict(variant="soft", color="primary", type="button",
+        # Solid, as the button it replaces: a pale ``soft`` square next to
+        # where a solid arrow was read as switched off (Kairos).
+        stop = dict(variant="solid", color="primary", type="button",
                     tooltip=text("message_input.stop"), aria_label=text("message_input.stop"),
                     on_click="$dispatch('stop')", attrs={"data-bz-message-stop": ""})
         if bound is not None:

@@ -7,11 +7,11 @@ The silence it closes
 nothing from the HTML. Every branch is rendered by the server, shipped,
 and redrawn by the actions that touch it, seen or not. For a menu, a
 tooltip, two small cards (the structural mutex), that is the right price:
-the switch costs no round trip. For a whole screen it is not. Measured on
-Orga: the shell rendered its five apps in the main card AND,
-compact, in the side panel, one visible on each side, under a persisted
-``ClientState`` — half of a 338 KB page was hidden, and the compact list
-of threads was redrawn at every opened thread, panel closed.
+the switch costs no round trip. For a whole screen it is not: a shell
+that renders its apps in the main card AND, compact, in the side panel,
+one visible on each side under a persisted ``ClientState``, sends half
+its page hidden, and redraws the compact list at every action, panel
+closed.
 
 What decides WHICH heavy content to render is the server's to know: an
 addressable ``PageState`` (``field(url=...)``) or a ``UserState``
@@ -38,7 +38,7 @@ mutex — the same condition negated in the same loop
 (``visible=chosen`` / ``visible=chosen.not_()``): two branches written by
 hand, not one per value.
 
-A note, not a finding (validated by Jean): light branches
+A note, not a finding: light branches
 are legitimate, and the measure that decides is the probe's — the share
 of the page under ``display: none`` (``livrer-une-app.md``).
 

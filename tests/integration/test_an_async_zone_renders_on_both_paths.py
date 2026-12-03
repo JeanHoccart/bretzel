@@ -45,7 +45,7 @@ from fastapi.testclient import TestClient
 from bretzel import Bretzel, page, refreshable, ui
 from bretzel.server.handlers import encode_action_id, sign_action
 from bretzel.state import AppState, field
-from tests._session import session_of
+from tests._session import session_of, zones_header
 
 _SECRET = "y" * 32
 
@@ -195,11 +195,11 @@ def test_a_nested_async_zone_is_drained_too() -> None:
 
 def test_an_async_zone_re_renders_on_a_refresh() -> None:
     with TestClient(_app) as client:
-        client.get("/")  # établit la session et les bz-id
+        html = client.get("/").text  # établit la session et les bz-id
         action_id, sig = _signed(bump, client)
         response = client.post(
             f"/_bretzel/action/{action_id}",
-            headers={"X-Bz-Sig": sig},
+            headers={"X-Bz-Sig": sig, **zones_header(html)},
             data={"_args": ""},
         )
     assert response.status_code == 200

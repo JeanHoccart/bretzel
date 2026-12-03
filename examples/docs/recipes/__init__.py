@@ -13,6 +13,7 @@ the docs do not start on a recipe they cannot list.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from itertools import takewhile
 from pathlib import Path
@@ -28,6 +29,12 @@ class Recipe:
     title: str
     need: str
     text: str
+
+    @property
+    def title_slug(self) -> str:
+        """The address an agent guesses from the title: ``Add screens to a
+        FastAPI app`` → ``add-screens-to-a-fastapi-app``."""
+        return re.sub(r"[^a-z0-9]+", "-", self.title.lower()).strip("-")
 
 
 def read_recipe(path: Path) -> Recipe:

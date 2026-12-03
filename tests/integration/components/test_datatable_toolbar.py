@@ -21,7 +21,7 @@ from bretzel.components.data.datatable import Datatable
 from bretzel.runtime import HEADER_PAGE_ID
 from bretzel.server.handlers import sign_action
 from bretzel.state import field
-from tests._session import session_of
+from tests._session import session_of, zones_header
 
 _SECRET = "z" * 32
 
@@ -124,13 +124,14 @@ def _action(html: str, handler: str, tag: str) -> tuple[str, str]:
     raise AssertionError(f"pas d'action {handler!r} sur <{tag}>")
 
 
-def _post(client: TestClient, url: str, args: str, page_id: str, form: dict):
+def _post(client: TestClient, url: str, args: str, html: str, form: dict):
     action_id = url.rsplit("/", 1)[-1]
     return client.post(
         url,
         headers={
             "X-Bz-Sig": sign_action(_app.config._action_key, action_id, args, session_id=session_of(client)),
-            HEADER_PAGE_ID: page_id,
+            HEADER_PAGE_ID: _page_id(html),
+            **zones_header(html),
         },
         data={"_args": args, **form},
     )
@@ -143,7 +144,7 @@ def _go_to_page(client: TestClient, html: str, n: int, state: str = "Tickets"):
     # lire ``None`` au handler, qui sortirait sans muter — donc un 204 et
     # un corps vide, ce qui ressemble beaucoup à « rien à re-rendre ».
     url, args = _action(html, "go_to_page", "input")
-    return _post(client, url, args, _page_id(html),
+    return _post(client, url, args, html,
                  {f"bz_dt_page__{state}": str(n)})
 
 

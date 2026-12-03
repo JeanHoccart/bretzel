@@ -69,8 +69,12 @@ installed package describes itself, at the version the app runs.
 
 1. `bretzel check <package>` — a plugin hook already runs it on each file
    you write, with Write or Edit or from the shell, and on what the
-   session changed before you hand back; run it on the whole package at
-   the end anyway, fix every finding in one pass, then once more.
+   session changed before you hand back (a file is judged with the rest
+   of its app, the folder holding `main.py`); run it on the whole package
+   at the end anyway, fix every finding in one pass, then once more. Fix it is
+   the rule; only a finding the code is FOR (a demo of the very thing the
+   rule refuses) is marked at its line, with its reason:
+   `# bretzel: allow <rule> — <why>`. Never to quiet a fault.
 2. `bretzel probe <module>:app --route /path --out shots` — a real browser:
    JavaScript errors, failed requests, overflow, keyboard, both themes, and
    screenshots. Look at the screenshots before reporting. Once per machine:

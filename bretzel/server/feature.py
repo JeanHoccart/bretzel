@@ -511,7 +511,8 @@ def _feature_prefix(module: str) -> str:
 def _imports_of(file: str, module_name: str) -> set[str]:
     """Modules (absolute) imported by ``file`` — top-level AND local (a
     deferred import is a real dependency). Relative ones are resolved
-    against the module. Documented limit: an import under
+    against the module; ``from package import module`` counts the module
+    too. Documented limit: an import under
     ``TYPE_CHECKING`` counts too (rare in feature code, and a WARN is
     debatable)."""
     try:
@@ -530,6 +531,13 @@ def _imports_of(file: str, module_name: str) -> set[str]:
                 mod = node.module or ""
             if mod:
                 out.add(mod)
+                # ``from features import mail`` imports the MODULE
+                # ``features.mail``: counted under the package alone, it
+                # belonged to no feature and the dependency went unseen.
+                # An attribute rather than a module lands under its own
+                # module's owner anyway.
+                out.update(f"{mod}.{alias.name}" for alias in node.names
+                           if alias.name != "*")
     return out
 
 

@@ -69,8 +69,7 @@ ACCORDION_THEME: dict[str, Any] = {
         # adapts to the real content height (no ``max-h`` cap, no JS
         # measurement). It unfolds and folds at the same pace: the
         # section stays in the page and pushes what follows, so folding
-        # at once made everything below it jump (Jean, « la fermeture doit
-        # être plus smooth, avec un délai égal à l'ouverture »). A state
+        # at once made everything below it jump. A state
         # change, animated both ways (rule 3 of the motion rule) — unlike
         # a menu, which leaves at once, or a dialog, which fades out.
         "body": "grid transition-[grid-template-rows] duration-200 ease-out",

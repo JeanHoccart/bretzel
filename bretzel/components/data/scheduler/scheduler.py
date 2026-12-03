@@ -788,7 +788,7 @@ class Scheduler(Component):
             return el("div", {"class": cls["day_name"]}, [self._weekday_names[sunday_first]])
         return el("div", {
             "class": cls["day_name"],
-            "bz-text": f"$bz.locale.weekdayLongNames()[{sunday_first}].slice(0, 3)",
+            "bz-text": f"$bz.locale.weekdayShortNames()[{sunday_first}]",
         })
 
     def _month(self, cls: dict[str, str], placed: list[_Placed]) -> list[Node]:

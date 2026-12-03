@@ -49,8 +49,8 @@ class TestStaticAvatar:
 
 class TestReactiveAvatar:
     def test_initials_follow_a_binding(self) -> None:
-        # ``initials`` est un contenu affiché : liable par construction depuis
-        # le 2026-11-06 (régularité avant la règle du pilote, choix de Jean).
+        # ``initials`` est un contenu affiché : liable par construction
+        # (régularité avant la règle du pilote).
         with render_isolated(), rendering_scope():
             out = serialize(Avatar(initials=_AvatarState().initials).render())
         assert "_AvatarState" in out

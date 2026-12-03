@@ -44,7 +44,7 @@ def initials_of(name: str) -> str:
     First letter of the first word, first of the LAST: it is what the
     repository's four examples each copied on their own, to the letter.
     A single word gives only one initial, rather than its first two
-    letters — ``"Jean"`` → ``"J"``, not ``"JE"``.
+    letters — ``"Camille"`` → ``"C"``, not ``"CA"``.
 
     Returns ``""`` for an empty or blank name, and the caller decides:
     the component then shows no letter chip, which is more honest than a

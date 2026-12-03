@@ -80,7 +80,7 @@ class FormField(Component):
             autoname_prop = getattr(type(child), "AUTONAME_FROM", None)
             if not autoname_prop:
                 continue
-            raw = child._reactive_values.get(autoname_prop)
+            raw = child.field_source()
             field_name = getattr(raw, "field_name", None)
             owner = getattr(raw, "owner", None)
             if not field_name or owner is None:
@@ -91,6 +91,21 @@ class FormField(Component):
                 if message:
                     return str(message)
         return None
+
+    def _descendants(self) -> list[Any]:
+        """The components under the field, at any depth: a control set in a
+        row with its button (``with ui.hstack(): ui.input(); ui.button()``)
+        is the field's as much as a direct child. A nested field keeps
+        its own."""
+        found: list[Any] = []
+        stack = list(reversed(self._children))
+        while stack:
+            node = stack.pop()
+            found.append(node)
+            if hasattr(node, "_descendants"):   # a nested field names its own
+                continue
+            stack.extend(reversed(getattr(node, "_children", None) or []))
+        return found
 
     def render(self) -> Element:
         # The label, the asterisk and the error are WIRED onto the control
@@ -164,12 +179,21 @@ class FormField(Component):
         # ``aria-labelledby`` follows it by id.
         label = shown(self, "label")
         label_id = f"{self.id}-label" if has_content(label) else None
-        for child in self._children:
+        for child in self._descendants():
             descriptors = getattr(type(child), "__reactive_props__", {})
-            if "required" not in descriptors:
+            # The label names every control of the field — what takes the
+            # focus and holds a value, a switch or a tags input too, which
+            # have no ``required`` (a button or a link keeps its own words);
+            # required and error go to the controls that take them.
+            control = "required" in descriptors or (
+                getattr(type(child), "FOCUS_TARGET", None) is not None
+                and "value" in descriptors)
+            if not control:
                 continue
             if label_id is not None and "aria-labelledby" not in child._raw_attrs:
                 child._raw_attrs["aria-labelledby"] = label_id
+            if "required" not in descriptors:
+                continue
             if required:
                 if not child._reactive_values.get("required"):
                     child._reactive_values["required"] = True
@@ -192,6 +216,11 @@ class FormField(Component):
             name = self._reactive_values.get("name")
             if name:
                 label_attrs["for"] = str(name)
+            # A click on the words reaches the control, as on any form: the
+            # field's control mostly carries its id on a wrapper (a date
+            # picker, a select), which no ``for=`` can point at
+            # (``fieldLabel``, ``helpers.js``).
+            label_attrs["bz-on:click"] = "$bz.helpers.fieldLabel($event, $el)"
             label_el = Element(
                 tag="label",
                 attrs=label_attrs,

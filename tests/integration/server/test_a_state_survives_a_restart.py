@@ -28,13 +28,13 @@ _FIRST = """
 import json
 from fastapi.testclient import TestClient
 from bretzel.server.handlers import encode_action_id, sign_action
-from tests._session import session_of
+from tests._session import session_of, zones_header
 from tests.integration.server._restart_app import app, avancer
 with TestClient(app) as client:
-    client.get("/")
+    html = client.get("/").text
     action_id = encode_action_id(avancer)
     sig = sign_action(app.config._action_key, action_id, "", session_id=session_of(client))
-    done = client.post(f"/_bretzel/action/{action_id}", headers={"X-Bz-Sig": sig},
+    done = client.post(f"/_bretzel/action/{action_id}", headers={"X-Bz-Sig": sig, **zones_header(html)},
                        data={"_args": ""})
     print(json.dumps({"status": done.status_code, "cookies": dict(client.cookies)}))
 """

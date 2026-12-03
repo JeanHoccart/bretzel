@@ -9,6 +9,7 @@ import pytest
 
 from bretzel.runtime.protocol import SSE_EVENT_STATE_DIRTY
 from bretzel.server.sse import MemoryBroker, RedisBroker, SSEBroker, _format_event
+from tests._fake_redis import FakeHub, FakeRedis
 
 
 def _run(coro):
@@ -238,72 +239,13 @@ class TestBackpressure:
 # RedisBroker — cross-worker fanout over a Pub/Sub channel
 # ───────────────────────────────────────────────────────────────────────────
 #
-# We stand in a tiny in-memory Pub/Sub *hub* for Redis so two RedisBroker
-# instances (standing in for two workers sharing ONE Redis) can exchange
-# the ``state_qualname`` signal without a live server. The hub routes a
-# ``publish`` to every subscribed fake ``pubsub`` — exactly what Redis does
-# (including delivery to the publisher's own connection).
-
-
-class _FakePubSub:
-    """Mimics the subset of ``redis.asyncio.client.PubSub`` we exercise."""
-
-    def __init__(self, hub: _FakeHub) -> None:
-        self._hub = hub
-        self._queue: asyncio.Queue[dict] = asyncio.Queue()
-        self._channels: set[str] = set()
-
-    async def subscribe(self, channel: str) -> None:
-        self._channels.add(channel)
-        self._hub._subscribers.append(self)
-
-    async def listen(self):
-        while True:
-            yield await self._queue.get()
-
-    async def aclose(self) -> None:
-        if self in self._hub._subscribers:
-            self._hub._subscribers.remove(self)
-
-    def _deliver(self, channel: str, data: str) -> None:
-        if channel in self._channels:
-            self._queue.put_nowait(
-                {"type": "message", "channel": channel, "data": data}
-            )
-
-
-class _FakeRedis:
-    """Mimics the ``publish`` / ``pubsub`` / ``aclose`` surface RedisBroker
-    touches. Multiple clients share one :class:`_FakeHub` to simulate a
-    single Redis instance seen by several workers."""
-
-    def __init__(self, hub: _FakeHub) -> None:
-        self._hub = hub
-
-    async def publish(self, channel: str, data: str) -> None:
-        self._hub.publish(channel, data)
-
-    def pubsub(self) -> _FakePubSub:
-        return _FakePubSub(self._hub)
-
-    async def aclose(self) -> None:
-        pass
-
-
-class _FakeHub:
-    """The shared Pub/Sub bus every fake client of one 'Redis' publishes to."""
-
-    def __init__(self) -> None:
-        self._subscribers: list[_FakePubSub] = []
-
-    def publish(self, channel: str, data: str) -> None:
-        for sub in list(self._subscribers):
-            sub._deliver(channel, data)
+# ``tests/_fake_redis.py`` stands in for one Redis shared by several
+# workers (two RedisBroker instances), without a live server.
 
 
 class TestRedisBrokerProtocol:
     def test_satisfies_protocol(self) -> None:
-        broker = RedisBroker(_FakeRedis(_FakeHub()))
+        broker = RedisBroker(FakeRedis(FakeHub()))
         assert isinstance(broker, SSEBroker)
 
 
@@ -312,9 +254,9 @@ class TestRedisBrokerCrossWorker:
         # THE guarantee the RedisBroker exists for : a mutation handled on
         # worker A must wake an SSE tab held open on worker B. The signal
         # travels A → Redis channel → B's listener → B's local queue.
-        hub = _FakeHub()
-        worker_a = RedisBroker(_FakeRedis(hub))
-        worker_b = RedisBroker(_FakeRedis(hub))
+        hub = FakeHub()
+        worker_a = RedisBroker(FakeRedis(hub))
+        worker_b = RedisBroker(FakeRedis(hub))
 
         async def scenario():
             await worker_a.start()
@@ -337,9 +279,9 @@ class TestRedisBrokerCrossWorker:
     def test_publish_only_reaches_subscribed_states(self) -> None:
         # A worker that holds a tab subscribed to a DIFFERENT state must not
         # receive the signal, even though the channel is shared.
-        hub = _FakeHub()
-        worker_a = RedisBroker(_FakeRedis(hub))
-        worker_b = RedisBroker(_FakeRedis(hub))
+        hub = FakeHub()
+        worker_a = RedisBroker(FakeRedis(hub))
+        worker_b = RedisBroker(FakeRedis(hub))
 
         async def scenario():
             await worker_a.start()
@@ -359,8 +301,8 @@ class TestRedisBrokerCrossWorker:
         # Redis delivers a message to the publishing connection too : a tab
         # on the SAME worker that published still gets the signal (its own
         # refetch idempotently diffs to a no-op if already applied).
-        hub = _FakeHub()
-        worker = RedisBroker(_FakeRedis(hub))
+        hub = FakeHub()
+        worker = RedisBroker(FakeRedis(hub))
 
         async def scenario():
             await worker.start()
@@ -377,8 +319,8 @@ class TestRedisBrokerCrossWorker:
 
     def test_empty_qualname_is_noop(self) -> None:
         # An empty signal never hits the wire (mirrors MemoryBroker).
-        hub = _FakeHub()
-        worker = RedisBroker(_FakeRedis(hub))
+        hub = FakeHub()
+        worker = RedisBroker(FakeRedis(hub))
 
         async def scenario():
             await worker.start()
@@ -397,9 +339,9 @@ class TestRedisBrokerFromUrl:
     def test_from_url_builds_client(self, monkeypatch: pytest.MonkeyPatch) -> None:
         import redis.asyncio as redis_asyncio
 
-        hub = _FakeHub()
+        hub = FakeHub()
         monkeypatch.setattr(
-            redis_asyncio, "from_url", lambda url, **kw: _FakeRedis(hub)
+            redis_asyncio, "from_url", lambda url, **kw: FakeRedis(hub)
         )
         broker = RedisBroker.from_url("redis://localhost:6379")
         assert isinstance(broker, RedisBroker)

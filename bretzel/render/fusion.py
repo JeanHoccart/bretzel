@@ -63,10 +63,14 @@ def fuse_or_wrap(
     framework_attrs = _framework_attrs(bz_id, extra_attrs)
 
     # Single Element root WITHOUT an existing bz-id → splice in place.
+    # Nor an ``id`` of its own: the splice would write the zone's ``id``
+    # over it, and ``#total`` — the app's selector, its CSS, its test —
+    # would leave the page. Wrapped, both ids stay.
     if (
         len(flat) == 1
         and isinstance(flat[0], Element)
         and BZ_ID_ATTR not in flat[0].attrs
+        and flat[0].attrs.get("id") in (None, "", bz_id)
     ):
         root = flat[0]
         merged_attrs = {**root.attrs, **framework_attrs}

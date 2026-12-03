@@ -77,6 +77,7 @@ from bretzel.components.layout.flex import Flex
 from bretzel.components.layout.grid import Grid
 from bretzel.components.layout.pane import Pane
 from bretzel.components.layout.resizable import Resizable, ResizablePanel
+from bretzel.components.layout.spacer import Spacer
 from bretzel.components.layout.stack import HStack, VStack
 from bretzel.components.layout.viewport import Viewport
 from bretzel.components.meta.fragment import Fragment
@@ -179,6 +180,7 @@ class _UI:
     draggable = Draggable
     dropzone = Dropzone
     container = Container
+    spacer = Spacer
     grid = Grid
     resizable = Resizable
     resizable_panel = ResizablePanel
@@ -354,6 +356,7 @@ __all__ = [
     "Column",
     "Combobox",
     "Container",
+    "Spacer",
     "DatePicker",
     "DateRangePicker",
     "Dialog",

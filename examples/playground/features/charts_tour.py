@@ -2,11 +2,11 @@
 
 The component pages each show one chart at a time, with a control per
 prop: the right place to try a prop, the wrong one to find out what
-exists. Jean asked (2026-10-29) for one place that shows it all — the
-base added that day (a fixed scale, axis titles, a click and a legend
-everywhere, the keyboard, the data behind the drawing) and what was
-there before and nobody looked at (stacks, references, a date axis,
-the donut's centre, the sizes, the empty state).
+exists. This page is the one place that shows it all — the
+base every chart shares (a fixed scale, axis titles, a click and a legend
+everywhere, the keyboard, the data behind the drawing) and the rest
+(stacks, references, a date axis, the donut's centre, the sizes, the
+empty state).
 
 One card per feature: what it shows, what to try, the call that draws it.
 """

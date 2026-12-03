@@ -12,8 +12,8 @@ def kpi(label: str, value: str, delta: str, trend: list[float],
     with ui.card(padding="md"), ui.vstack(gap="xs"):
         ui.text(label, size="sm", color="muted")
         with ui.hstack(gap="sm", justify="between", align="end"):
-            ui.heading(value, level=3, size="2xl")
-            ui.sparkline(data=trend, color=color, area_fill=True)
+            ui.heading(value, level=3, size="2xl", classes="whitespace-nowrap")
+            ui.sparkline(data=trend, color=color, area_fill=True, width=72)
         ui.badge(delta, color=color, variant="soft", size="sm")
 
 

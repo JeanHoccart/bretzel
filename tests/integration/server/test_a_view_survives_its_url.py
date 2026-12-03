@@ -32,7 +32,7 @@ from bretzel.components import DatatableState
 from bretzel.runtime import HEADER_PAGE_ID
 from bretzel.server.handlers import sign_action
 from bretzel.state import PageState, field
-from tests._session import session_of
+from tests._session import session_of, zones_header
 
 _SECRET = "z" * 32
 
@@ -127,8 +127,9 @@ def _rows(html: str) -> list[str]:
     return re.findall(r"<td[^>]*>(n\d\d)</td>", html)[:3]
 
 
-def _sort(client: TestClient, html: str, page_id: str, current: str):
-    """Cliquer le premier en-tête triable, en disant où l'on est."""
+def _sort(client: TestClient, html: str, page_id: str, current: str, *, page: str | None = None):
+    """Cliquer le premier en-tête triable, en disant où l'on est. ``page`` :
+    la page chargée dont le navigateur déclare les zones (``html`` par défaut)."""
     url, args = _action(html, "sort_by", "button")
     return client.post(
         url,
@@ -140,6 +141,7 @@ def _sort(client: TestClient, html: str, page_id: str, current: str):
             HEADER_PAGE_ID: page_id,
             "HX-Request": "true",
             "HX-Current-URL": current,
+            **zones_header(page or html),
         },
         data={"_args": args},
     )
@@ -192,7 +194,7 @@ def test_a_sorted_view_is_reachable_from_its_url_alone() -> None:
         first = _sort(client, home, page_id, "http://t/issues")
         second = _sort(
             client, first.text, page_id,
-            "http://t" + first.headers["HX-Push-Url"],
+            "http://t" + first.headers["HX-Push-Url"], page=home,
         )
         pushed = second.headers.get("HX-Push-Url")
         assert pushed, (

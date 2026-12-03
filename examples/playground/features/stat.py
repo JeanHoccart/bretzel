@@ -36,7 +36,7 @@ import re
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import PageState, field
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 PATH = "/stat"
 
@@ -120,13 +120,6 @@ def build_preview(state: StatPlayground):
         kwargs["visible"] = False
     shown = value if value is not None else (state.value or None)
     return ui.stat(state.label, shown, **kwargs)
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 @refreshable

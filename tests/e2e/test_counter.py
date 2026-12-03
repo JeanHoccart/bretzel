@@ -386,7 +386,9 @@ class TestPageSmoke:
             lambda msg: errors.append(msg.text) if msg.type == "error" else None,
         )
         page.on("pageerror", lambda exc: errors.append(str(exc)))
-        page.goto(server_url, wait_until="networkidle")
+        # Not ``networkidle``: the page keeps its live stream open.
+        page.goto(server_url)
+        page.wait_for_selector("html.bz-ready")
         # Filter favicon 404s — irrelevant DevTools noise.
         relevant = [e for e in errors if "favicon" not in e.lower()]
         assert relevant == [], f"console errors at load : {relevant}"

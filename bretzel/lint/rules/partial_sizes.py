@@ -81,6 +81,7 @@ import pathlib
 from bretzel.lint import corpus
 from bretzel.lint.corpus import Module
 from bretzel.lint.report import Finding
+from bretzel.lint.rules._app_calls import ui_name
 from bretzel.lint.rules._theme_calls import THEME_CALLABLE, called_name
 
 #: The rule's name, as it appears in a finding.
@@ -201,14 +202,11 @@ def _used_in_theme(theme: pathlib.Path) -> frozenset[str]:
 
     def build() -> frozenset[str]:
         return frozenset(
-            node.func.attr
+            name
             for m in corpus.current()
             if root in m.path.resolve().parents
             for node in m.nodes
-            if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == "ui"
+            if isinstance(node, ast.Call) and (name := ui_name(node)) is not None
         )
 
     return corpus.derived(f"partial_sizes.ui_calls:{root}", build)

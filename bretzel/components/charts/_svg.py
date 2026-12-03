@@ -297,21 +297,27 @@ def compute_ticks(
         step = max(step, 1.0)
     start = math.floor(domain_min / step) * step
     end = math.ceil(domain_max / step) * step
-    ticks: list[float] = []
-    value = start
-    # Tolerance avoids float drift dropping the last tick.
-    while value <= end + step * 0.5:
-        ticks.append(round(value, 10))
-        value += step
-    return ticks
+    if start + step == start:
+        # Two values a rounding apart (0.1 + 0.2 and 0.3): the step is
+        # under the float's resolution, so the axis is one value.
+        return [domain_min]
+    # Counted, not accumulated: a sum of steps drifts, and a step the
+    # float cannot add never reaches the end.
+    count = round((end - start) / step)
+    return [round(start + i * step, 10) for i in range(count + 1)]
 
 
 #: The steps a time axis is graduated in, in seconds: a minute, a quarter
-#: of an hour, an hour, a few hours, a day, a week. Beyond two months the
-#: nice-number ticks of :func:`compute_ticks` read well enough (« janv.
-#: 01 »), so the list stops there.
+#: of an hour, an hour, a few hours, a day, a week, two weeks.
 _TIME_STEPS = (60, 300, 900, 1800, 3600, 2 * 3600, 3 * 3600, 6 * 3600, 12 * 3600,
                86400, 2 * 86400, 7 * 86400, 14 * 86400)
+
+#: Past two weeks a step, the axis counts in MONTHS, on the first of the
+#: month: one, two, a quarter, half a year, a year. The nice numbers of
+#: seconds put the ticks on « Oct 09, Feb 02, May 28 » — dates nobody
+#: chose.
+_MONTH_STEPS = (1, 2, 3, 6, 12)
+_MONTH_SECONDS = 30.44 * 86400
 
 
 def compute_time_ticks(domain_min: float, domain_max: float,
@@ -334,7 +340,7 @@ def compute_time_ticks(domain_min: float, domain_max: float,
         return None
     step = next((s for s in _TIME_STEPS if span / s <= target_count), None)
     if step is None:
-        return None
+        return month_ticks(domain_min, domain_max, target_count)
     start = datetime.fromtimestamp(domain_min)
     if step >= 7 * 86400:
         first = (start - timedelta(days=start.weekday())).replace(
@@ -354,6 +360,43 @@ def compute_time_ticks(domain_min: float, domain_max: float,
         # change of summer time.
         moment = moment + timedelta(seconds=step) if step < 86400 else             moment + timedelta(days=step // 86400)
     return ticks
+
+
+def month_ticks(domain_min: float, domain_max: float,
+                target_count: int = 5) -> list[float] | None:
+    """Ticks on the first day of a month, every 1, 2, 3, 6 or 12 months
+    — the months counted from January, so a quarterly axis reads Jan, Apr,
+    Jul, Oct. ``None`` past ten years: the caller keeps the numeric ticks."""
+    from datetime import datetime
+
+    months = (domain_max - domain_min) / _MONTH_SECONDS
+    every = next((m for m in _MONTH_STEPS if months / m <= target_count), None)
+    if every is None:
+        return None
+    start = datetime.fromtimestamp(domain_min)
+    year, month = start.year, start.month
+    if (start.day, start.hour, start.minute, start.second) != (1, 0, 0, 0):
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    while (month - 1) % every:
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    ticks: list[float] = []
+    moment = datetime(year, month, 1)
+    while moment.timestamp() <= domain_max:
+        ticks.append(moment.timestamp())
+        total = moment.month - 1 + every
+        moment = datetime(moment.year + total // 12, total % 12 + 1, 1)
+    return ticks or None
+
+
+def is_month_ticks(ticks: list[float]) -> bool:
+    """Do these ticks fall on firsts of months, at least a month apart?
+    Their labels then name the month, not a day."""
+    from datetime import datetime
+
+    moments = [datetime.fromtimestamp(t) for t in ticks]
+    return len(moments) >= 2 and all(
+        (m.day, m.hour, m.minute) == (1, 0, 0) for m in moments) and (
+        ticks[1] - ticks[0] >= 27 * 86400)
 
 
 def _fmt(n: float) -> str:

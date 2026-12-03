@@ -39,7 +39,7 @@ from bretzel.components.base import Component, reactive_prop
 from bretzel.components.base.attrs import ComponentUsageError
 from bretzel.components.charts._svg import format_value
 from bretzel.components.charts.bar_chart.bar_chart import BarChart
-from bretzel.components.charts.series import bad_point
+from bretzel.components.charts.series import bad_point, finite
 from bretzel.render import text
 
 #: Past this span, a step of 1 would draw too many bars: about ten
@@ -52,7 +52,7 @@ TRANCHES = 10
 def _number(value: Any) -> float:
     if isinstance(value, bool):
         raise bad_point("Histogram", value, "a number")
-    return float(value)
+    return finite(value)
 
 
 def _plain(value: float) -> int | float:

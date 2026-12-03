@@ -32,6 +32,7 @@ from bretzel.render.lang import (
     negotiate_language,
     resolve_language,
 )
+from bretzel.render.parallel_zones import ZoneNesting
 from bretzel.render.partials import (
     RenderResult,
     drain_refresh_queue,
@@ -84,6 +85,7 @@ __all__ = [
     "RenderResult",
     "ZoneMaps",
     "RowMemo",
+    "ZoneNesting",
     # Document assembly
     "default_shell",
     "shell_sources",

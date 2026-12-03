@@ -92,6 +92,22 @@ class TestComputeTicks:
     def test_degenerate_domain_returns_single_point(self) -> None:
         assert compute_ticks(5, 5, target_count=5) == [5]
 
+    def test_a_domain_one_rounding_wide_is_one_point(self) -> None:
+        """0.1 + 0.2 and 0.3 differ by one ulp: the step is under the
+        float's resolution. Summing it never reached the end (a worker
+        spun and its memory grew without bound)."""
+        assert compute_ticks(0.3, 0.1 + 0.2) == [0.3]
+        assert compute_ticks(0.6, 0.6000000000000001) == [0.6]
+
+    def test_a_line_chart_of_rounding_neighbours_renders(self) -> None:
+        from bretzel.components.base.testing import render_isolated
+        from bretzel.components.charts.line_chart.line_chart import LineChart
+        from bretzel.core.serialize import serialize
+
+        with render_isolated():
+            html = serialize(LineChart([(1, 0.1 + 0.2), (2, 0.3), (3, 0.3)]).render())
+        assert "<svg" in html
+
 
 class TestLinePath:
     def test_empty_returns_empty_string(self) -> None:

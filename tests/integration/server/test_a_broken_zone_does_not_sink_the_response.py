@@ -22,13 +22,15 @@ sauver, et avaler l'erreur donnerait une page à moitié vraie.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from starlette.testclient import TestClient
 
 from bretzel import Bretzel, page, refreshable, ui
 from bretzel.server.handlers import encode_action_id, sign_action
 from bretzel.state import SessionState, field
-from tests._session import session_of
+from tests._session import session_of, zones_header
 
 _SECRET = "x" * 32
 
@@ -77,12 +79,12 @@ def _monter(**kwargs) -> Bretzel:
     return app
 
 
-def _agir(client: TestClient, app: Bretzel):
+def _agir(client: TestClient, app: Bretzel, html: str):
     action_id = encode_action_id(incrementer)
     sig = sign_action(app.config._action_key, action_id, "", session_id=session_of(client))
     return client.post(
         f"/_bretzel/action/{action_id}",
-        headers={"X-Bz-Sig": sig},
+        headers={"X-Bz-Sig": sig, **zones_header(html)},
         data={"_args": ""},
     )
 
@@ -101,8 +103,8 @@ def test_the_healthy_zones_still_reach_the_browser() -> None:
     """L'interdiction."""
     app = _monter()
     with TestClient(app, raise_server_exceptions=False) as client:
-        client.get("/")
-        reponse = _agir(client, app)
+        html = client.get("/").text
+        reponse = _agir(client, app, html)
     assert reponse.status_code == 200, (
         f"la réponse est un {reponse.status_code} : une zone fautive "
         f"emporte encore tout le reste."
@@ -120,10 +122,10 @@ def test_the_action_is_not_rolled_back() -> None:
     """
     app = _monter()
     with TestClient(app, raise_server_exceptions=False) as client:
-        client.get("/")
-        _agir(client, app)
+        html = client.get("/").text
+        _agir(client, app, html)
         lignes = dict(getattr(app._state_backend, "_data", {}))
-    ecrits = [v.data for k, v in lignes.items() if k.endswith("Etat:default")]
+    ecrits = [json.loads(v.text) for k, v in lignes.items() if k.endswith("Etat:default")]
     assert ecrits and ecrits[0].get("n") == 1, (
         f"l'état du handler n'a pas été persisté ({ecrits}) : la zone "
         f"fautive annule encore l'action de l'utilisateur."
@@ -138,8 +140,8 @@ def test_the_broken_zone_says_so_rather_than_going_quiet() -> None:
     """
     app = _monter()
     with TestClient(app, raise_server_exceptions=False) as client:
-        client.get("/")
-        corps = _agir(client, app).text
+        html = client.get("/").text
+        corps = _agir(client, app, html).text
     assert zone_fragile.id in corps, (
         "la zone fautive n'est pas dans la réponse : elle reste donc à "
         "l'écran avec ses anciennes données, sans rien dire."
@@ -161,8 +163,8 @@ def test_the_detail_follows_expose_errors(expose: bool, attendu: bool) -> None:
     """
     app = _monter(expose_errors=expose)
     with TestClient(app, raise_server_exceptions=False) as client:
-        client.get("/")
-        corps = _agir(client, app).text
+        html = client.get("/").text
+        corps = _agir(client, app, html).text
     assert ("la zone casse" in corps) is attendu, (
         f"expose_errors={expose} : le détail de l'exception "
         f"{'devrait' if attendu else 'ne devrait pas'} être dans la réponse."
@@ -178,8 +180,8 @@ def test_a_page_render_still_raises() -> None:
     """
     app = _monter()
     with TestClient(app, raise_server_exceptions=False) as client:
-        client.get("/")
-        _agir(client, app)  # met l'état à 1, donc la zone lèvera au rendu
+        html = client.get("/").text
+        _agir(client, app, html)  # met l'état à 1, donc la zone lèvera au rendu
         rechargement = client.get("/")
     assert rechargement.status_code == 500, (
         "le rendu de page avale maintenant l'erreur d'une zone : la page "
@@ -205,8 +207,8 @@ def test_the_error_fragment_keeps_the_zone_enumerable() -> None:
     """
     app = _monter()
     with TestClient(app, raise_server_exceptions=False) as client:
-        client.get("/")
-        corps = _agir(client, app).text
+        html = client.get("/").text
+        corps = _agir(client, app, html).text
     assert "data-bz-zone" in corps, (
         "le fragment d'erreur ne porte pas le marqueur de zone : après un "
         "échec, le navigateur cesse de déclarer cette zone et le drain la "
@@ -214,3 +216,9 @@ def test_the_error_fragment_keeps_the_zone_enumerable() -> None:
     )
     # Et l'identité, sans laquelle le morph raterait sa cible.
     assert f'bz-id="{zone_fragile.id}"' in corps
+    # Et sa preuve : sans elle, le serveur ne redessine plus cette zone
+    # (``data-bz-zp``, que le pont renvoie avec l'id).
+    assert "data-bz-zp=" in corps, (
+        "le fragment d'erreur ne porte pas la preuve de la zone : le "
+        "navigateur ne peut plus la déclarer, le drain l'écarte."
+    )

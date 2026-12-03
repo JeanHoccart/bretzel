@@ -242,6 +242,22 @@ def relocate_aria(
                 focusable[aria] = value
 
 
+def name_from_placeholder(
+    attrs: dict[str, Any], relocated: dict[str, Any], placeholder: str,
+) -> None:
+    """Keep a placeholder's words as the field's name once they are blanked.
+
+    A field that holds chips (``ui.tags_input``, a multiple ``ui.combobox``)
+    empties its ``placeholder`` as soon as it holds one: the words are noise
+    between the chips. They were also the field's only name — after the
+    first pick, a screen reader announced a nameless field (``bretzel
+    probe``, « every control has a name », 26 fields on the playground). A
+    name the app or a ``ui.form_field`` gives (``relocated``) wins.
+    """
+    if placeholder and not any(k in relocated for k in ("aria-label", "aria-labelledby")):
+        attrs["aria-label"] = placeholder
+
+
 def keep_own_name(attrs: dict[str, Any], element_id: str) -> None:
     """Keep an element's own name next to the label of its field.
 

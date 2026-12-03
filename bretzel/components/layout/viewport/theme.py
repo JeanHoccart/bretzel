@@ -29,7 +29,12 @@ from typing import Any
 VIEWPORT_THEME: dict[str, Any] = {
     "slots": {
         # ``flex`` alone: the direction comes from the table below.
-        "root": "flex fixed inset-0 w-full overflow-hidden",
+        # ``[&>main]:…``: the frame gives its outlet (``ui.outlet()`` renders a
+        # ``<main>``) the room it leaves, on its axis. A ``<main>`` is a block:
+        # left to itself, in the frame's flex row it takes the width of its
+        # CONTENT, and the whole page jumps when its widest item leaves.
+        # Gated by ``tests/runtime_js/test_a_viewport_gives_its_outlet_the_room.py``.
+        "root": "flex fixed inset-0 w-full overflow-hidden [&>main]:flex-1 [&>main]:min-w-0 [&>main]:min-h-0",
     },
     "directions": {
         "row": "flex-row",
@@ -66,13 +71,4 @@ VIEWPORT_THEME: dict[str, Any] = {
         "xl": "gap-(--bz-gap-8)",
     },
     "wrap": "flex-wrap",
-    # Copied from :data:`FLEX_THEME` like the neighbouring tables — a
-    # theme is self-sufficient in this repository. The three copies are
-    # kept identical by ``test_a_flex_family_declares_every_table``.
-    "grows": {
-        "equal": "*:grow *:basis-0",
-        "12rem": "*:grow *:basis-48",
-        "16rem": "*:grow *:basis-64",
-        "20rem": "*:grow *:basis-80",
-    },
 }

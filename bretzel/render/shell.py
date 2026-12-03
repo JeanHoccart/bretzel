@@ -41,15 +41,18 @@ from bretzel.runtime.protocol import (
     SCREEN_SYNC_FN,
     SINK_ELEMENT_ID,
 )
+from bretzel.theme import OUTSIDE_LIGHT_ISLAND
 
 # Light + dark rules layered : ``.bz-code`` carries the light style ;
 # ``html.dark .bz-code`` overrides with the dark style so toggling the
 # FOUC-prevention ``.dark`` class on ``<html>`` (cf. ``_FOUC_SCRIPT``)
-# swaps both the page palette AND the code highlighting in one stroke.
+# swaps both the page palette AND the code highlighting in one stroke —
+# and a light island keeps the light style (``OUTSIDE_LIGHT_ISLAND``).
 _PYGMENTS_STYLE = (
     _PygmentsHtmlFormatter(style="default").get_style_defs(".bz-code")
     + "\n"
-    + _PygmentsHtmlFormatter(style="monokai").get_style_defs("html.dark .bz-code")
+    + _PygmentsHtmlFormatter(style="monokai").get_style_defs(
+        f"html.dark .bz-code{OUTSIDE_LIGHT_ISLAND}")
 )
 
 # ───────────────────────────────────────────────────────────────────────────
@@ -266,10 +269,10 @@ _ANTI_FLASH_STYLE = (
     "bz-envelope,bz-patch,bz-at{display:none}"
     # Closed state of overlays (dialog / drawer), declared BEFORE the
     # first paint. Without it, the backdrop's Tailwind decoration
-    # (``fixed inset-0 bg-black/50 backdrop-blur-sm``) arrives after the
+    # (``fixed inset-0 bg-backdrop``) arrives after the
     # first paint and ``opacity`` / ``visibility``, which are inside a
     # ``transition``, animate from their unstyled value (1 / visible): a
-    # full-screen blurred veil fades out over 200 ms on every page
+    # full-screen veil fades out over 200 ms on every page
     # carrying an overlay. Declaring it here means the value no longer
     # moves when the sheet arrives, so no transition starts.
     #

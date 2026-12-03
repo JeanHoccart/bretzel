@@ -28,7 +28,6 @@ import json
 from typing import Any, ClassVar
 
 from bretzel.components.base import Component, reactive_prop
-from bretzel.components.base.theme_values import theme_context
 from bretzel.components.feedback.progress.theme import PROGRESS_THEME
 from bretzel.core.tree import Element
 from bretzel.core.tree import TextNode as TextNode
@@ -87,7 +86,6 @@ class Progress(Component):
     # ── Render ─────────────────────────────────────────────────────────
 
     def render(self) -> Element:
-        theme, _slots, _sizes, size, _color = theme_context(self)
         indeterminate = bool(self._reactive_values.get("indeterminate"))
         max_val = float(self._reactive_values.get("max") or 100)
         # Binding drives live width/label ; the resolved SSR value (in
@@ -97,22 +95,13 @@ class Progress(Component):
         show_label = bool(self._reactive_values.get("show_label"))
         custom_label = self._reactive_values.get("label")
 
-        size_cls = theme.get("sizes", {}).get(size, "")
-
         # SSR percentage of the resolved value, clamped to [0, 100] —
         # shared by the fill width, the percentage labels and the
         # FOUC snapshots below.
         ssr_pct = max(0.0, min(100.0, (float(value_raw or 0) / max_val) * 100))
 
         # ── Track + fill ─────────────────────────────────────────────
-        track_class = " ".join(
-            p
-            for p in (
-                self.compose_class("track"),
-                size_cls,
-            )
-            if p
-        )
+        track_class = self.compose_class("track")
 
         if indeterminate:
             fill_attrs: dict[str, Any] = {

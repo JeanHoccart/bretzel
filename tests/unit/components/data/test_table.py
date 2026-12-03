@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 
 from bretzel.components.base.testing import render_isolated
 from bretzel.components.data.table import Column, Table, column
@@ -85,23 +86,23 @@ class TestEmpty:
 
 
 class TestLook:
-    def test_striped_always_on(self) -> None:
-        # Zebra stripes are baked into the one opinionated look (no
-        # ``striped`` prop) — the default table carries the modifier.
+    def test_rows_are_ruled_not_striped(self) -> None:
+        # One rule under each row separates them; zebra stripes on top of
+        # it separated the rows twice and are gone.
         with render_isolated():
             t = Table(columns=_basic_cols(), rows=[{"name": "A", "age": 1}])
             out = serialize(t.render())
-        assert "nth-child(even)" in out
+        assert "nth-child(even)" not in out
+        assert "border-b-(length:--bz-stroke)" in out
 
-    def test_hover_uses_important_to_beat_striped(self) -> None:
-        # The always-on hover background MUST be ``!important`` so it wins
-        # over the equal-specificity striped rule on every row (the "hover
-        # only on 1 row out of 2" bug). The serialized arbitrary class
-        # keeps the ``:!bg-`` marker.
+    def test_hover_needs_no_important(self) -> None:
+        # With no stripe to beat, the hover is a plain class: a ``!`` there
+        # would force nothing (``test_the_framework_forces_no_class_in_vain``).
         with render_isolated():
             t = Table(columns=_basic_cols(), rows=[{"name": "A", "age": 1}])
             out = serialize(t.render())
-        assert ":!bg-hover" in out
+        assert "tr:hover]:bg-hover" in out
+        assert ":!bg-hover" not in out
 
     def test_body_renders(self) -> None:
         with render_isolated():
@@ -120,9 +121,11 @@ class TestLook:
                 Table(columns=_basic_cols(), rows=[{"name": "A", "age": 1}],
                       size="sm").render()
             )
-        assert "px-4 py-2.5" in md
-        assert "px-3 py-1.5" in sm
-        assert "px-4 py-2.5" not in sm
+        # Each step also carries the height of a control of that step, so
+        # the header lines up with a search field of the same size.
+        assert "h-10 px-4 py-0.5" in md
+        assert "h-8 px-3 py-0" in sm
+        assert "h-10 px-4" not in sm
 
 
 class TestColumnFeatures:
@@ -195,21 +198,22 @@ class TestColumnFeatures:
 
 
 class TestColor:
-    def test_header_tinted_with_default_primary(self) -> None:
+    def test_header_is_neutral_and_root_carries_primary(self) -> None:
         with render_isolated():
             t = Table(columns=_basic_cols(), rows=[{"name": "A", "age": 1}])
             out = serialize(t.render())
-        # Défaut primary → l'en-tête porte le palier de fond, et la
-        # racine porte le pont qui dit lequel.
-        assert "bg-(--bz-bg)" in out
+        # L'en-tête est une bande neutre ; la racine porte le pont de la
+        # couleur (défaut primary), que la pagination et le tri reprennent.
+        assert re.search(r'<thead class="[^"]*bg-interface', out)
+        assert "bg-(--bz-bg)" not in out
         assert "bz-c-primary" in out
 
-    def test_header_tint_follows_color_prop(self) -> None:
+    def test_color_prop_sets_the_bridge_not_the_header(self) -> None:
         with render_isolated():
             t = Table(columns=_basic_cols(), rows=[{"name": "A", "age": 1}],
                       color="success")
             out = serialize(t.render())
-        assert "bg-(--bz-bg)" in out
+        assert re.search(r'<thead class="[^"]*bg-interface', out)
         assert "bz-c-success" in out
         assert "bz-c-primary" not in out
 

@@ -50,7 +50,10 @@ def test_schedule_in_context_enqueues() -> None:
     with bind_background_tasks(bg):
         task.schedule(x=42)
     assert len(bg.tasks) == 1
-    assert bg.tasks[0].kwargs == {"x": 42}
+    # Queued through the runner that saves what the task writes: the
+    # function and its kwargs ride as its arguments.
+    assert bg.tasks[0].args[0] is task.fn
+    assert bg.tasks[0].args[1] == {"x": 42}
 
 
 def test_binding_is_scoped_and_resets() -> None:

@@ -182,7 +182,11 @@ def _surface(value: object) -> tuple[MethodInfo, ...]:
     give 17 names for 6: everything the module imports.
     """
     if isinstance(value, type):
-        return () if _is_algebra(value) else describe_method_surface(value)
+        if _is_algebra(value):
+            return ()
+        # A state class is used through what it inherits: ``lock`` and
+        # ``load`` are defined on ``ServerState``, not on ``SessionState``.
+        return describe_method_surface(value, inherited=_state(value) is not None)
     if not inspect.ismodule(value):
         return ()
     return describe_namespace_surface(value, getattr(value, "__all__", ()) or ())

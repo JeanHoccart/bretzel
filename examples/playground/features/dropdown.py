@@ -11,7 +11,7 @@ from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression, ClientState, PageState, field
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 
 PATH = "/dropdown"
@@ -108,13 +108,6 @@ def build_preview(state: DropdownPlayground) -> dict:
     if state.visible == "off":
         kwargs["visible"] = False
     return kwargs
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 @refreshable
@@ -683,7 +676,7 @@ def page() -> None:
                     bound = DropdownClient(key="binding_only")
                     with ui.hstack(align="center", gap="md",
                                    classes="min-h-32"):
-                        ui.switch(checked=bound.open)
+                        ui.switch(label="open", checked=bound.open)
                         with ui.dropdown(
                             trigger=ui.button("Anchor",
                                               variant="outline"),
@@ -718,7 +711,7 @@ def page() -> None:
                     both = DropdownClient(key="both")
                     with ui.hstack(align="center", gap="md",
                                    classes="min-h-32"):
-                        ui.switch(checked=both.open)
+                        ui.switch(label="open", checked=both.open)
                         with ui.dropdown(
                             trigger=ui.button("Anchor",
                                               variant="outline"),

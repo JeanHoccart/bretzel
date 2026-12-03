@@ -17,9 +17,8 @@ by the actions that touch it. ``bretzel check`` notes the shape
   (``X-Bretzel-Zone-Hashes``, sent or kept quiet alike — the render is
   paid either way) whose root is hidden once the swap has landed.
 
-Measured on Orga: half of a 338 KB page hidden by the shell's
-``Disposition``, and the compact thread list redrawn at every opened
-thread, panel closed.
+What it catches: a shell whose ``Disposition`` keeps half its page
+hidden, and a compact list redrawn at every action, panel closed.
 """
 
 from __future__ import annotations

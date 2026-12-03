@@ -225,8 +225,9 @@ class TestBindings:
                                 field_name="locked", value=False)
         out = _html(value=dt.time(9, 0), disabled=binding)
         # Le wrapper est un <div> : ``disabled`` n'y ferait rien. Il doit
-        # atterrir sur le champ, le × et le trigger.
-        assert out.count("bz-attr:disabled") == 3
+        # atterrir sur le champ, le ×, le trigger et le porteur caché (qui,
+        # actif, posterait la valeur d'un champ désactivé).
+        assert out.count("bz-attr:disabled") == 4
 
     @pytest.mark.parametrize("prop", ["min", "max", "step"])
     def test_a_binding_on_a_static_prop_raises(self, prop: str) -> None:

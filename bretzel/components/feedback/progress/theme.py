@@ -38,11 +38,13 @@ PROGRESS_THEME: dict[str, Any] = {
         "label": "text-xs text-muted tabular-nums shrink-0",
     },
     # Track height per size — the fill follows the track via ``h-full``.
+    # Keyed by slot: ``compose_class("track")`` lays it, and an app's
+    # ``slots={"track": "h-[6px]"}`` is merged over it.
     "sizes": {
-        "xs": "h-1",
-        "sm": "h-1.5",
-        "md": "h-2",
-        "lg": "h-3",
-        "xl": "h-4",
+        "xs": {"track": "h-1"},
+        "sm": {"track": "h-1.5"},
+        "md": {"track": "h-2"},
+        "lg": {"track": "h-3"},
+        "xl": {"track": "h-4"},
     },
 }

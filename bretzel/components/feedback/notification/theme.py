@@ -103,6 +103,9 @@ NOTIFICATION_THEME: dict[str, Any] = {
         ),
         "title": "font-semibold text-sm leading-tight",
         "message": "text-sm leading-snug break-words",
+        # The toast's one action (``on_action=``): a word
+        # before the dismiss cross.
+        "action": "shrink-0 rounded-selector px-2 py-1 text-sm font-semibold text-primary hover:bg-hover",
         "dismiss": (
             "shrink-0 inline-flex items-center justify-center "
             "rounded-selector p-1 text-faint hover:bg-hover "

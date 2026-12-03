@@ -26,6 +26,7 @@ from bretzel.server.crypto import (
     PURPOSE_AUTH,
     PURPOSE_CSRF,
     PURPOSE_SESSION,
+    PURPOSE_ZONE,
     derive_key,
 )
 from bretzel.state.persistence.redis import SCHEMES as REDIS_SCHEMES
@@ -163,6 +164,7 @@ class BretzelConfig:
     _auth_key: bytes = field(init=False, repr=False, compare=False, default=b"")
     _csrf_key: bytes = field(init=False, repr=False, compare=False, default=b"")
     _session_key: bytes = field(init=False, repr=False, compare=False, default=b"")
+    _zone_key: bytes = field(init=False, repr=False, compare=False, default=b"")
 
     # ── Persistence + scaling ─────────────────────────────────────────
     # Where the server states live. ``None``: in memory, until the process
@@ -573,6 +575,7 @@ class BretzelConfig:
         object.__setattr__(self, "_auth_key", derive_key(self.secret_key, PURPOSE_AUTH))
         object.__setattr__(self, "_csrf_key", derive_key(self.secret_key, PURPOSE_CSRF))
         object.__setattr__(self, "_session_key", derive_key(self.secret_key, PURPOSE_SESSION))
+        object.__setattr__(self, "_zone_key", derive_key(self.secret_key, PURPOSE_ZONE))
 
     # ── Helpers ───────────────────────────────────────────────────────
 

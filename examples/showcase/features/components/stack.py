@@ -57,8 +57,7 @@ def wrapping() -> None:
 
 
 def filter_bar() -> None:
-    with ui.hstack(gap="md", wrap=True, grow="16rem", align="end",
-                   classes="w-full"):
+    with ui.grid(min_col="16rem", gap="md", classes="w-full"):
         with ui.form_field(label="Search"):
             ui.input(placeholder="Name, email or company", icon_left="search")
         with ui.form_field(label="Plan"):
@@ -67,6 +66,14 @@ def filter_bar() -> None:
         with ui.form_field(label="Country"):
             ui.select(options=["Anywhere", "France", "Germany", "Spain"],
                       value="Anywhere")
+
+
+def push_to_the_end() -> None:
+    with ui.hstack(align="center", classes="w-full"):
+        ui.text("Ticket #42", weight="medium")
+        ui.badge("Open", variant="soft", color="success")
+        ui.spacer()
+        ui.button("Close", variant="outline", size="sm")
 
 
 def responsive() -> None:
@@ -82,7 +89,7 @@ def responsive() -> None:
 
 
 def page() -> None:
-    page_header(("vstack", "hstack", "flex"), "Stack & flex", SUMMARY)
+    page_header(("vstack", "hstack", "flex", "spacer"), "Stack & flex", SUMMARY)
     example("A vertical list", vertical, uses=[tile],
             note="ui.vstack puts its children one under the other, with a "
                  "gap from the theme's spacing scale.")
@@ -95,8 +102,11 @@ def page() -> None:
             note="wrap=True sends the overflow to the next line instead of "
                  "squeezing the tags.")
     example("A filter bar that shares the width", filter_bar, full=True,
-            note="grow=\"16rem\" gives each field a 16rem basis, then shares "
-                 "what is left; below that they wrap.")
+            note="ui.grid(min_col=\"16rem\") gives each field at least 16rem, "
+                 "shares what is left, and wraps below that.")
+    example("Push to the end of the line", push_to_the_end, full=True,
+            note="ui.spacer() takes the room the others leave: what follows "
+                 "lands at the right edge.")
     example("Change direction with the window", responsive, full=True,
             note="ui.flex takes a breakpoint dict: a column on a phone, a "
                  "row from md upwards.")

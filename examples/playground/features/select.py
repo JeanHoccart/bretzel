@@ -13,7 +13,7 @@ from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression, ClientState, PageState, field
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 
 PATH = "/select"
@@ -162,13 +162,6 @@ def build_preview(state: SelectPlayground):
         kwargs["on_change"] = [playground_change_handler,
                                _CLIENT_CHANGE_EXPR]
     return ui.select(FRUITS, **kwargs)
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 @refreshable

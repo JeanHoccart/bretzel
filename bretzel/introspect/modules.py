@@ -190,6 +190,7 @@ _RENDER: dict[str, str] = {
     # the element fingerprints that let a zone ship only what changed.
     "ZoneMaps": "refresh a region",
     "RowMemo": "refresh a region",
+    "ZoneNesting": "refresh a region",
     "RefreshableHandle": "refresh a region",
     # Public for the server layer, which owns one per app.
     "ZoneRegistry": "refresh a region",
@@ -289,6 +290,7 @@ _RUNTIME: dict[str, str] = {
     "ROUTE_THEME_CSS": "runtime route",
     "ROUTE_STYLE_CSS": "runtime route",
     "ROUTE_ICONS": "runtime route",
+    "ROUTE_FONTS": "runtime route",
     "ROUTE_VENDOR": "runtime route",
     "is_public_asset_path": "runtime route",
     "ROUTE_ACTION": "runtime route",

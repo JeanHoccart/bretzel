@@ -24,6 +24,11 @@ list it opens on click; here the list is only a help, shown while typing.
   whole value must match). An invalid value is still ADDED, in red, the
   reason in its tooltip — it is the app that refuses it, at send time.
 
+Out of focus, tags that would take more than one line fold into one line
+— « Sophie Martin, Laura Petit and 5 more » — and unfold when the field
+takes the focus again. A field with an invalid tag never folds: the red
+must stay in sight.
+
 Typing: Enter, Tab, ``;`` and ``,`` turn what is typed into a tag (Enter
 and Tab take the highlighted suggestion first); pasting
 ``a@x.fr; b@y.fr`` makes two; leaving the field keeps what was typed. The
@@ -53,11 +58,13 @@ from bretzel.components.base.class_composition import merge_app_classes
 from bretzel.components.base.commands import ValueCommands
 from bretzel.components.base.field_wiring import (
     hidden_carrier_attrs,
+    name_from_placeholder,
     relocate_aria,
     relocate_handlers,
     trigger_event,
 )
 from bretzel.components.base.focus import FocusCommands
+from bretzel.components.base.nodes import stamp_display_none
 from bretzel.components.base.overlay_wiring import anchored_dismiss_init, anchored_panel
 from bretzel.components.base.scope_wiring import bool_attr, scope_literal
 from bretzel.components.feedback.badge.theme import BADGE_THEME
@@ -73,6 +80,7 @@ from bretzel.components.primitives.icon import Icon
 from bretzel.core.text import fold
 from bretzel.core.tree import Element, Node
 from bretzel.render import template, text
+from bretzel.render.texts import PLURAL_FORMS, TextsError
 
 
 class TagsInput(ValueCommands, FocusCommands, Component):
@@ -213,6 +221,7 @@ class TagsInput(ValueCommands, FocusCommands, Component):
             fields={
                 "open": "false", "query": "''", "_highlight": "-1",
                 "_selected": "''", "_said": "''",
+                "_inside": "false", "_folded": "false", "_summary": "''",
                 # Never seeded by the server: a field whose server value
                 # moves is re-adopted at the next refresh, and a search
                 # would wipe the names of the tags already picked.
@@ -226,6 +235,7 @@ class TagsInput(ValueCommands, FocusCommands, Component):
                     "invalid": text("tags_input.invalid"),
                     "added": template("tags_input.added"),
                     "removed": template("tags_input.removed"),
+                    "more": _plural_templates("tags_input.more"),
                 }, ensure_ascii=False),
             },
         )
@@ -255,6 +265,7 @@ class TagsInput(ValueCommands, FocusCommands, Component):
             input_attrs["bz-attr:placeholder"] = (
                 f"_picked().length ? '' : {json.dumps(placeholder, ensure_ascii=False)}")
             input_attrs["placeholder"] = "" if initial else placeholder
+            name_from_placeholder(input_attrs, to_input, placeholder)
         if disabled:
             input_attrs["disabled"] = True
         # The component's own ``blur`` / ``focus`` / ``input`` first, then
@@ -272,8 +283,17 @@ class TagsInput(ValueCommands, FocusCommands, Component):
             "bz-ref": "bztrigger",
             "bz-on:click": "$refs.bzinput && $refs.bzinput.focus()",
         }
+        summary_attrs: dict[str, Any] = {
+            "class": self.compose_class("summary"), "aria-hidden": "true",
+            "bz-show": "_folded", "bz-text": "_summary",
+        }
+        stamp_display_none(summary_attrs)
+        summary = Element(tag="span", attrs=summary_attrs, children=())
+        folded = json.dumps(self.compose_class("tags_row_folded"))
         trigger = Element(tag="div", attrs=trigger_attrs, children=(
-            Element(tag="div", attrs={"class": self.compose_class("tags_row")},
+            summary,
+            Element(tag="div", attrs={"class": self.compose_class("tags_row"),
+                                      "bz-class": f"_folded ? {folded} : ''"},
                     children=(tags, Element(tag="input", attrs=input_attrs, children=()))),
         ))
 
@@ -317,6 +337,13 @@ class TagsInput(ValueCommands, FocusCommands, Component):
         root_attrs["bz-init"] = "_remember(); " + anchored_dismiss_init("open")
         root_attrs["bz-on:bz-set"] = "_setValue($event.detail.value)"
         root_attrs["bz-on:bz-add"] = "_add(String($event.detail.value))"
+        # Out of focus, the tags fold into one line when they would take
+        # more — measured after each change of the value or of the focus.
+        root_attrs["bz-on:focusin"] = "_inside = true"
+        root_attrs["bz-on:focusout"] = "if (!$el.contains($event.relatedTarget)) _inside = false"
+        folding = "_fold($el, _inside, _picked().length)"
+        root_attrs["bz-effect"] = (f"{root_attrs['bz-effect']}; {folding}"
+                                   if root_attrs.get("bz-effect") else folding)
         return Element(tag=self._tag, attrs=root_attrs,
                        children=(*hidden_nodes, trigger, panel, live))
 
@@ -351,9 +378,22 @@ class TagsInput(ValueCommands, FocusCommands, Component):
             Element(tag="span", attrs={"class": "truncate", "bz-text": "_labelOf(v)"}, children=()),
             remove,
         ))
-        return Element(tag="div", attrs={"class": "contents", "role": "list"}, children=(
+        return Element(tag="div", attrs={"class": "contents", "role": "list",
+                                          "data-bz-tags": ""}, children=(
             Element(tag="template", attrs={"bz-for": "v in _picked() :key=v"}, children=(tag,)),
         ))
+
+
+def _plural_templates(key: str) -> dict[str, str]:
+    """Each form of a counted sentence the page's table has, for the
+    browser to pick with the count it knows (``Intl.PluralRules``)."""
+    forms: dict[str, str] = {}
+    for form in PLURAL_FORMS:
+        try:
+            forms[form] = template(f"{key}_{form}")
+        except TextsError:
+            continue
+    return forms
 
 
 __all__ = ["TagsInput"]

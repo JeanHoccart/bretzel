@@ -38,7 +38,7 @@ from bretzel.runtime.protocol import (
     DATA_SUBSCRIBE_URL,
 )
 from bretzel.state import AppState, PageState, field
-from tests._session import session_of
+from tests._session import session_of, zones_header
 from tests.integration.server._refetch import refetch_url
 
 _SECRET = "x" * 32
@@ -214,7 +214,7 @@ class TestBroadcastFanout:
             # The broker is wired during lifespan startup — capture it
             # INSIDE the ``with`` so it is the same instance the action uses.
             broker = _app.sse_broker
-            client.get("/")  # renders the zone → subscribes the actor session
+            html = client.get("/").text  # renders the zone → subscribes the actor session
             actor = session_of(client)
             # Simulate a SECOND tab of the actor's session (conn 101) and a
             # DIFFERENT browser / session (conn 202), each with a live queue.
@@ -228,7 +228,7 @@ class TestBroadcastFanout:
             sig = sign_action(_app.config._action_key, action_id, "", session_id=session_of(client))
             resp = client.post(
                 f"/_bretzel/action/{action_id}",
-                headers={"X-Bz-Sig": sig},
+                headers={"X-Bz-Sig": sig, **zones_header(html)},
                 data={"_args": ""},
             )
         # Actor got a local OOB swap (200) ; the second tab AND the other

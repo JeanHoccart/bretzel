@@ -64,6 +64,7 @@
         duration_ms: typeof opts.duration_ms === "number" ? opts.duration_ms : 4000,
         dismissible: opts.dismissible !== false,
         icon: icon,
+        action: opts.action && (opts.action.url || opts.action.run) ? opts.action : null,
       };
     }
 
@@ -83,6 +84,29 @@
           }, toast.duration_ms);
         }
         return toast.id;
+      },
+
+      // The toast's action: posted as a button posts it — htmx, with the
+      // button as the source. The signature is set on the button now, not
+      // in the six stacks' markup: the bridge reads it from the source
+      // (``data-bz-sig`` / ``data-bz-ts``), and the response lands in the
+      // sink like any action's. Then the toast goes.
+      act(t, el) {
+        const action = t.action;
+        if (!action) return;
+        // The client part, evaluated as a directive would be, on the button.
+        if (action.run) $bz._evaluate(el, action.run);
+        if (action.url && window.htmx) {
+          el.setAttribute("data-bz-sig", action.sig);
+          el.setAttribute("data-bz-ts", action.ts || "");
+          window.htmx.ajax("POST", action.url, {
+            source: el,
+            values: { _args: action.args },
+            target: "#__SINK_ID__",
+            swap: "innerHTML",
+          });
+        }
+        this.dismiss(t.id);
       },
 
       dismiss(id) {

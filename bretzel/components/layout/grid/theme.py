@@ -28,7 +28,7 @@ GRID_THEME: dict[str, Any] = {
     #: grid to ONE column while the container has not moved. ``auto-fit``
     #: reads the real room, so it does not have that offset.
     #:
-    #: A CLOSED table, like ``grows``: each value is a WHOLE class, hence
+    #: A CLOSED table: each value is a WHOLE class, hence
     #: visible to the production Tailwind compiler. A width assembled in
     #: an f-string would render identical HTML in dev and no rule at all
     #: in prod.

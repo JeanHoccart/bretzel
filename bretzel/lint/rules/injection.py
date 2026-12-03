@@ -27,6 +27,7 @@ import ast
 
 from bretzel.lint.corpus import Module
 from bretzel.lint.report import Finding
+from bretzel.lint.rules._app_calls import ui_name
 
 RULE = "non-literal-html"
 
@@ -47,13 +48,7 @@ def check(module: Module) -> list[Finding]:
     for node in module.nodes:
         if not isinstance(node, ast.Call):
             continue
-        func = node.func
-        if not (
-            isinstance(func, ast.Attribute)
-            and func.attr == "html"
-            and isinstance(func.value, ast.Name)
-            and func.value.id == "ui"
-        ):
+        if ui_name(node) != "html":
             continue
         argument = node.args[0] if node.args else None
         if argument is None:
@@ -72,8 +67,8 @@ def check(module: Module) -> list[Finding]:
                 hint=(
                     "Sanitise (bleach/nh3) first, or go through "
                     "`ui.markdown`, which escapes embedded HTML and rewrites "
-                    "dangerous URLs. If the value is safe, say so in a "
-                    "comment at the call site."
+                    "dangerous URLs. If the value is safe, say so at the "
+                    "call site: `# bretzel: allow non-literal-html — <why>`."
                 ),
             )
         )

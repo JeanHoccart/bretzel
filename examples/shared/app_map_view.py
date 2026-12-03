@@ -24,6 +24,8 @@ each symbol's file. The routes badge is clickable → the table.
 
 from __future__ import annotations
 
+import json
+
 from bretzel import refreshable, ui
 from bretzel.render import maybe_current_context
 from bretzel.server import AppGraph, describe_app
@@ -309,10 +311,13 @@ def row(node, m: MapUI, hover: tuple[list[str], list[str]], *,
     direct, via = hover
     with ui.hstack(gap="none", align="center", classes="w-full"):
         if chevron_key:
-            shut = f"{_CLOSED}.includes(' {chevron_key} ')"
+            # The key goes in as a JS literal (json.dumps), outside any quotes.
+            padded = json.dumps(f" {chevron_key} ")
+            trailing = json.dumps(f"{chevron_key} ")
+            shut = f"{_CLOSED}.includes({padded})"
             toggle = (f"{_CLOSED} = {shut} ? "
-                      f"{_CLOSED}.replace(' {chevron_key} ', ' ') : "
-                      f"{_CLOSED} + '{chevron_key} '")
+                      f"{_CLOSED}.replace({padded}, ' ') : "
+                      f"{_CLOSED} + {trailing}")
             # Unfolded/folded state with NO ambiguity: two glyphs
             # toggled by ``visible`` (bz-show) — open = chevron down (v),
             # folded = chevron right (>). Robust: both are in the DOM, no
@@ -324,11 +329,13 @@ def row(node, m: MapUI, hover: tuple[list[str], list[str]], *,
                         visible=m.closed.contains(f" {chevron_key} ").not_())
                 ui.icon("chevron-right", color="muted", size="sm",
                         visible=m.closed.contains(f" {chevron_key} "))
-            ui.button(chev, variant="ghost", size="xs", on_click=toggle,
-                      classes="h-7 w-7 p-0 min-w-0 shrink-0 justify-center")
+            # ``sm``, the step of the name beside it: one height on the row.
+            ui.button(chev, variant="ghost", size="sm", on_click=toggle,
+                      classes="h-8 w-8 p-0 min-w-0 shrink-0 justify-center",
+                      attrs={"aria-label": f"Fold {chevron_key.strip()}"})
         else:
-            # inline-block : un <span> inline ignore w-7 (bug d'alignement).
-            ui.text("", classes="inline-block w-7 shrink-0")
+            # inline-block : un <span> inline ignore w-8 (bug d'alignement).
+            ui.text("", classes="inline-block w-8 shrink-0")
         ui.button(
             node.name,
             variant="ghost", size="sm", color="text",

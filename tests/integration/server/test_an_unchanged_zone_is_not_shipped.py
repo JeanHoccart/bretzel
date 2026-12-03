@@ -9,7 +9,8 @@ DIFFÉRENT coûte toujours ses 9,4 Ko, et c'est normal — tout y change.
 Le serveur ne stocke RIEN. L'empreinte de référence vient du client, qui
 porte le HTML en question : il la reçoit dans
 :data:`~bretzel.runtime.protocol.HEADER_ZONE_HASHES` et la représente
-dans :data:`~bretzel.runtime.protocol.HEADER_ZONES`, en ``id:empreinte``.
+dans :data:`~bretzel.runtime.protocol.HEADER_ZONES`, en ``id~preuve:empreinte``
+(la preuve est celle que le serveur a posée sur la zone ; ``_agir`` la pose).
 
 ⚠️ **Le test qui compte le plus est**
 :func:`test_a_zone_that_changed_is_shipped_even_with_a_stale_hash`.
@@ -29,7 +30,7 @@ from bretzel import Bretzel, page, refreshable, ui
 from bretzel.runtime.protocol import HEADER_ZONE_HASHES, HEADER_ZONES
 from bretzel.server.handlers import encode_action_id, sign_action
 from bretzel.state import SessionState, field
-from tests._session import session_of
+from tests._session import proven, session_of
 
 _SECRET = "x" * 32
 
@@ -61,6 +62,8 @@ def toucher_sans_rien_changer() -> None:
 
 def _agir(client: TestClient, quoi, entetes: dict[str, str]):
     action_id = encode_action_id(quoi)
+    if HEADER_ZONES in entetes:
+        entetes = {**entetes, HEADER_ZONES: proven(client, entetes[HEADER_ZONES])}
     sig = sign_action(_app.config._action_key, action_id, "", session_id=session_of(client))
     reponse = client.post(
         f"/_bretzel/action/{action_id}",

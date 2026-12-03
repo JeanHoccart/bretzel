@@ -9,6 +9,12 @@ who reads and writes each topic.
 A write is a ``@writes(TOPIC)`` or a ``refresh(TOPIC)``, including one in a
 ``for topic in (A, B): refresh(topic)``. A topic handed around as an argument
 is out of reach: it would take real data flow.
+
+A topic is the one its module declares, not a spelling: two features each
+declaring ``CHANGES`` have two topics. A name is followed to its
+declaration through the imports (``bretzel.lint.symbols``); one that
+cannot be followed (``writes.CHANGES``) counts for every topic so named —
+a missed fault rather than a false one.
 """
 
 from __future__ import annotations
@@ -20,20 +26,28 @@ from pathlib import Path
 
 from bretzel.lint.corpus import Module, current, derived
 from bretzel.lint.report import Finding
+from bretzel.lint.symbols import Symbols, symbols
 
 RULE = "topic-half-wired"
 
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+#: The calls through which a module touches a topic.
+_TOUCHING = frozenset({"reads", "writes", "refresh"})
 
 
 @dataclass
 class TopicUses:
     """Where one topic is declared, and the functions touching it."""
 
+    name: str
     path: Path
     line: int
     readers: set[str] = field(default_factory=set)
     writers: set[str] = field(default_factory=set)
+
+
+#: A topic is its declaring module and its name there.
+type TopicKey = tuple[Path, str]
 
 
 def _name(node: ast.expr) -> str | None:
@@ -44,8 +58,8 @@ def _name(node: ast.expr) -> str | None:
     return None
 
 
-def _declared(found: Sequence[Module]) -> dict[str, TopicUses]:
-    topics: dict[str, TopicUses] = {}
+def _declared(found: Sequence[Module]) -> dict[TopicKey, TopicUses]:
+    topics: dict[TopicKey, TopicUses] = {}
     for module in found:
         for stmt in module.tree.body:
             if (
@@ -55,19 +69,9 @@ def _declared(found: Sequence[Module]) -> dict[str, TopicUses]:
                 and isinstance(stmt.value, ast.Call)
                 and _name(stmt.value.func) == "Topic"
             ):
-                topics[stmt.targets[0].id] = TopicUses(module.path, stmt.lineno)
+                name = stmt.targets[0].id
+                topics[(module.resolved, name)] = TopicUses(name, module.path, stmt.lineno)
     return topics
-
-
-def _aliases(module: Module) -> dict[str, str]:
-    """``{local name: original name}`` for ``from x import A as B``."""
-    return {
-        alias.asname: alias.name
-        for node in module.nodes
-        if isinstance(node, ast.ImportFrom)
-        for alias in node.names
-        if alias.asname
-    }
 
 
 def _loops(func: ast.AST) -> dict[str, list[ast.expr]]:
@@ -81,23 +85,36 @@ def _loops(func: ast.AST) -> dict[str, list[ast.expr]]:
     }
 
 
-def _note(
-    topics: dict[str, TopicUses], aliases: dict[str, str], expr: ast.expr, side: str, label: str
-) -> None:
-    name = _name(expr)
-    name = aliases.get(name, name) if name else None
-    if name in topics:
-        getattr(topics[name], side).add(label)
-
-
-def topics_in(found: Sequence[Module]) -> dict[str, TopicUses]:
-    """Every topic declared in ``found``, with what reads and writes it."""
+def topics_in(found: Sequence[Module], index: Symbols | None = None
+              ) -> dict[TopicKey, TopicUses]:
+    """Every topic declared in ``found``, with what reads and writes it.
+    ``index`` resolves the names: the pass's, or one built on ``found``."""
     topics = _declared(found)
     if not topics:
         return {}
+    index = index or Symbols(found)
+    by_name: dict[str, list[TopicKey]] = {}
+    for key in topics:
+        by_name.setdefault(key[1], []).append(key)
+
+    def keys(module: Module, expr: ast.expr) -> list[TopicKey]:
+        if isinstance(expr, ast.Name):
+            origin = index.origin(module, expr.id)
+            if origin is not None:
+                key = (origin[0].resolved, origin[1])
+                return [key] if key in topics else []
+            name: str | None = index.imported(module, expr.id)
+        else:
+            name = _name(expr)
+        return by_name.get(name, []) if name else []
+
+    def note(module: Module, expr: ast.expr, side: str, label: str) -> None:
+        for key in keys(module, expr):
+            getattr(topics[key], side).add(label)
 
     for module in found:
-        aliases = _aliases(module)
+        if not any(word in module.source for word in _TOUCHING):
+            continue  # most modules touch no topic: not even walked
         for func in module.nodes:
             if not isinstance(func, _FUNCTIONS):
                 continue
@@ -107,24 +124,26 @@ def topics_in(found: Sequence[Module]) -> dict[str, TopicUses]:
                     if kind in ("reads", "writes"):
                         side = "readers" if kind == "reads" else "writers"
                         for arg in decorator.args:
-                            _note(topics, aliases, arg, side, func.name)
-            loops = _loops(func)
-            for node in ast.walk(func):
-                if isinstance(node, ast.Call) and _name(node.func) == "refresh" and node.args:
-                    arg = node.args[0]
-                    walked = loops.get(arg.id, [arg]) if isinstance(arg, ast.Name) else [arg]
-                    for expr in walked:
-                        _note(topics, aliases, expr, "writers", func.name)
+                            note(module, arg, side, func.name)
+            refreshes = [node for node in ast.walk(func) if isinstance(node, ast.Call)
+                         and _name(node.func) == "refresh" and node.args]
+            loops = _loops(func) if refreshes else {}
+            for node in refreshes:
+                arg = node.args[0]
+                walked = loops.get(arg.id, [arg]) if isinstance(arg, ast.Name) else [arg]
+                for expr in walked:
+                    note(module, expr, "writers", func.name)
     return topics
 
 
 def check(module: Module) -> list[Finding]:
     """The topics declared here that one side of the app never touches."""
-    uses = derived(f"{RULE}.uses", lambda: topics_in(current()))
+    uses = derived(f"{RULE}.uses", lambda: topics_in(current(), symbols()))
     findings: list[Finding] = []
-    for name, use in uses.items():
+    for use in uses.values():
         if use.path != module.path or (use.readers and use.writers):
             continue
+        name = use.name
         if use.readers:
             message = (
                 f"`{name}` is read by {', '.join(sorted(use.readers))}, and nothing "

@@ -14,6 +14,7 @@ the chart picks from its theme palette in declaration order.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
@@ -192,11 +193,28 @@ def gap_y(value: Any) -> float | None:
     return _y(value, True)
 
 
+def finite(value: Any) -> float:
+    """``float(value)``, refusing ``NaN`` and the infinities.
+
+    ``float()`` takes them, and they went on into the drawing: ``nan`` in a
+    path, a bar's ``y``, a literal of a ``bz-*`` expression (a broken curve
+    and a ``ReferenceError`` at each hover), or a 500 for the whole page
+    when one came first (``math.floor(nan)``). The one door every value of
+    a chart goes through."""
+    number = float(value)
+    if not math.isfinite(number):
+        # A ``ValueError`` too: the callers that catch one turn it into
+        # their ``bad_point``, which names the point.
+        raise ComponentUsageError(f"{value!r} is not a finite number — None is a hole.")
+    return number
+
+
 def _y(value: Any, allow_gaps: bool) -> float | None:
-    """A y as a number, or ``None`` — a hole — where holes are allowed."""
-    if value is None and allow_gaps:
+    """A y as a number, or ``None`` — a hole — where holes are allowed.
+    ``NaN`` is the missing value of pandas and numpy: a hole too."""
+    if allow_gaps and (value is None or (isinstance(value, float) and math.isnan(value))):
         return None
-    return float(value)
+    return finite(value)
 
 
 def _pair_shape(allow_gaps: bool) -> str:
@@ -271,7 +289,16 @@ def _auto_date_format(span_seconds: float):
         # « 14h30 »); ``strftime`` is only the fallback before it starts.
         stamp = moment.isoformat(timespec="minutes")
         return Localized(moment.strftime(fmt), f"$bz.dates.axis('{stamp}', '{style}')")
+    # Chosen by the chart, not the caller: the axis may name months when
+    # its ticks fall on them (``month_label``).
+    _fmt_date.automatic = True
     return _fmt_date
+
+
+def month_label(moment: datetime) -> Localized:
+    """A tick on the first of a month, named by its month (« Oct 2025 »)."""
+    stamp = moment.isoformat(timespec="minutes")
+    return Localized(moment.strftime("%b %Y"), f"$bz.dates.axis('{stamp}', 'month')")
 
 
 def as_date_formatter(fn):
@@ -289,6 +316,7 @@ def as_date_formatter(fn):
     def _wrapped(ts: float) -> str:
         out = fn(datetime.fromtimestamp(ts))
         return out if isinstance(out, Localized) else str(out)
+    _wrapped.automatic = getattr(fn, "automatic", False)
     return _wrapped
 
 

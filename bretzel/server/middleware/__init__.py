@@ -2,6 +2,10 @@
 
 Inbound order (outermost → innermost):
 
+- :class:`CompressionMiddleware <.compression.CompressionMiddleware>` —
+  gzip on the way back, outside everything else; a request for a stream
+  (``Accept: text/event-stream``) goes straight through, with no
+  compressor kept alive as long as the page.
 0. :class:`SecurityHeadersMiddleware <.security.SecurityHeadersMiddleware>`
    — sets the security headers on the response on the way back. The
    outermost of the five so as to cover what the layers below produce on

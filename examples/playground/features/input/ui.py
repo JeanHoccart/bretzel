@@ -23,7 +23,7 @@ from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 from examples.playground.features.input.logic import (
     clear_log,
@@ -46,13 +46,6 @@ from examples.playground.features.input.state import (
     InputEvents,
     InputPlayground,
 )
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 # client expression used when ``on_change_mode`` requests the client
@@ -369,7 +362,7 @@ def page() -> None:
                     with ui.vstack(gap="sm"):
                         ui.input(placeholder="enabled")
                         ui.input(placeholder="disabled", disabled=True)
-                        ui.input(value="readonly value", readonly=True)
+                        ui.input(value="readonly value", readonly=True, attrs={"aria-label": 'State flags'})
                         ui.input(placeholder="required", required=True)
 
                     ui.heading("Icon overlays", level=3)
@@ -398,7 +391,7 @@ def page() -> None:
                         ui.input(placeholder="tape quelque chose…",
                                  clearable=True)
                         ui.input(value='already filled', clearable=True,
-                                 icon_left="search")
+                                 icon_left="search", attrs={"aria-label": 'clearable (type, then the cross)'})
                         ui.input(prefix="@", clearable=True,
                                  placeholder='with a prefix')
 
@@ -500,11 +493,12 @@ def page() -> None:
 
                     ui.heading("Very long value (overflow scroll)", level=3)
                     with ui.hstack():
-                        ui.input(value="A" * 200, placeholder="")
+                        ui.input(value="A" * 200, placeholder="",
+                                 attrs={"aria-label": "Very long value"})
 
                     ui.heading("Emoji + multi-script value", level=3)
                     with ui.hstack():
-                        ui.input(value="Ship 🚀 — שלום — 中文")
+                        ui.input(value="Ship 🚀 — שלום — 中文", attrs={"aria-label": 'Emoji + multi-script value'})
 
                     ui.heading("HTML-special chars (XSS escape)", level=3)
                     ui.text(
@@ -514,7 +508,7 @@ def page() -> None:
                         color="muted", size="xs",
                     )
                     with ui.hstack():
-                        ui.input(value="<script>alert(1)</script>")
+                        ui.input(value="<script>alert(1)</script>", attrs={"aria-label": 'HTML-special chars (XSS escape)'})
 
                     ui.heading("All HTML5 validation attrs combined",
                                level=3)
@@ -539,7 +533,7 @@ def page() -> None:
                     ui.heading("Readonly + value (no edit but submits)",
                                level=3)
                     with ui.hstack():
-                        ui.input(value="locked content", readonly=True)
+                        ui.input(value="locked content", readonly=True, attrs={"aria-label": 'Readonly + value (no edit but submits)'})
 
             with ui.card():
                 with ui.vstack():
@@ -655,7 +649,7 @@ def page() -> None:
                     with ui.flex(justify="center", align="center"):
                         ui.input(value=client.value,
                                   disabled=client.disabled,
-                                  readonly=client.readonly)
+                                  readonly=client.readonly, attrs={"aria-label": 'Client playground'})
 
                     ui.divider()
 
@@ -666,7 +660,7 @@ def page() -> None:
                         serialize_html(
                             ui.input(value=client.value,
                                       disabled=client.disabled,
-                                      readonly=client.readonly)
+                                      readonly=client.readonly, attrs={"aria-label": 'Client playground'})
                         ),
                     )
 

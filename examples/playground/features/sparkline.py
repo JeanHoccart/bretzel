@@ -14,7 +14,7 @@ from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import PageState, field, form_value
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 
 PATH = "/sparkline"
@@ -74,7 +74,11 @@ def server_changed(state: SparklinePlayground) -> None:
 def shuffle_data() -> None:
     state = SparklinePlayground()
     rng = random.Random()
-    state.shuffled = [rng.randint(0, 20) for _ in range(rng.randint(8, 14))]
+    # As many points as the series shown: a path glides from one shape to
+    # another only when both have the same commands — a point more or less
+    # and the browser jumps, which is not the update this button shows.
+    shown = state.shuffled or DATA_PRESETS.get(state.dataset, SAMPLE)
+    state.shuffled = [rng.randint(0, 20) for _ in shown]
 
 
 def parse_extra_attrs(blob: str) -> dict:
@@ -115,13 +119,6 @@ def build_preview(state: SparklinePlayground):
         kwargs["visible"] = False
     data = state.shuffled if state.shuffled else DATA_PRESETS.get(state.dataset, SAMPLE)
     return ui.sparkline(data, **kwargs)
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 @refreshable

@@ -17,7 +17,7 @@ from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression, ClientState, PageState, field
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 
 PATH = "/drawer"
@@ -112,13 +112,6 @@ def build_preview(state: DrawerPlayground) -> dict:
     if state.visible == "off":
         kwargs["visible"] = False
     return kwargs
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 @refreshable
@@ -649,7 +642,7 @@ def page() -> None:
                     )
                     bound = DrawerClient(key="binding_only")
                     with ui.hstack(align="center", gap="md"):
-                        ui.switch(checked=bound.open)
+                        ui.switch(label="open", checked=bound.open)
                         with ui.drawer(open=bound.open,
                                        title="Bound",
                                        side="right"):
@@ -681,7 +674,7 @@ def page() -> None:
                     )
                     both = DrawerClient(key="both")
                     with ui.hstack(align="center", gap="md"):
-                        ui.switch(checked=both.open)
+                        ui.switch(label="open", checked=both.open)
                         with ui.drawer(open=both.open,
                                        title="Both",
                                        side="right") as m3:

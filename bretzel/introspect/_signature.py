@@ -79,4 +79,5 @@ def describe_callable(fn: object) -> CallableInfo:
         name=getattr(fn, "__name__", repr(fn)),
         params=tuple(params),
         doc=inspect.getdoc(fn),
+        is_async=inspect.iscoroutinefunction(fn),
     )

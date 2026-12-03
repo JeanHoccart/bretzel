@@ -1,6 +1,6 @@
-"""``ui.stat`` — a key figure, its gauge drawn by its meaning (2026-11-06).
+"""``ui.stat`` — a key figure, its gauge drawn by its meaning.
 
-What is tested is the rule Jean validated: nothing picks a shape, the
+What is tested is the rule: nothing picks a shape, the
 meaning draws it. ``max=`` → a gauge; ``target=`` → the mark and the
 colour; ``good=`` → which way is better, for the objective and the
 change. And the numbers in the page's language.

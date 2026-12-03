@@ -12,6 +12,7 @@ from bretzel.theme.bridges import STEP_RULES as STEP_RULES
 from bretzel.theme.class_merge import merge_classes
 from bretzel.theme.color_scheme import ColorScheme
 from bretzel.theme.config import IconConfig, ScrollbarConfig
+from bretzel.theme.css import INTER_FACES as INTER_FACES
 from bretzel.theme.css import generate_theme_css_full as generate_theme_css_full
 from bretzel.theme.css import strip_safelist as strip_safelist
 from bretzel.theme.css import strip_scan_roots as strip_scan_roots
@@ -50,6 +51,8 @@ from bretzel.theme.tokens import (
 from bretzel.theme.tokens import (
     DEFAULT_SPACING_PX as DEFAULT_SPACING_PX,
 )
+from bretzel.theme.tokens import LIGHT_ISLAND as LIGHT_ISLAND
+from bretzel.theme.tokens import OUTSIDE_LIGHT_ISLAND as OUTSIDE_LIGHT_ISLAND
 from bretzel.theme.tokens import WASH_COLOR_NAMES as WASH_COLOR_NAMES
 from bretzel.theme.tokens import (
     AnyColor as AnyColor,
@@ -116,6 +119,10 @@ _INTERNAL = [
     "STEP_RULES",
     "NEUTRAL_STEPS",
     "WASH_COLOR_NAMES",
+    # The light island, and the files of the default font the framework serves.
+    "LIGHT_ISLAND",
+    "OUTSIDE_LIGHT_ISLAND",
+    "INTER_FACES",
 ]
 
 

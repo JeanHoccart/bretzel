@@ -27,7 +27,7 @@ DRAWER_THEME: dict[str, Any] = {
         # transition: it slides in 200 ms ease-out and back to its edge
         # in 150 ms ease-in (the why: ``overlay/dialog/theme.py``).
         "backdrop": (
-            "fixed inset-0 z-40 bg-backdrop backdrop-blur-sm "
+            "fixed inset-0 z-40 bg-backdrop "  # no blur: overlay/dialog/theme.py
             "data-[open=true]:transition-[opacity,visibility] data-[open=true]:duration-200 "
             "data-[open=false]:transition-[opacity,visibility] data-[open=false]:duration-150 "
             "data-[open=false]:ease-in "

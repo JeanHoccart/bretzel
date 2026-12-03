@@ -10,11 +10,13 @@ from collections.abc import Callable
 from typing import Any, ClassVar
 
 from bretzel.components.base import Component, reactive_prop
+from bretzel.components.base.attrs import ComponentUsageError
 from bretzel.components.base.overlay_wiring import (
     FLOATING_ALIGNS,
     FLOATING_POSITIONS,
     install_open_close_toggle,
 )
+from bretzel.components.base.scope_wiring import bound_wire_name
 
 
 class Overlay(Component):
@@ -38,9 +40,29 @@ class Overlay(Component):
         **kwargs: Any,
     ) -> None:
         super().__init__(on_open=on_open, on_close=on_close, **kwargs)
+        _refuse_a_close_the_server_never_hears(self, on_close)
         # Instance attributes, shadowing the ``open`` descriptor; after
         # ``super().__init__``, which fills ``_binding_metadata``.
         install_open_close_toggle(self)
+
+
+def _refuse_a_close_the_server_never_hears(overlay: Overlay, on_close: object) -> None:
+    """``open=`` a server field, closable in the browser, and no server
+    ``on_close=`` to write it back (a client expression does not reach the
+    server): the field keeps ``True``, and setting it again reopens
+    nothing."""
+    if on_close is not None and not isinstance(on_close, str):
+        return
+    if not overlay._reactive_values.get("dismissible") or not overlay._value_server_backed("open"):
+        return
+    named = bound_wire_name(overlay._reactive_values.get("open")) or "open"
+    raise ComponentUsageError(
+        f"ui.{type(overlay).__name__.lower()}(open={named}) without on_close=: "
+        f"Escape, the close button and a click outside close it in the browser only, "
+        f"{named} stays True on the server, and setting it to True again "
+        f"reopens nothing. Write the field back with on_close= (a handler that sets it "
+        f"to False), or pass dismissible=False."
+    )
 
 
 class ModalOverlay(Overlay):

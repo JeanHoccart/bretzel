@@ -15,12 +15,8 @@ decide for an app, and nothing else.
   (``variant="solid"``). The palette's blue, orange and jade derive a
   dark foreground while its violet derives a white one, and four discs
   side by side in two ink colours read as a mistake.
-- **Opening a card keeps the board in sight.** The shipped drawer dims
-  the page to 50 % and blurs it, right for a modal task; here one opens
-  a card to glance at it, and the board vanishing behind a blur at every
-  click read as a disturbance. ⚠️ The backdrop slot is a copy of the
-  shipped string with the dim lowered and the blur removed, so a later
-  change to that slot will not reach this app.
+- **Only colours.** Sizes, corners, the font and the drawer's backdrop are
+  Bretzel's own: one style everywhere but the gallery.
 """
 
 from bretzel.theme import Theme
@@ -46,20 +42,5 @@ THEME = Theme(
         "ocean": "#2f6fd6",
         "ember": "#c2410c",
         "pine": "#13836f",
-    },
-    shape={"box": "0.625rem", "field": "0.5rem", "selector": "0.375rem"},
-    fonts={"sans": "Inter, 'Segoe UI Variable Text', 'Segoe UI', "
-                   "system-ui, -apple-system, sans-serif"},
-    components={
-        "drawer": {
-            "slots": {
-                "backdrop": (
-                    "fixed inset-0 z-40 bg-black/25 "
-                    "transition-[opacity,visibility] duration-200 "
-                    "data-[open=false]:opacity-0 data-[open=false]:invisible "
-                    "data-[open=false]:pointer-events-none"
-                ),
-            },
-        },
     },
 )

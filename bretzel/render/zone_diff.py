@@ -139,6 +139,7 @@ from bretzel.runtime.protocol import (
     DATA_SUBSCRIBE_URL,
     DATA_ZONE,
     DATA_ZONE_HASH,
+    DATA_ZONE_PROOF,
     ROUTE_ACTION,
     SINK_ELEMENT_ID,
 )
@@ -164,10 +165,11 @@ _ADDRESSABLE = re.compile(ADDRESSABLE_ID)
 #: character no ``id`` carries.
 _POSITION = "\x1f"
 #: Not content: the signature (a function of the other attributes), the
-#: stamp itself, the refetch URL signed for the session, and the swap
-#: instruction a zone shipped as a fragment carries and the same zone
-#: rendered in its page does not.
-_IGNORED = frozenset({DATA_BZ_SIG, DATA_ZONE_HASH, DATA_SUBSCRIBE_URL, "hx-swap-oob"})
+#: stamp itself, the refetch URL and the zone's proof, both signed for
+#: the person, and the swap instruction a zone shipped as a fragment
+#: carries and the same zone rendered in its page does not.
+_IGNORED = frozenset({DATA_BZ_SIG, DATA_ZONE_HASH, DATA_SUBSCRIBE_URL, DATA_ZONE_PROOF,
+                      "hx-swap-oob"})
 #: Left out of the *loose* fingerprint: where an element is, not what it is.
 _IDS = frozenset({"id", "bz-id"})
 #: Subtrees whose ids cannot be patch targets (cf. the module docstring).

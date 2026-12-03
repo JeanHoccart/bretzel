@@ -88,9 +88,9 @@ class TestRuntimeWiring:
             with _make() as d:
                 Text("body")
             out = serialize(d.render())
-        # The root's bz-effect engages $bz.helpers.scrollLock while
-        # open and releases it on close.
-        assert "$bz.helpers.scrollLock" in out
+        # The root reports itself to $bz.helpers.modal, the stack that
+        # holds the scroll lock while a modal is open.
+        assert "$bz.helpers.modal($el" in out
 
     def test_focus_trap_on_panel(self) -> None:
         with render_isolated():

@@ -13,8 +13,10 @@
  *   autofocusMounted(els)      autofocus= on entering the page ($bz._scan)
  *   autofocusOpen(panel)       autofocus= when an anchored overlay opens
  *   escapeKey(handler, el?)    Escape, the deepest overlay first ; returns unsubscribe
- *   scrollLock()               body scroll lock w/ scrollbar compensation ;
- *                              returns unlock
+ *   modal(el, open)            report a modal root opening / closing:
+ *                              scroll lock, paint and Escape order
+ *   settleModals()             after a swap: drop the gone modals,
+ *                              repaint the layers
  *   floating(anchor, el, opts) position el relative to anchor
  *                              (fixed-position, viewport-aware flip) ;
  *                              returns dispose (stops tracking)
@@ -85,7 +87,8 @@
     requestAnimationFrame(focusFirst);
     return function dispose() {
       el.removeEventListener("keydown", onKeydown);
-      if (previous && previous.focus) previous.focus();
+      // A trigger a swap took away gives the focus to nothing.
+      if (previous && previous.isConnected && previous.focus) previous.focus();
     };
   }
 
@@ -282,6 +285,9 @@
     if (!a.el || !b.el) return (a.el ? 0 : 1) - (b.el ? 0 : 1);
     if (a.el.contains(b.el)) return 1;
     if (b.el.contains(a.el)) return -1;
+    const ma = modals.indexOf(a.el);
+    const mb = modals.indexOf(b.el);
+    if (ma >= 0 && mb >= 0) return mb - ma;
     return a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? 1 : -1;
   }
 
@@ -316,16 +322,96 @@
     });
   }
 
-  function scrollLock() {
-    const gap = window.innerWidth - document.documentElement.clientWidth;
-    const prevOverflow = document.body.style.overflow;
-    const prevPadding = document.body.style.paddingRight;
-    document.body.style.overflow = "hidden";
-    if (gap > 0) document.body.style.paddingRight = gap + "px";
+  /* ── The open modals, in opening order ─────────────────────────────
+   *
+   * The one owner of what an open modal does to the page. A dialog, a
+   * drawer, an overlay sidebar report their root when ``open`` flips
+   * (``modal_root_effect``, ``overlay_wiring.py``), and the stack derives:
+   *
+   * - the scroll lock, taken by the first open modal, given back by the
+   *   last;
+   * - the paint order: the last opened above the others, whatever their
+   *   order in the page;
+   * - the Escape order (``deeperFirst``): the last opened first.
+   *
+   * A root that leaves the document while open never reports ``false``:
+   * the bridge runs ``settleModals`` after every swap, which drops it.
+   *
+   * While the page is locked, the body takes back the scrollbar's width,
+   * published as ``--bz-scrollbar-gap`` on <html> for the app's own
+   * ``position: fixed`` elements (``classes="pe-(--bz-scrollbar-gap)"``):
+   * the framework cannot pick them, its own panels are fixed too. */
+  const modals = [];
+  let unlockPage = null;
+
+  function lockPage() {
+    const root = document.documentElement;
+    const body = document.body;
+    const gap = window.innerWidth - root.clientWidth;
+    const prevOverflow = body.style.overflow;
+    const prevPadding = body.style.paddingRight;
+    const prevGap = root.style.getPropertyValue("--bz-scrollbar-gap");
+    body.style.overflow = "hidden";
+    if (gap > 0) body.style.paddingRight = gap + "px";
+    root.style.setProperty("--bz-scrollbar-gap", Math.max(gap, 0) + "px");
     return function unlock() {
-      document.body.style.overflow = prevOverflow;
-      document.body.style.paddingRight = prevPadding;
+      body.style.overflow = prevOverflow;
+      body.style.paddingRight = prevPadding;
+      if (prevGap) root.style.setProperty("--bz-scrollbar-gap", prevGap);
+      else root.style.removeProperty("--bz-scrollbar-gap");
     };
+  }
+
+  // The layer of the ``i``-th open modal: the first keeps its theme's
+  // ``z-40`` / ``z-50``; each next one goes two steps above the one
+  // before, backdrop then container. Written inline, so a morph that
+  // rewrites the node's attributes wipes it: ``settleModals`` puts it back
+  // after every swap.
+  function layerOf(i) {
+    return i ? 50 + 2 * i : 0;
+  }
+
+  function paintLayer(el, i) {
+    const z = layerOf(i);
+    let step = 1;
+    for (const part of el.children) {
+      if (!part.hasAttribute("data-bz-overlay")) continue;
+      part.style.zIndex = z ? String(z - step) : "";
+      if (!part.getAttribute("style")) part.removeAttribute("style");
+      step = 0;
+    }
+  }
+
+  function settleModals() {
+    if (!modals.length && !unlockPage) return;
+    for (let i = modals.length - 1; i >= 0; i--) {
+      if (!modals[i].isConnected) modals.splice(i, 1);
+    }
+    modals.forEach(paintLayer);
+    if (modals.length && !unlockPage) unlockPage = lockPage();
+    else if (!modals.length && unlockPage) {
+      unlockPage();
+      unlockPage = null;
+    }
+  }
+
+  function modal(el, open) {
+    const at = modals.indexOf(el);
+    if (open && at < 0) modals.push(el);
+    else if (!open && at >= 0) {
+      modals.splice(at, 1);
+      paintLayer(el, 0);
+    }
+    settleModals();
+  }
+
+  // The layer an anchored panel opened from inside a modal takes: its
+  // modal's container's, where the tie goes to the panel (later in <body>).
+  function modalLayerOf(anchor) {
+    for (let i = modals.length - 1; i >= 0; i--) {
+      if (modals[i].contains(anchor)) return 50 + 2 * i;
+    }
+    return 50;
   }
 
   /* Close the overlay when a click lands outside `el`. Registered in
@@ -524,7 +610,7 @@
     // ``<body>``. A virtual anchor (a chart's point: a bare
     // ``getBoundingClientRect``) is in no modal.
     const inModal = typeof anchor.closest === "function" && anchor.closest('[aria-modal="true"]');
-    el.style.zIndex = inModal ? "50" : "";
+    el.style.zIndex = inModal ? String(modalLayerOf(anchor)) : "";
     position();
     window.addEventListener("scroll", position, true);
     window.addEventListener("resize", position);
@@ -593,7 +679,37 @@
       .replace(/'/g, "&#39;");
   }
 
+  // A field to type in first (a combobox's frame carries the role, its
+  // <input> takes the focus), then a trigger (a select's button).
+  var FIELD_CONTROLS = [
+    "input:not([type=hidden]):not([disabled]), select:not([disabled]), "
+      + "textarea:not([disabled]), [contenteditable=true]",
+    "button:not([disabled]), [tabindex]:not([tabindex='-1'])",
+  ];
+  // A field's label, clicked: what a native ``<label for>`` does, for the
+  // controls whose id sits on a wrapper (a date picker, a select, a number
+  // field), which a ``for=`` cannot point at. The label climbs to the
+  // nearest ancestor holding a control of its own: a box or a switch is
+  // ticked, anything else takes the focus. A label a ``for=`` already
+  // wires (``label.control``) is left to the browser — acting twice would
+  // tick a box and untick it at once.
+  function fieldLabel(event, label) {
+    if (label.control) return;
+    var target = null;
+    for (var up = label.parentElement, i = 0; up && i < 3 && !target; up = up.parentElement, i++) {
+      for (var k = 0; k < FIELD_CONTROLS.length && !target; k++) {
+        var found = up.querySelector(FIELD_CONTROLS[k]);
+        if (found && !label.contains(found)) target = found;
+      }
+    }
+    if (!target) return;
+    event.preventDefault();
+    if (target.type === "checkbox" || target.type === "radio") target.click();
+    else target.focus();
+  }
+
   $bz.helpers = {
+    fieldLabel: fieldLabel,
     escapeHtml: escapeHtml,
     focusTrap: focusTrap,
     focusIn: focusIn,
@@ -605,7 +721,8 @@
     onWindow: onWindow,
     pushUrl: pushUrl,
     urlParam: urlParam,
-    scrollLock: scrollLock,
+    modal: modal,
+    settleModals: settleModals,
     clickOutside: clickOutside,
     floating: floating,
     prefersReducedMotion: prefersReducedMotion,

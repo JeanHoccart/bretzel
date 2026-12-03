@@ -59,29 +59,4 @@ FLEX_THEME: dict[str, Any] = {
         "xl": "gap-(--bz-gap-8)",
     },
     "wrap": "flex-wrap",
-    #: ``grow=`` — how the direct children share the MAIN axis. Absent
-    #: by default: a stack that asks for nothing emits none of these
-    #: classes.
-    #:
-    #: The keys name the BASIS, not a step of the ``xs..xl`` scale. It is
-    #: deliberate: ``size="md"`` and ``grow="md"`` would have named two
-    #: unrelated things, and the reader of a call would have had no way
-    #: of telling them apart. Here ``grow="16rem"`` reads as it acts.
-    #:
-    #: A CLOSED table, and that is what makes it safe: each value is a
-    #: WHOLE class, hence visible to the production Tailwind compiler. A
-    #: basis assembled in an f-string (``f"*:basis-{n}"``) would render
-    #: identical HTML in dev and no style in prod. For a value outside
-    #: the table, it is ``classes=`` at the call site — tier 2.
-    "grows": {
-        # Strictly equal shares: the basis is zero, so the content does
-        # not weigh in the split. It is Mantine's ``<Group grow>``, and
-        # the only mode that ignores ``wrap=``.
-        "equal": "*:grow *:basis-0",
-        "12rem": "*:grow *:basis-48",
-        # The only value the repository really used: the three
-        # ``BAR_FIELD = "basis-64 grow"`` of examples/ were this one.
-        "16rem": "*:grow *:basis-64",
-        "20rem": "*:grow *:basis-80",
-    },
 }

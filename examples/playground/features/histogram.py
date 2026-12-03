@@ -13,7 +13,7 @@ from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression, ClientState, PageState, field
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 PATH = "/histogram"
 
@@ -150,13 +150,6 @@ def build_preview(state: HistogramPlayground):
     if bins and any(not bins[0] <= v <= bins[-1] for v in data):
         data = [v for v in data if bins[0] <= v <= bins[-1]]
     return ui.histogram(data, **kwargs)
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 @refreshable

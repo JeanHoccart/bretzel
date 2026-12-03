@@ -367,8 +367,8 @@ CAPABILITIES: tuple[Capability, ...] = (
         name="Render a moving list without re-rendering all of it",
         chapter="/lists",
         does=(
-            "Iterate with a stable key per item, filter client-side on "
-            "an expression, paginate — all of it while keeping each "
+            "Iterate with a stable key per item, filter client-side as "
+            "the visitor types, paginate — all of it while keeping each "
             "row's client state (a ticked box stays ticked when the list "
             "reorders)."
         ),
@@ -383,11 +383,13 @@ CAPABILITIES: tuple[Capability, ...] = (
                 ui.checkbox(task.title)
 
             # Filter without going back to the server:
-            with filter_each(Tasks().items, where=lambda t: t.open):
-                ui.text("…")
+            for task in filter_each(Tasks().items, query=Search().q,
+                                    text=lambda t: t.title):
+                ui.text(task.title)
 
-            with paginate_each(Tasks().items, per_page=20):
-                ui.text("…")
+            for task in paginate_each(Tasks().items, page=Pager().page,
+                                      per_page=20):
+                ui.text(task.title)
             """
         ),
         caveat=(
@@ -413,8 +415,8 @@ CAPABILITIES: tuple[Capability, ...] = (
                 pass
 
             COLUMNS = [
-                column("title", "Title", sortable=True),
-                column("status", "Status", align="center"),
+                column("title", label="Title", sortable=True),
+                column("status", label="Status", align="center"),
             ]
 
             def load(q):
@@ -445,8 +447,8 @@ CAPABILITIES: tuple[Capability, ...] = (
             """
             with dropzone(name="todo", accepts=["task"], on_move=move_task):
                 for t in Tasks().todo:
-                    with draggable(key=t.id, group="task"):
-                        ui.card(t.title)
+                    with draggable(key=t.id, group="task"), ui.card():
+                        ui.text(t.title)
             """
         ),
         caveat=(
@@ -483,7 +485,7 @@ CAPABILITIES: tuple[Capability, ...] = (
             with popover() as details:
                 ui.text("Detail")
             with dropdown() as menu:
-                ui.menu_item("Rename")
+                ui.dropdown_item("Rename")
             """
         ),
         caveat=(
@@ -612,13 +614,17 @@ CAPABILITIES: tuple[Capability, ...] = (
             "per request, negotiated from the browser's header and "
             "overridable by a cookie."
         ),
-        entry=("bretzel.render.Language", "bretzel.render.text"),
+        entry=("bretzel.render.Language", "bretzel.render.text", "bretzel.t"),
         snippet=_code(
             """
             app = Bretzel(
-                lang="fr", languages=["fr", "en"],
-                translations={"fr": {"alert.dismiss": "Fermer"}},
+                lang="en", languages=["en", "fr"],
+                translations={"fr": {"alert.dismiss": "Fermer",
+                                     "Your basket is empty": "Votre panier est vide"}},
             )
+
+            # The app's own sentence, keyed by itself:
+            ui.text(t("Your basket is empty"))
 
             # In a page, read the language resolved for THIS request:
             ui.text(f"language = {Language().code}")
@@ -627,9 +633,10 @@ CAPABILITIES: tuple[Capability, ...] = (
             """
         ),
         caveat=(
-            "This covers THE FRAMEWORK's vocabulary. The app's own "
-            "sentences stay its responsibility — there is no application "
-            "internationalisation system (planned for 2.1)."
+            "`t()` reads the REQUEST's language: call it while "
+            "rendering or handling, never in a module-level constant. "
+            "`bretzel translations main:app` lists the sentences a "
+            "table still lacks."
         ),
     ),
     # ── The framework looking at itself ──────────────────────────────
@@ -662,17 +669,17 @@ CAPABILITIES: tuple[Capability, ...] = (
         name="Have the framework judge your own code",
         chapter="/structure",
         does=(
-            "Ten rules that catch what no test sees: the dead kwarg (it "
+            "Rules that catch what no test sees: the dead kwarg (it "
             "does not raise, does not show, is not visible in review), "
-            "sibling fields at different sizes, a cast that erases a "
-            "value's provenance and breaks resynchronisation."
+            "sibling fields at different sizes, markup injected from a "
+            "value. Each file is judged within its whole app."
         ),
         entry=("bretzel.lint.run", "bretzel.lint.available_rules"),
         snippet=_code(
             """
             # On the command line:
             #   py -m bretzel.cli.main check examples
-            report = run(["examples"])
+            report = run(["examples"])  # paths, as str or Path
             print(report.exit_code, len(report.findings))
 
             # What the tool can verify, enumerable by design:

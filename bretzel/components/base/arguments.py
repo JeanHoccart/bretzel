@@ -12,6 +12,7 @@ import typing
 from typing import Any
 
 from bretzel.components.base.attrs import ComponentUsageError, normalize_attr_name
+from bretzel.state.scopes.server import origin_of, take_unstamped_reads
 
 
 def reject_attribute_component(
@@ -344,6 +345,7 @@ def adopt_owned_arguments(cls: Any, component_cls: Any) -> None:
             init(self, *args, **kwargs)
             return
         positional, roles = type(self).__component_roles__
+        reads = take_unstamped_reads()
         refused: tuple[str, str] | None = None
         unbound: ComponentUsageError | None = None
         for name, value in (*zip(positional, args, strict=False), *kwargs.items()):
@@ -357,6 +359,8 @@ def adopt_owned_arguments(cls: Any, component_cls: Any) -> None:
                     refused = (name, annotation)
         if refused is None and unbound is None:
             init(self, *args, **kwargs)
+            if reads and type(self).AUTONAME_FROM:
+                take_field_origin(self, reads)
             return
         # Both refusals come AFTER the constructor, for the same reason: a
         # component that refuses with its own sentence (``ui.html`` names
@@ -372,6 +376,14 @@ def adopt_owned_arguments(cls: Any, component_cls: Any) -> None:
         raise error
 
     cls.__init__ = owning_init
+
+
+def take_field_origin(component: Any, reads: list[tuple[Any, str, Any]]) -> None:
+    """The field the ``names_field=`` prop's raw value was read from
+    (:class:`~bretzel.state.scopes.server.FieldOrigin`). A stamped value or
+    a binding names itself first (``field_source``)."""
+    value = component._reactive_values.get(type(component).AUTONAME_FROM)
+    component._field_origin = origin_of(value, reads)
 
 
 def reject_sealed(kwargs: dict[str, Any], cls: type) -> None:

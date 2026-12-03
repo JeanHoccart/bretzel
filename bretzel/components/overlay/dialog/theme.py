@@ -33,8 +33,13 @@ DIALOG_THEME: dict[str, Any] = {
         # ``inert`` (``show_attrs``) apply at once, only the image fades.
         # ``visibility`` is in both lists, or the panel would vanish on
         # the first frame of its fade.
+        #
+        # No ``backdrop-blur``: a blur over the whole page is redrawn on
+        # every frame of the fade, and without a GPU (a virtual machine, a
+        # remote desktop, headless Chromium) one frame took ~100 ms — the
+        # 150 ms exit ended at ~380. The dim says "the page waits" alone.
         "backdrop": (
-            "fixed inset-0 z-40 bg-backdrop backdrop-blur-sm "
+            "fixed inset-0 z-40 bg-backdrop "
             "data-[open=true]:transition-[opacity,visibility] data-[open=true]:duration-200 "
             "data-[open=false]:transition-[opacity,visibility] data-[open=false]:duration-150 "
             "data-[open=false]:ease-in "

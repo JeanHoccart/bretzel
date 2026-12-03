@@ -44,11 +44,19 @@ BREADCRUMB_THEME: dict[str, Any] = {
     # share their text: ``xs`` is the TIGHTER one, as a button's ``xs``
     # is the shorter one. The gap rides with the size, on the row and
     # inside each segment (icon to label).
+    # Written once per step and laid on the three slots that carry it:
+    # ``compose_class(slot)`` poses each entry and merges the app's
+    # ``slots=`` last, so ``slots={"item": "text-base"}`` wins. A string
+    # row is the root's alone — glued by the render onto the segments, it
+    # was out of the merge and the app's class lost.
     "sizes": {
-        "xs": "text-xs gap-1",
-        "sm": "text-xs gap-1.5",
-        "md": "text-sm gap-1.5",
-        "lg": "text-base gap-1.5",
-        "xl": "text-lg gap-1.5",
+        step: {"root": row, "item": row, "current": row}
+        for step, row in (
+            ("xs", "text-xs gap-1"),
+            ("sm", "text-xs gap-1.5"),
+            ("md", "text-sm gap-1.5"),
+            ("lg", "text-base gap-1.5"),
+            ("xl", "text-lg gap-1.5"),
+        )
     },
 }

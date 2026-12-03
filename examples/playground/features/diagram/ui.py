@@ -38,7 +38,7 @@ from examples.playground.features.diagram.state import (
     DiagramServerEvents,
     Picked,
 )
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 
 def card_node(spec):
@@ -113,13 +113,6 @@ def build_preview(state: DiagramPlayground) -> dict:
     if state.visible == "off":
         kwargs["visible"] = False
     return kwargs
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 @refreshable
@@ -343,7 +336,7 @@ def client_panel() -> None:
                 value=pick.node,
                 options=[("", "(aucun)"), *[(n.key, n.key) for n in NODES]],
             )
-            ui.button("Effacer", variant="ghost", size="xs",
+            ui.button("Effacer", variant="ghost",
                       on_click=pick.node.set(""))
     with ui.hstack(gap="sm", align="center"):
         ui.text("current value:", color="muted", size="sm")

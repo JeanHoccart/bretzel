@@ -52,7 +52,7 @@ from bretzel.render.later import whole_page
 from bretzel.runtime.protocol import HEADER_ZONES
 from bretzel.server.handlers import encode_action_id, sign_action
 from bretzel.state import AppState, field
-from tests._session import session_of
+from tests._session import proven, session_of
 
 app = Bretzel(secret_key="x" * 32, mode="dev")
 
@@ -305,7 +305,7 @@ def _refreshed_alone(client: TestClient, zone_id: str):
         "X-Bz-Ts": ts,
         # A fingerprint the browser cannot hold: the server cannot answer
         # with a diff, it renders the zone whole.
-        HEADER_ZONES: f"{zone_id}:0000000000000000"}, data={"_args": ""})
+        HEADER_ZONES: proven(client, f"{zone_id}:0000000000000000")}, data={"_args": ""})
     assert response.status_code == 200, response.text[:200]
     soup = BeautifulSoup(response.text, "lxml")
     # The out-of-band wrappers go; a ``bz-teleport`` template is content.

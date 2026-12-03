@@ -69,7 +69,7 @@ from bretzel.components.base.field_wiring import (
     relocate_handlers,
 )
 from bretzel.components.base.scope_wiring import scope_literal
-from bretzel.components.base.universals import finish_render
+from bretzel.components.base.universals import finish_render, hide_with
 from bretzel.components.navigation.stepper.theme import STEPPER_THEME
 from bretzel.components.primitives.icon import Icon
 from bretzel.core.tree import Element, Node
@@ -202,8 +202,14 @@ class Stepper(IndexCommands, Component):
         }
 
         last_index = len(steps) - 1
-        step_nodes = [
-            rewrap(step._render_in_stepper(
+        # Last step first: a step's connector leads to the next one, and
+        # goes when that one is hidden on the client (``visible=`` bound),
+        # so the next step's node is passed to the one before it.
+        step_nodes: list[Node] = []
+        following: Node | None = None
+        for index in reversed(range(len(steps))):
+            step, rewrap = steps[index]
+            following = rewrap(step._render_in_stepper(
                 index=index,
                 is_last=index == last_index,
                 step_class=self.slot_class("step", axis.get(
@@ -214,9 +220,9 @@ class Stepper(IndexCommands, Component):
                     axis.get("body_last", "") if index == last_index else "",
                 ),
                 chrome=chrome,
+                following=following,
             ))
-            for index, (step, rewrap) in enumerate(steps)
-        ]
+            step_nodes.insert(0, following)
 
         panel_class = self.slot_class("panel")
         panel_nodes = [
@@ -349,10 +355,12 @@ class Step(Component):
         step_class: str,
         body_class: str,
         chrome: dict[str, Any],
+        following: Node | None = None,
     ) -> Element:
         """``chrome`` = the chrome identical for every step, computed
         once by ``Stepper.render()`` (composed classes, icon size, index
-        expression, clickable flag)."""
+        expression, clickable flag). ``following`` is the next step's node:
+        the connector that leads to it hides with it."""
         clickable: bool = chrome["clickable"]
         icon_size: str = chrome["icon_size"]
         initial_index: int = chrome["initial_index"]
@@ -462,13 +470,14 @@ class Step(Component):
 
         rail_children: list[Node] = [bullet]
         if not is_last:
-            rail_children.append(
-                Element(
-                    tag="span",
-                    attrs={"class": chrome["connector_class"], "aria-hidden": "true"},
-                    children=(),
-                )
+            connector = Element(
+                tag="span",
+                attrs={"class": chrome["connector_class"], "aria-hidden": "true"},
+                children=(),
             )
+            if isinstance(following, Element):
+                connector = hide_with(following, connector)
+            rail_children.append(connector)
 
         # ── Le corps ─────────────────────────────────────────────────
         body_children: list[Node] = []

@@ -821,7 +821,7 @@
   // be given there: the mirror of ``URL_ATTRS`` / ``is_script_url`` in
   // core/escape.py (a link a user typed would otherwise run on click).
   const URL_ATTRS = new Set(["href", "src", "action", "formaction",
-    "xlink:href", "poster", "data", "background", "cite"]);
+    "xlink:href", "poster", "data", "background", "cite", "data-bz-href"]);
   function scriptUrl(value) {
     return /^(?:javascript|vbscript):/i.test(String(value).replace(/[\u0000- ]/g, ""));
   }
@@ -2932,9 +2932,9 @@
         return;
       }
       if (carrier) {
-        e.detail.headers["X-Bz-Sig"] = carrier.getAttribute("data-bz-sig");
-        const ts = carrier.getAttribute("data-bz-ts");
-        if (ts) e.detail.headers["X-Bz-Ts"] = ts;
+        const taken = stampsTaken(e.detail.triggeringEvent, e.detail.elt) || stampsOf(carrier);
+        e.detail.headers["X-Bz-Sig"] = taken.sig;
+        if (taken.ts) e.detail.headers["X-Bz-Ts"] = taken.ts;
       }
     });
 
@@ -3198,6 +3198,9 @@
       // Drop teleported panels (tooltip/overlay portals under <body>)
       // whose origin was removed by this swap — else they orphan.
       if ($bz._sweepTeleports) $bz._sweepTeleports();
+      // An open modal the swap took away gives back the scroll lock, and
+      // the morph wiped the layers the others were painted on.
+      if ($bz.helpers && $bz.helpers.settleModals) $bz.helpers.settleModals();
       // A partial-nav swap (hx-boost) may have brought in a subscribe
       // zone on a page that had none at boot — open the SSE stream now.
       if ($bz._ensureSse) $bz._ensureSse();
@@ -3240,8 +3243,36 @@
     }
     document.body.addEventListener("htmx:confirm", function (e) {
       const ev = e.detail && e.detail.triggeringEvent;
-      if (ev && ev.type === "click" && selectedIn(e.detail.elt)) e.preventDefault();
+      if (ev && ev.type === "click" && selectedIn(e.detail.elt)) {
+        e.preventDefault();
+        return;
+      }
+      takeStamps(ev, e.detail && e.detail.elt);
     });
+
+    /* An action's identity is taken at the GESTURE, never read back after
+     * a swap. htmx queues a click on an element whose request is in
+     * flight, and sends it once the first response is swapped in; read at
+     * send time, the stamps were those of the button the response just
+     * redrew — a new ``data-bz-ts``, so a new idempotency key
+     * (``server/idempotency.py``), and the second click of a double click
+     * on « Pay » paid twice. ``htmx:confirm`` fires
+     * at the click, before the queue: the carrier's stamps are kept there,
+     * per element with the event they belong to, and ``configRequest``
+     * sends those. */
+    const gestureStamps = new WeakMap();
+    function stampsOf(carrier) {
+      return { sig: carrier.getAttribute("data-bz-sig"), ts: carrier.getAttribute("data-bz-ts") };
+    }
+    function takeStamps(ev, elt) {
+      const carrier = ev && elt && elt.closest && elt.closest("[data-bz-sig]");
+      const kept = carrier && gestureStamps.get(elt);
+      if (carrier && !(kept && kept.ev === ev)) gestureStamps.set(elt, { ev, ...stampsOf(carrier) });
+    }
+    function stampsTaken(ev, elt) {
+      const kept = ev && elt && gestureStamps.get(elt);
+      return kept && kept.ev === ev ? kept : undefined;
+    }
 
     /* A table row that leads to a page (``row_href=``, ``data-bz-href``)
      * is followed like a link: Ctrl/⌘+click, Shift+click or a middle
@@ -3268,6 +3299,22 @@
     document.addEventListener("click", rowLink, true);
     document.addEventListener("auxclick", rowLink, true);
 
+    /* A link that also acts (``ui.button(href=…, on_click=…)``): the plain
+     * click is the action's, htmx keeps the page. A modified click is the
+     * link's — it opens the address in a new tab, as on a table row — so
+     * it stops here, before htmx sends the action or the client
+     * expression (``bz-on:click``) runs. (A middle click fires
+     * no ``click``: the browser opens the tab, nothing to stop.) */
+    document.addEventListener("click", function (e) {
+      if (!(e.ctrlKey || e.metaKey || e.shiftKey)) return;
+      const link = e.target.closest && e.target.closest("a[href]");
+      const acts = link && (link.hasAttribute("hx-post")
+        || link.getAttributeNames().some(function (n) { return n.startsWith("bz-on:"); }));
+      if (acts) {
+        e.stopPropagation();
+      }
+    }, true);
+
     document.body.addEventListener("htmx:beforeRequest", function (e) {
       pendingKeys(e.detail.elt, e.detail).forEach(armPending);
       const busy = busyTarget(e.detail.elt, e.detail);
@@ -3287,7 +3334,10 @@
      * when a field THIS version read has changed. Absent, the server
      * falls back on what it learned itself: never wrongly silenced. */
     $bz._zoneEntry = function (zone) {
-      const zid = zone.getAttribute("bz-id");
+      // The proof the server drew this zone for us (``data-bz-zp``):
+      // a zone presented without it is not redrawn.
+      const proof = zone.getAttribute("data-bz-zp");
+      const zid = zone.getAttribute("bz-id") + (proof ? "~" + proof : "");
       const vu = zone.getAttribute("data-bz-h") || "";
       const lu = zone.getAttribute("data-bz-r");
       if (lu !== null) return zid + ":" + vu + ":" + lu;
@@ -3396,8 +3446,10 @@
  *   autofocusMounted(els)      autofocus= on entering the page ($bz._scan)
  *   autofocusOpen(panel)       autofocus= when an anchored overlay opens
  *   escapeKey(handler, el?)    Escape, the deepest overlay first ; returns unsubscribe
- *   scrollLock()               body scroll lock w/ scrollbar compensation ;
- *                              returns unlock
+ *   modal(el, open)            report a modal root opening / closing:
+ *                              scroll lock, paint and Escape order
+ *   settleModals()             after a swap: drop the gone modals,
+ *                              repaint the layers
  *   floating(anchor, el, opts) position el relative to anchor
  *                              (fixed-position, viewport-aware flip) ;
  *                              returns dispose (stops tracking)
@@ -3468,7 +3520,8 @@
     requestAnimationFrame(focusFirst);
     return function dispose() {
       el.removeEventListener("keydown", onKeydown);
-      if (previous && previous.focus) previous.focus();
+      // A trigger a swap took away gives the focus to nothing.
+      if (previous && previous.isConnected && previous.focus) previous.focus();
     };
   }
 
@@ -3665,6 +3718,9 @@
     if (!a.el || !b.el) return (a.el ? 0 : 1) - (b.el ? 0 : 1);
     if (a.el.contains(b.el)) return 1;
     if (b.el.contains(a.el)) return -1;
+    const ma = modals.indexOf(a.el);
+    const mb = modals.indexOf(b.el);
+    if (ma >= 0 && mb >= 0) return mb - ma;
     return a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? 1 : -1;
   }
 
@@ -3699,16 +3755,96 @@
     });
   }
 
-  function scrollLock() {
-    const gap = window.innerWidth - document.documentElement.clientWidth;
-    const prevOverflow = document.body.style.overflow;
-    const prevPadding = document.body.style.paddingRight;
-    document.body.style.overflow = "hidden";
-    if (gap > 0) document.body.style.paddingRight = gap + "px";
+  /* ── The open modals, in opening order ─────────────────────────────
+   *
+   * The one owner of what an open modal does to the page. A dialog, a
+   * drawer, an overlay sidebar report their root when ``open`` flips
+   * (``modal_root_effect``, ``overlay_wiring.py``), and the stack derives:
+   *
+   * - the scroll lock, taken by the first open modal, given back by the
+   *   last;
+   * - the paint order: the last opened above the others, whatever their
+   *   order in the page;
+   * - the Escape order (``deeperFirst``): the last opened first.
+   *
+   * A root that leaves the document while open never reports ``false``:
+   * the bridge runs ``settleModals`` after every swap, which drops it.
+   *
+   * While the page is locked, the body takes back the scrollbar's width,
+   * published as ``--bz-scrollbar-gap`` on <html> for the app's own
+   * ``position: fixed`` elements (``classes="pe-(--bz-scrollbar-gap)"``):
+   * the framework cannot pick them, its own panels are fixed too. */
+  const modals = [];
+  let unlockPage = null;
+
+  function lockPage() {
+    const root = document.documentElement;
+    const body = document.body;
+    const gap = window.innerWidth - root.clientWidth;
+    const prevOverflow = body.style.overflow;
+    const prevPadding = body.style.paddingRight;
+    const prevGap = root.style.getPropertyValue("--bz-scrollbar-gap");
+    body.style.overflow = "hidden";
+    if (gap > 0) body.style.paddingRight = gap + "px";
+    root.style.setProperty("--bz-scrollbar-gap", Math.max(gap, 0) + "px");
     return function unlock() {
-      document.body.style.overflow = prevOverflow;
-      document.body.style.paddingRight = prevPadding;
+      body.style.overflow = prevOverflow;
+      body.style.paddingRight = prevPadding;
+      if (prevGap) root.style.setProperty("--bz-scrollbar-gap", prevGap);
+      else root.style.removeProperty("--bz-scrollbar-gap");
     };
+  }
+
+  // The layer of the ``i``-th open modal: the first keeps its theme's
+  // ``z-40`` / ``z-50``; each next one goes two steps above the one
+  // before, backdrop then container. Written inline, so a morph that
+  // rewrites the node's attributes wipes it: ``settleModals`` puts it back
+  // after every swap.
+  function layerOf(i) {
+    return i ? 50 + 2 * i : 0;
+  }
+
+  function paintLayer(el, i) {
+    const z = layerOf(i);
+    let step = 1;
+    for (const part of el.children) {
+      if (!part.hasAttribute("data-bz-overlay")) continue;
+      part.style.zIndex = z ? String(z - step) : "";
+      if (!part.getAttribute("style")) part.removeAttribute("style");
+      step = 0;
+    }
+  }
+
+  function settleModals() {
+    if (!modals.length && !unlockPage) return;
+    for (let i = modals.length - 1; i >= 0; i--) {
+      if (!modals[i].isConnected) modals.splice(i, 1);
+    }
+    modals.forEach(paintLayer);
+    if (modals.length && !unlockPage) unlockPage = lockPage();
+    else if (!modals.length && unlockPage) {
+      unlockPage();
+      unlockPage = null;
+    }
+  }
+
+  function modal(el, open) {
+    const at = modals.indexOf(el);
+    if (open && at < 0) modals.push(el);
+    else if (!open && at >= 0) {
+      modals.splice(at, 1);
+      paintLayer(el, 0);
+    }
+    settleModals();
+  }
+
+  // The layer an anchored panel opened from inside a modal takes: its
+  // modal's container's, where the tie goes to the panel (later in <body>).
+  function modalLayerOf(anchor) {
+    for (let i = modals.length - 1; i >= 0; i--) {
+      if (modals[i].contains(anchor)) return 50 + 2 * i;
+    }
+    return 50;
   }
 
   /* Close the overlay when a click lands outside `el`. Registered in
@@ -3907,7 +4043,7 @@
     // ``<body>``. A virtual anchor (a chart's point: a bare
     // ``getBoundingClientRect``) is in no modal.
     const inModal = typeof anchor.closest === "function" && anchor.closest('[aria-modal="true"]');
-    el.style.zIndex = inModal ? "50" : "";
+    el.style.zIndex = inModal ? String(modalLayerOf(anchor)) : "";
     position();
     window.addEventListener("scroll", position, true);
     window.addEventListener("resize", position);
@@ -3976,7 +4112,37 @@
       .replace(/'/g, "&#39;");
   }
 
+  // A field to type in first (a combobox's frame carries the role, its
+  // <input> takes the focus), then a trigger (a select's button).
+  var FIELD_CONTROLS = [
+    "input:not([type=hidden]):not([disabled]), select:not([disabled]), "
+      + "textarea:not([disabled]), [contenteditable=true]",
+    "button:not([disabled]), [tabindex]:not([tabindex='-1'])",
+  ];
+  // A field's label, clicked: what a native ``<label for>`` does, for the
+  // controls whose id sits on a wrapper (a date picker, a select, a number
+  // field), which a ``for=`` cannot point at. The label climbs to the
+  // nearest ancestor holding a control of its own: a box or a switch is
+  // ticked, anything else takes the focus. A label a ``for=`` already
+  // wires (``label.control``) is left to the browser — acting twice would
+  // tick a box and untick it at once.
+  function fieldLabel(event, label) {
+    if (label.control) return;
+    var target = null;
+    for (var up = label.parentElement, i = 0; up && i < 3 && !target; up = up.parentElement, i++) {
+      for (var k = 0; k < FIELD_CONTROLS.length && !target; k++) {
+        var found = up.querySelector(FIELD_CONTROLS[k]);
+        if (found && !label.contains(found)) target = found;
+      }
+    }
+    if (!target) return;
+    event.preventDefault();
+    if (target.type === "checkbox" || target.type === "radio") target.click();
+    else target.focus();
+  }
+
   $bz.helpers = {
+    fieldLabel: fieldLabel,
     escapeHtml: escapeHtml,
     focusTrap: focusTrap,
     focusIn: focusIn,
@@ -3988,7 +4154,8 @@
     onWindow: onWindow,
     pushUrl: pushUrl,
     urlParam: urlParam,
-    scrollLock: scrollLock,
+    modal: modal,
+    settleModals: settleModals,
     clickOutside: clickOutside,
     floating: floating,
     prefersReducedMotion: prefersReducedMotion,
@@ -4413,6 +4580,9 @@
  *   $bz.locale.monthName(i)     a single one, 0-indexed
  *   $bz.locale.weekdayNames()     7 NARROW names ("M", "T"…), SUNDAY first
  *   $bz.locale.weekdayLongNames() the same in full, for a ``title=``
+ *   $bz.locale.weekdayShortNames() the language's own abbreviation
+ *                                ("Mon", "lun.", "Mo."), for a column wide
+ *                                enough — never a full name cut short
  *
  * ⚠️ NARROW, not short: the calendar's column is written in density
  * steps and its text in text steps, and only the first follows
@@ -4468,6 +4638,10 @@
         weekday: "long",
         timeZone: "UTC",
       });
+      const weekdayShort = new Intl.DateTimeFormat(tag, {
+        weekday: "short",
+        timeZone: "UTC",
+      });
       entry = {
         months: FALLBACK_MONTHS.map(function (_, i) {
           return month.format(new Date(Date.UTC(2023, i, 15)));
@@ -4478,6 +4652,9 @@
         weekdaysLong: FALLBACK_WEEKDAYS.map(function (_, i) {
           return weekdayLong.format(new Date(SUNDAY + i * DAY_MS));
         }),
+        weekdaysShort: FALLBACK_WEEKDAYS.map(function (_, i) {
+          return weekdayShort.format(new Date(SUNDAY + i * DAY_MS));
+        }),
       };
     } catch (e) {
       // The fallback has no full names: the abbreviation is the
@@ -4486,6 +4663,7 @@
         months: FALLBACK_MONTHS,
         weekdays: FALLBACK_NARROW,
         weekdaysLong: FALLBACK_WEEKDAYS,
+        weekdaysShort: FALLBACK_WEEKDAYS,
       };
     }
     memo[tag] = entry;
@@ -4504,6 +4682,9 @@
     },
     weekdayNames: function () {
       return names(this.tag()).weekdays;
+    },
+    weekdayShortNames: function () {
+      return names(this.tag()).weekdaysShort;
     },
     weekdayLongNames: function () {
       return names(this.tag()).weekdaysLong;
@@ -6457,6 +6638,7 @@
         duration_ms: typeof opts.duration_ms === "number" ? opts.duration_ms : 4000,
         dismissible: opts.dismissible !== false,
         icon: icon,
+        action: opts.action && (opts.action.url || opts.action.run) ? opts.action : null,
       };
     }
 
@@ -6476,6 +6658,29 @@
           }, toast.duration_ms);
         }
         return toast.id;
+      },
+
+      // The toast's action: posted as a button posts it — htmx, with the
+      // button as the source. The signature is set on the button now, not
+      // in the six stacks' markup: the bridge reads it from the source
+      // (``data-bz-sig`` / ``data-bz-ts``), and the response lands in the
+      // sink like any action's. Then the toast goes.
+      act(t, el) {
+        const action = t.action;
+        if (!action) return;
+        // The client part, evaluated as a directive would be, on the button.
+        if (action.run) $bz._evaluate(el, action.run);
+        if (action.url && window.htmx) {
+          el.setAttribute("data-bz-sig", action.sig);
+          el.setAttribute("data-bz-ts", action.ts || "");
+          window.htmx.ajax("POST", action.url, {
+            source: el,
+            values: { _args: action.args },
+            target: "#bz-sink",
+            swap: "innerHTML",
+          });
+        }
+        this.dismiss(t.id);
       },
 
       dismiss(id) {
@@ -7542,6 +7747,13 @@
   const SEPARATORS = /[;,\n\r\t]+/;
 
   $bz.tagsInput = {
+    // The form of a counted sentence the page's language takes for ``n``.
+    counted(forms, n) {
+      let form = "other";
+      try { form = new Intl.PluralRules(document.documentElement.lang || "en").select(n); }
+      catch (e) { /* an unknown language: ``other`` */ }
+      return forms[form] || forms.other;
+    },
     scope: {
       ...$bz.multiSelect,
       _value() { return this._read(); },
@@ -7674,6 +7886,30 @@
         this._removeOne(v);
         this.query = String(v);
         this._typed();
+      },
+      // Out of focus, tags that would take more than one line fold into one
+      // line of names: those of the first line, then how many others. The
+      // row stays laid out (out of the flow, clipped), so where it wraps is
+      // read on the tags themselves, after the browser has placed them. A
+      // field with an invalid tag stays open: its red must stay in sight.
+      _fold(root, inside) {
+        if (inside || !root) { this._folded = false; return; }
+        requestAnimationFrame(() => {
+          if (this._inside) return;
+          const tags = Array.from(root.querySelectorAll("[data-bz-tags] > [role=listitem]"));
+          const picked = this._picked();
+          const wraps = tags.length > 1
+            && tags[tags.length - 1].offsetTop > tags[0].offsetTop;
+          if (!wraps || picked.some((v) => !this._valid(v))) { this._folded = false; return; }
+          const top = tags[0].offsetTop;
+          const first = tags.filter((t) => t.offsetTop === top).length;
+          const shown = Math.max(1, Math.min(first, picked.length - 1));
+          const rest = picked.length - shown;
+          const names = picked.slice(0, shown).map((v) => this._labelOf(v)).join(", ");
+          this._summary = $bz.tagsInput.counted(this._texts.more, rest)
+            .replace("{names}", names).replace("{n}", String(rest));
+          this._folded = true;
+        });
       },
       // ``.clear()`` / ``.set()`` land here too.
       _setValue(raw) {
@@ -8116,8 +8352,17 @@
  * keyboard, and the snapping itself. Two things are left here — going
  * to an index, and reading the index from the scroll position.
  *
- *   bz-data="{...$bz.carousel.scope, current: 0, _track: null,
- *             _read(){…}, _write(v){…}}"
+ * That index is held TWICE, on purpose:
+ *
+ * - ``_selected``, the slide the carousel is on or gliding to. The dots,
+ *   the arrows and ``next``/``prev`` read it. It moves at the click, and
+ *   live under a finger: an indicator that waits for the glide to end
+ *   answers the gesture half a second late.
+ * - the value (``_read()``/``_write()``), published once the track has
+ *   settled: on a server-bound value, every write leaves as a ``change``.
+ *
+ *   bz-data="{...$bz.carousel.scope, value: 0, _selected: 0, _geom: 0,
+ *             _track: null, _read(){…}, _write(v){…}}"
  *
  * ``_track`` is captured at the root's ``bz-init``
  * (`_track = $refs.bztrack`): a scope method has **no** access to
@@ -8185,7 +8430,10 @@
       },
       _geomIndex() {
         const step = this._step();
-        return step ? Math.round(this._track.scrollLeft / step) : 0;
+        // ``max(0, …)``: Safari's rubber-band reads a negative scrollLeft,
+        // and the ``-0`` it rounds to is not ``Object.is`` 0 — every bounce
+        // would re-run the dots' effects for nothing.
+        return step ? Math.max(0, Math.round(this._track.scrollLeft / step)) : 0;
       },
 
       // ── What makes the measurement re-evaluable ──────────────────
@@ -8248,14 +8496,14 @@
       },
 
       // ── Bounds — the arrows' disabled state ──────────────────────
-      // Reading ``_read()`` registers the reactive dependency (it is
+      // Reading ``_selected`` registers the reactive dependency (it is
       // what moves); the BOUND, for its part, comes from the geometry —
       // so no per_view or breakpoint computation.
       _atStart() {
-        return Number(this._read()) <= 0;
+        return this._selected <= 0;
       },
       _atEnd() {
-        return Number(this._read()) >= this._maxIndex();
+        return this._selected >= this._maxIndex();
       },
 
       // "Reduce motion": the track jumps to the slide. ``scrollTo``'s
@@ -8266,36 +8514,72 @@
       },
 
       // ── Navigation ───────────────────────────────────────────────
+      // The VALUE is not written here: the settle publishes it once the
+      // track rests. Writing it on both sides would make it diverge from
+      // what the user sees as soon as a finger interrupts the glide.
       goTo(i) {
-        const t = this._track;
-        if (!t) return;
+        if (!this._track) return;
         const n = Math.max(0, Math.min(this._maxIndex(), Number(i) || 0));
-        t.scrollTo({ left: n * this._step(), behavior: this._glide() });
-        // We do NOT write the state here: ``_onScroll`` is the index's
-        // single source, and it will publish it when the position has
-        // settled. Writing on both sides would make the signal diverge
-        // from what the user sees as soon as they interrupt the
-        // animation with a finger.
+        this._glideTo(n, this._glide());
       },
+      // From ``_selected``: a second click during a glide goes one slide
+      // further than the first click's target.
+      //
       // ``next`` / ``prev`` LOOP, and it does not contradict arrows
       // that stop: the arrows are disabled at the edges, so they never
       // arrive here at the end. What arrives here at the end is the
       // autoplay — and a rotation that stops is no longer a rotation.
       next() {
-        const max = this._maxIndex();
-        const cur = Number(this._read()) || 0;
-        this.goTo(cur >= max ? 0 : cur + 1);
+        const cur = this._selected;
+        this.goTo(cur >= this._maxIndex() ? 0 : cur + 1);
       },
       prev() {
-        const cur = Number(this._read()) || 0;
+        const cur = this._selected;
         this.goTo(cur <= 0 ? this._maxIndex() : cur - 1);
       },
 
+      // The one place a glide starts. ``_selected`` takes the target
+      // NOW; ``_bzAim`` (the target, in pixels) tells ``_onScroll`` that
+      // the positions crossed on the way are not destinations — without
+      // it the dot falls back to the start slide at the first scroll
+      // event, then comes back. ``_bzAimGap`` is the closest the track
+      // has come to it.
+      //
+      // Glide state lives on the TRACK, like ``_bzGeomRo``, never in the
+      // scope: this also runs from the root's effect (``_syncFromValue``),
+      // a node property is not a signal so writing it relaunches nothing,
+      // and an undeclared scope field resolves up the scope chain — a
+      // carousel nested in another's slide would share its parent's.
+      _glideTo(n, behavior) {
+        const t = this._track;
+        const dest = Math.min(n * this._step(), t.scrollWidth - t.clientWidth);
+        this._selected = n;
+        t._bzAim = dest;
+        t._bzAimGap = Math.abs(t.scrollLeft - dest);
+        t.scrollTo({ left: dest, behavior: behavior });
+      },
+
       // ── The position → state bridge ──────────────────────────────
+      // Live, ``_selected`` follows the position: under a finger the dot
+      // changes as the slide crosses the middle, not after the release.
+      // During a glide it keeps the target — until the position moves
+      // AWAY from it. A glide only ever closes in, so a step back means
+      // a hand took over (or the glide went nowhere and this is the next
+      // gesture), and the indicator follows the position again.
       _onScroll() {
-        clearTimeout(this._settleId);
-        this._settleId = setTimeout(() => {
+        const t = this._track;
+        if (!t) return;
+        if (t._bzAim != null) {
+          const gap = Math.abs(t.scrollLeft - t._bzAim);
+          if (gap > t._bzAimGap + 1) t._bzAim = null;
+          else t._bzAimGap = Math.min(t._bzAimGap, gap);
+        }
+        if (t._bzAim == null) this._selected = this._geomIndex();
+        clearTimeout(t._bzSettle);
+        t._bzSettle = setTimeout(() => {
+          t._bzAim = null;
           const i = this._geomIndex();
+          this._selected = i;
           if (Number(this._read()) !== i) this._write(i);
         }, SETTLE_MS);
       },
@@ -8320,9 +8604,9 @@
         // The very first snap is INSTANT: a carousel rendered at
         // value=2 must show on slide 2, not scroll from 0 under the
         // user's eyes on load.
-        const behavior = this._booted ? this._glide() : "auto";
-        this._booted = true;
-        t.scrollTo({ left: target * this._step(), behavior: behavior });
+        const behavior = t._bzBooted ? this._glide() : "auto";
+        t._bzBooted = true;
+        this._glideTo(target, behavior);
       },
 
       // ── Autoplay ─────────────────────────────────────────────────

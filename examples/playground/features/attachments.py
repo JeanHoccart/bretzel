@@ -15,7 +15,7 @@ keeps it and shows it back through ``files=``.
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression, ClientState, PageState, field
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 PATH = "/attachments"
 
@@ -215,13 +215,6 @@ def build_preview(state: AttachmentsPlayground):
     return ui.attachments(**kwargs)
 
 
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
-
-
 @refreshable
 def server_panel() -> None:
     state = AttachmentsPlayground()
@@ -283,11 +276,12 @@ def server_panel() -> None:
 
     ui.divider()
     pieces = build_preview(state)
-    # The button is the app's: switched off with the list, it says so.
+    # The button is the app's: switched off with the list, it says so. The
+    # step of the fields above it: one size per card.
     with ui.hstack(gap="sm", align="center"):
-        ui.button("Join a file", icon_left="paperclip", variant="soft", size="sm",
+        ui.button("Join a file", icon_left="paperclip", variant="soft",
                   disabled=state.disabled, on_click=pieces.pick())
-        ui.button("Clear", variant="ghost", size="sm", disabled=state.disabled,
+        ui.button("Clear", variant="ghost", disabled=state.disabled,
                   on_click=pieces.clear())
     ui.divider()
     emitted_html_block("Emitted HTML", serialize_html(build_preview(state)))
@@ -415,7 +409,7 @@ def page() -> None:
                                level=3)
                     pieces = ui.attachments(multiple=True, paste=True)
                     with ui.hstack(gap="sm", align="center"):
-                        ui.icon_button("paperclip", variant="ghost", tooltip="Joindre",
+                        ui.icon_button("paperclip", variant="ghost", size="sm", tooltip="Joindre",
                                        aria_label="Joindre", on_click=pieces.pick())
                         ui.button("Joindre", icon_left="paperclip", variant="outline",
                                   size="sm", on_click=pieces.pick())

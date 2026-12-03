@@ -10,8 +10,17 @@
  * keyboard, and the snapping itself. Two things are left here — going
  * to an index, and reading the index from the scroll position.
  *
- *   bz-data="{...$bz.carousel.scope, current: 0, _track: null,
- *             _read(){…}, _write(v){…}}"
+ * That index is held TWICE, on purpose:
+ *
+ * - ``_selected``, the slide the carousel is on or gliding to. The dots,
+ *   the arrows and ``next``/``prev`` read it. It moves at the click, and
+ *   live under a finger: an indicator that waits for the glide to end
+ *   answers the gesture half a second late.
+ * - the value (``_read()``/``_write()``), published once the track has
+ *   settled: on a server-bound value, every write leaves as a ``change``.
+ *
+ *   bz-data="{...$bz.carousel.scope, value: 0, _selected: 0, _geom: 0,
+ *             _track: null, _read(){…}, _write(v){…}}"
  *
  * ``_track`` is captured at the root's ``bz-init``
  * (`_track = $refs.bztrack`): a scope method has **no** access to
@@ -79,7 +88,10 @@
       },
       _geomIndex() {
         const step = this._step();
-        return step ? Math.round(this._track.scrollLeft / step) : 0;
+        // ``max(0, …)``: Safari's rubber-band reads a negative scrollLeft,
+        // and the ``-0`` it rounds to is not ``Object.is`` 0 — every bounce
+        // would re-run the dots' effects for nothing.
+        return step ? Math.max(0, Math.round(this._track.scrollLeft / step)) : 0;
       },
 
       // ── What makes the measurement re-evaluable ──────────────────
@@ -142,14 +154,14 @@
       },
 
       // ── Bounds — the arrows' disabled state ──────────────────────
-      // Reading ``_read()`` registers the reactive dependency (it is
+      // Reading ``_selected`` registers the reactive dependency (it is
       // what moves); the BOUND, for its part, comes from the geometry —
       // so no per_view or breakpoint computation.
       _atStart() {
-        return Number(this._read()) <= 0;
+        return this._selected <= 0;
       },
       _atEnd() {
-        return Number(this._read()) >= this._maxIndex();
+        return this._selected >= this._maxIndex();
       },
 
       // "Reduce motion": the track jumps to the slide. ``scrollTo``'s
@@ -160,36 +172,72 @@
       },
 
       // ── Navigation ───────────────────────────────────────────────
+      // The VALUE is not written here: the settle publishes it once the
+      // track rests. Writing it on both sides would make it diverge from
+      // what the user sees as soon as a finger interrupts the glide.
       goTo(i) {
-        const t = this._track;
-        if (!t) return;
+        if (!this._track) return;
         const n = Math.max(0, Math.min(this._maxIndex(), Number(i) || 0));
-        t.scrollTo({ left: n * this._step(), behavior: this._glide() });
-        // We do NOT write the state here: ``_onScroll`` is the index's
-        // single source, and it will publish it when the position has
-        // settled. Writing on both sides would make the signal diverge
-        // from what the user sees as soon as they interrupt the
-        // animation with a finger.
+        this._glideTo(n, this._glide());
       },
+      // From ``_selected``: a second click during a glide goes one slide
+      // further than the first click's target.
+      //
       // ``next`` / ``prev`` LOOP, and it does not contradict arrows
       // that stop: the arrows are disabled at the edges, so they never
       // arrive here at the end. What arrives here at the end is the
       // autoplay — and a rotation that stops is no longer a rotation.
       next() {
-        const max = this._maxIndex();
-        const cur = Number(this._read()) || 0;
-        this.goTo(cur >= max ? 0 : cur + 1);
+        const cur = this._selected;
+        this.goTo(cur >= this._maxIndex() ? 0 : cur + 1);
       },
       prev() {
-        const cur = Number(this._read()) || 0;
+        const cur = this._selected;
         this.goTo(cur <= 0 ? this._maxIndex() : cur - 1);
       },
 
+      // The one place a glide starts. ``_selected`` takes the target
+      // NOW; ``_bzAim`` (the target, in pixels) tells ``_onScroll`` that
+      // the positions crossed on the way are not destinations — without
+      // it the dot falls back to the start slide at the first scroll
+      // event, then comes back. ``_bzAimGap`` is the closest the track
+      // has come to it.
+      //
+      // Glide state lives on the TRACK, like ``_bzGeomRo``, never in the
+      // scope: this also runs from the root's effect (``_syncFromValue``),
+      // a node property is not a signal so writing it relaunches nothing,
+      // and an undeclared scope field resolves up the scope chain — a
+      // carousel nested in another's slide would share its parent's.
+      _glideTo(n, behavior) {
+        const t = this._track;
+        const dest = Math.min(n * this._step(), t.scrollWidth - t.clientWidth);
+        this._selected = n;
+        t._bzAim = dest;
+        t._bzAimGap = Math.abs(t.scrollLeft - dest);
+        t.scrollTo({ left: dest, behavior: behavior });
+      },
+
       // ── The position → state bridge ──────────────────────────────
+      // Live, ``_selected`` follows the position: under a finger the dot
+      // changes as the slide crosses the middle, not after the release.
+      // During a glide it keeps the target — until the position moves
+      // AWAY from it. A glide only ever closes in, so a step back means
+      // a hand took over (or the glide went nowhere and this is the next
+      // gesture), and the indicator follows the position again.
       _onScroll() {
-        clearTimeout(this._settleId);
-        this._settleId = setTimeout(() => {
+        const t = this._track;
+        if (!t) return;
+        if (t._bzAim != null) {
+          const gap = Math.abs(t.scrollLeft - t._bzAim);
+          if (gap > t._bzAimGap + 1) t._bzAim = null;
+          else t._bzAimGap = Math.min(t._bzAimGap, gap);
+        }
+        if (t._bzAim == null) this._selected = this._geomIndex();
+        clearTimeout(t._bzSettle);
+        t._bzSettle = setTimeout(() => {
+          t._bzAim = null;
           const i = this._geomIndex();
+          this._selected = i;
           if (Number(this._read()) !== i) this._write(i);
         }, SETTLE_MS);
       },
@@ -214,9 +262,9 @@
         // The very first snap is INSTANT: a carousel rendered at
         // value=2 must show on slide 2, not scroll from 0 under the
         // user's eyes on load.
-        const behavior = this._booted ? this._glide() : "auto";
-        this._booted = true;
-        t.scrollTo({ left: target * this._step(), behavior: behavior });
+        const behavior = t._bzBooted ? this._glide() : "auto";
+        t._bzBooted = true;
+        this._glideTo(target, behavior);
       },
 
       // ── Autoplay ─────────────────────────────────────────────────

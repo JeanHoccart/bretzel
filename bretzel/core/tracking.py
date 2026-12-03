@@ -13,8 +13,9 @@ points but stops at thread boundaries.
 
 from __future__ import annotations
 
+import weakref
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from typing import Protocol
 
@@ -54,15 +55,17 @@ class Reads:
 class DependencyTracker:
     """Coordinates dependency registration and invalidation.
 
-    Stores a single dependency map keyed by ``(id(source), field_name)``
-    and uses :class:`~contextvars.ContextVar` to scope the "currently
-    recording" observer per async task.
+    The dependency map lives as long as its sources: ``id(source)`` →
+    ``field → observers``, and the entry leaves with the source (a weak
+    reference's callback): a state instance lives one request, and its
+    observers go with it. :class:`~contextvars.ContextVar` scopes the "currently recording"
+    observer per async task.
     """
 
     __slots__ = ("_current", "_deps", "_reads", "_stack", "_tracking_enabled")
 
     def __init__(self) -> None:
-        self._deps: dict[tuple[int, str], set[Observer]] = {}
+        self._deps: dict[int, dict[str, set[Observer]]] = {}
         self._current: ContextVar[Observer | None] = ContextVar(
             "bretzel_tracker_current", default=None
         )
@@ -97,12 +100,17 @@ class DependencyTracker:
         observer = self._current.get()
         if observer is None:
             return
-        slot = (id(source), key)
-        bucket = self._deps.get(slot)
-        if bucket is None:
-            bucket = set()
-            self._deps[slot] = bucket
-        bucket.add(observer)
+        sid = id(source)
+        fields = self._deps.get(sid)
+        if fields is None:
+            fields = self._deps[sid] = {}
+            # The entry leaves with its source; ``finalize`` keeps itself alive.
+            with suppress(TypeError):  # a source with no weak reference
+                weakref.finalize(source, self._deps.pop, sid, None)
+        observers = fields.get(key)
+        if observers is None:
+            observers = fields[key] = set()
+        observers.add(observer)
 
     def note_obtained(self, state_cls: type) -> None:
         """Record that ``state_cls`` was obtained inside a :meth:`recording`
@@ -167,7 +175,8 @@ class DependencyTracker:
         evaluation. This means a single notification can never cause the
         same observer to be invalidated twice for the same key.
         """
-        observers = self._deps.pop((id(source), key), None)
+        fields = self._deps.get(id(source))
+        observers = fields.pop(key, None) if fields else None
         if not observers:
             return
         # Snapshot to a list — invalidation callbacks may mutate the map.
@@ -226,8 +235,11 @@ class DependencyTracker:
     def has_dependents(self, source: object, key: str) -> bool:
         """True iff at least one observer is currently registered against
         ``(source, key)``."""
-        bucket = self._deps.get((id(source), key))
-        return bool(bucket)
+        return bool(self._deps.get(id(source), {}).get(key))
+
+    def observer_count(self) -> int:
+        """Every observer registered, all sources together (tests / debug)."""
+        return sum(len(o) for fields in self._deps.values() for o in fields.values())
 
 
 # Module-level singleton. Per-task isolation is guaranteed by ContextVar.

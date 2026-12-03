@@ -1,6 +1,6 @@
 """Un fragment de navigation n'est jamais rangé sous l'URL de la page.
 
-Vu par Jean le 2026-10-26 sur ui.bretzel-py.dev/accordion : une page
+Vu sur ui.bretzel-py.dev/accordion : une page
 sans CSS, avec ``{"patches":{"Checkout.default":…}}`` en texte tout en
 haut. C'était le fragment d'une navigation boostée — même URL que la
 page, réponse différente selon ``HX-Request`` / ``HX-Target``, et aucun

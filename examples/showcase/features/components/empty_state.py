@@ -19,7 +19,8 @@ def first_run() -> None:
 
 def no_results() -> None:
     with ui.card(padding="md", classes="w-full max-w-lg"), ui.vstack(gap="md"):
-        ui.input(value="invoice march atlas", icon_left="search")
+        ui.input(value="invoice march atlas", icon_left="search",
+                 attrs={"aria-label": "Search invoices"})
         with ui.empty_state("No matching invoices", icon="search-x", size="sm",
                             color="muted",
                             description="Try fewer words, or search every "
@@ -34,15 +35,16 @@ def all_done() -> None:
 
 
 def sizes() -> None:
+    # Each empty state centred in a card of the row's height.
     with ui.grid(min_col="12rem", gap="md", classes="w-full"):
-        with ui.card(padding="md"):
+        with ui.card(padding="md", classes="grid place-items-center"):
             ui.empty_state("No comments", icon="message-square", size="xs",
                            description="Be the first to say something.")
-        with ui.card(padding="md"):
+        with ui.card(padding="md", classes="grid place-items-center"):
             ui.empty_state("No files", icon="paperclip", size="md",
                            color="secondary",
                            description="Drop a PDF or an image here.")
-        with ui.card(padding="md"):
+        with ui.card(padding="md", classes="grid place-items-center"):
             ui.empty_state("No alerts", icon="bell-off", size="lg",
                            color="info",
                            description="Monitors are quiet.")

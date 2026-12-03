@@ -237,8 +237,8 @@ def test_a_sync_handler_hydrates_through_an_async_only_backend(client) -> None:
 
 def test_the_form_injection_does_not_wipe_the_stored_fields(client) -> None:
     assert _post(client, poser_la_ville).status_code in (200, 204)
-    assert _post(client, enregistrer_le_nom, nom="Jean").status_code in (200, 204)
-    assert "profil=Jean/Strasbourg" in _lire(client)
+    assert _post(client, enregistrer_le_nom, nom="Camille").status_code in (200, 204)
+    assert "profil=Camille/Strasbourg" in _lire(client)
 
 
 # ───────────────────────────────────────────────────────────────────────────

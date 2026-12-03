@@ -63,6 +63,7 @@ from bretzel.components.data.table import Column, Table, read_cell
 from bretzel.components.inputs.combobox import Combobox
 from bretzel.components.inputs.input import Input
 from bretzel.components.navigation.pagination import Pagination
+from bretzel.core.client_json import loads_client_json
 from bretzel.core.text import fold
 from bretzel.core.tree import Element, FragmentNode, Node
 from bretzel.core.tree import TextNode as TextNode
@@ -223,7 +224,7 @@ def apply_filter(state_ref: str, key: str, domain: list) -> None:
     if raw is None:
         return
     try:
-        picked = [str(v) for v in json.loads(str(raw) or "[]")]
+        picked = [str(v) for v in loads_client_json(str(raw) or "[]")]
     except (ValueError, TypeError):
         # A malformed carrier means a tampered or half-written submission.
         # Ignoring it beats a 500 on closing a panel.
@@ -395,6 +396,9 @@ class Datatable(Component):
     #: is a named parameter of the ``__init__``, not a ``**kwargs`` — so
     #: the declaration re-wires nothing on the root.
     EVENTS: ClassVar[tuple[str, ...]] = ("item_click",)
+    #: The largest page a request may ask for (``?size=`` of an addressable
+    #: table) — unless the state's own default is larger.
+    MAX_PER_PAGE: ClassVar[int] = 200
     # Every axis is server-driven : a click mutates the state, the
     # enclosing @refreshable re-renders with the new query baked in.
     # There is no client driver for any of it, so nothing is bindable.
@@ -744,7 +748,7 @@ class Datatable(Component):
 
         columns = [[c.key, c.label] for c in self._columns if c.key]
         payload = _encode_export(
-            self._state_cls().to_query(for_export=True),
+            self._query(for_export=True),
             _rows_ref(self._rows_source), encode_args(self._rows_source),
             columns, self._export_filename,
         )
@@ -776,6 +780,30 @@ class Datatable(Component):
             },
         )
         return Component.render_detached(button)
+
+    def _query(self, *, for_export: bool = False) -> Query:
+        """The query the rows are read with: the state's, held to what this
+        table allows.
+
+        With ``addressable=True`` the URL writes the state — ``?sort=``,
+        ``?dir=``, ``?size=`` — and nothing else stood between it and the
+        rows: a sort on a field no column shows (``?sort=salary`` ranked
+        the hidden salaries), a page of any size (``?size=50000`` rendered
+        the whole table at each request). So the sort keeps a column
+        declared ``sortable``, the direction ``asc`` or ``desc``, the page
+        at least 1, and its size at most :attr:`MAX_PER_PAGE` — or the
+        state's own default, when it asks for more.
+        """
+        query = self._state_cls().to_query(for_export=for_export)
+        declared = getattr(self._state_cls, "per_page", None)
+        ceiling = max(self.MAX_PER_PAGE, int(getattr(declared, "default", 0) or 0))
+        return replace(
+            query,
+            sort_key=query.sort_key if query.sort_key in self._sortable_keys else "",
+            sort_dir=query.sort_dir if query.sort_dir in ("asc", "desc") else "asc",
+            page=max(1, query.page),
+            per_page=min(max(1, query.per_page), ceiling),
+        )
 
     def _fetch(self, query: Query) -> tuple[list[Any], int]:
         """``(rows, total)`` for ``query`` — from the list or the callable.
@@ -850,8 +878,9 @@ class Datatable(Component):
         color = self._reactive_values.get("color") or "primary"
         size = self._reactive_values.get("size") or "md"
 
-        page_rows, total = self._fetch(state.to_query())
-        per_page = max(1, state.per_page)
+        query = self._query()
+        page_rows, total = self._fetch(query)
+        per_page = query.per_page
         total_pages = max(1, math.ceil(total / per_page))
 
         children: list[Node] = []

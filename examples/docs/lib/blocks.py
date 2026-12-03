@@ -127,9 +127,7 @@ def emitted_html_block(label: str, html_source: str) -> None:
     to the shared :class:`DocsInspector`, so flipping it anywhere flips
     every block on every page at once (sticky, client-reactive)."""
     inspector = DocsInspector()
-    with ui.hstack(align="center", gap="sm"):
-        ui.switch(checked=inspector.show_html)
-        ui.text('See the emitted HTML', color="muted", size="sm")
+    ui.switch(label="See the emitted HTML", checked=inspector.show_html)
     with ui.vstack(gap="xs", visible=inspector.show_html):
         ui.text(label, color="muted", size="xs")
         ui.code(html_source, lang="html")

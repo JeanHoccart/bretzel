@@ -104,8 +104,9 @@ def row_visible(done: bool):
 
 def render_row(it: dict) -> None:
     with ui.hstack(gap="sm", align="center", visible=row_visible(it["done"])):
-        ui.checkbox(checked=it["done"], on_change=partial(toggle, it["id"]))
-        ui.text(it["label"], size="sm", classes="flex-1")
+        # The task's words are the checkbox's label: a click on them ticks it.
+        ui.checkbox(label=it["label"], checked=it["done"],
+                    on_change=partial(toggle, it["id"]), classes="flex-1")
         ui.icon_button(
             "trash-2",
             on_click=partial(delete, it["id"]),

@@ -110,7 +110,9 @@ class OpenMessage(ClientState):
 
 def inbox() -> None:
     opened = OpenMessage().key
-    with ui.grid(cols={"base": 1, "md": 3}, gap="md"):
+    # ``items-start``: the open message keeps the height of what it says,
+    # instead of the list's with a hole at its foot.
+    with ui.grid(cols={"base": 1, "md": 3}, gap="md", classes="items-start"):
         with ui.card(padding="xs"), ui.vstack(gap="none"):
             for key, sender, subject, _body in MESSAGES:
                 with ui.card(variant="ghost", padding="sm", active=opened == key,

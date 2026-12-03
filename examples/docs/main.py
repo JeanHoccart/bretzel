@@ -94,7 +94,9 @@ async def sitemap_xml() -> Response:
     parameterised ones (no single URL to publish), and this file's
     non-HTML routes.
     """
-    hidden = {"/sitemap.xml", "/robots.txt", "/llms.txt", "/llms-full.txt"}
+    hidden = {"/sitemap.xml", "/robots.txt", "/llms.txt", "/llms-full.txt",
+              # An address that only leads to another one is not published.
+              *(recipes.alias_url(r) for r in recipes.BY_TITLE.values())}
     paths = sorted({
         route.path
         for route in app.fastapi.routes
@@ -217,8 +219,6 @@ from examples.docs.features import (      # noqa: E402 — marks ramassées par 
 
 # L'ordre de la barre de gauche : DÉMARRER, RECETTES, LE CYCLE,
 # CONSTRUIRE, LES SUJETS, CHERCHER — puis les stubs et les erreurs.
-# ⚠️ `stubs` DOIT rester après les vrais chapitres : il lit leurs
-# marques `@page` pour savoir lesquels sont livrés.
 app.include(
     home, mockup, quickstart, how, compare, describe, check,
     recipes,

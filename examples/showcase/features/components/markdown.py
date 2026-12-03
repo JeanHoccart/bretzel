@@ -72,7 +72,7 @@ def note_preview() -> None:
 def live_editor() -> None:
     with ui.grid(cols={"base": 1, "md": 2}, gap="md", classes="w-full"):
         ui.textarea(value=Note().text, rows=9, on_input=note_changed, debounce=250,
-                    classes="font-mono")
+                    classes="font-mono", attrs={"aria-label": "Markdown source"})
         with ui.card(padding="md"):
             note_preview()
 

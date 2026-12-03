@@ -81,7 +81,7 @@ from bretzel.components.base.scope_wiring import bool_attr, server_sync_marker
 from bretzel.components.base.theme_values import theme_context
 from bretzel.components.inputs._wiring import date_to_iso
 from bretzel.components.inputs.calendar.theme import CALENDAR_THEME
-from bretzel.core.escape import escape_html
+from bretzel.core.escape import escape_html, escape_js
 from bretzel.core.tree import Element, HtmlNode, Node
 from bretzel.render import template, text
 from bretzel.render.shared_parts import PART_ATTR, share_part
@@ -388,10 +388,10 @@ class Calendar(ValueCommands, Component):
         return self._value_command(value)
 
     def focus(self) -> str:
-        return f"document.getElementById('{self.id}').focus()"
+        return f"document.getElementById('{escape_js(self.id)}').focus()"
 
     def blur(self) -> str:
-        return f"document.getElementById('{self.id}').blur()"
+        return f"document.getElementById('{escape_js(self.id)}').blur()"
 
     def next_month(self) -> str:
         binding = self._binding_metadata.get("month")

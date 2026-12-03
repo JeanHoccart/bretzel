@@ -834,9 +834,9 @@
         return;
       }
       if (carrier) {
-        e.detail.headers["X-Bz-Sig"] = carrier.getAttribute("data-bz-sig");
-        const ts = carrier.getAttribute("data-bz-ts");
-        if (ts) e.detail.headers["X-Bz-Ts"] = ts;
+        const taken = stampsTaken(e.detail.triggeringEvent, e.detail.elt) || stampsOf(carrier);
+        e.detail.headers["X-Bz-Sig"] = taken.sig;
+        if (taken.ts) e.detail.headers["X-Bz-Ts"] = taken.ts;
       }
     });
 
@@ -1100,6 +1100,9 @@
       // Drop teleported panels (tooltip/overlay portals under <body>)
       // whose origin was removed by this swap — else they orphan.
       if ($bz._sweepTeleports) $bz._sweepTeleports();
+      // An open modal the swap took away gives back the scroll lock, and
+      // the morph wiped the layers the others were painted on.
+      if ($bz.helpers && $bz.helpers.settleModals) $bz.helpers.settleModals();
       // A partial-nav swap (hx-boost) may have brought in a subscribe
       // zone on a page that had none at boot — open the SSE stream now.
       if ($bz._ensureSse) $bz._ensureSse();
@@ -1142,8 +1145,36 @@
     }
     document.body.addEventListener("htmx:confirm", function (e) {
       const ev = e.detail && e.detail.triggeringEvent;
-      if (ev && ev.type === "click" && selectedIn(e.detail.elt)) e.preventDefault();
+      if (ev && ev.type === "click" && selectedIn(e.detail.elt)) {
+        e.preventDefault();
+        return;
+      }
+      takeStamps(ev, e.detail && e.detail.elt);
     });
+
+    /* An action's identity is taken at the GESTURE, never read back after
+     * a swap. htmx queues a click on an element whose request is in
+     * flight, and sends it once the first response is swapped in; read at
+     * send time, the stamps were those of the button the response just
+     * redrew — a new ``data-bz-ts``, so a new idempotency key
+     * (``server/idempotency.py``), and the second click of a double click
+     * on « Pay » paid twice. ``htmx:confirm`` fires
+     * at the click, before the queue: the carrier's stamps are kept there,
+     * per element with the event they belong to, and ``configRequest``
+     * sends those. */
+    const gestureStamps = new WeakMap();
+    function stampsOf(carrier) {
+      return { sig: carrier.getAttribute("data-bz-sig"), ts: carrier.getAttribute("data-bz-ts") };
+    }
+    function takeStamps(ev, elt) {
+      const carrier = ev && elt && elt.closest && elt.closest("[data-bz-sig]");
+      const kept = carrier && gestureStamps.get(elt);
+      if (carrier && !(kept && kept.ev === ev)) gestureStamps.set(elt, { ev, ...stampsOf(carrier) });
+    }
+    function stampsTaken(ev, elt) {
+      const kept = ev && elt && gestureStamps.get(elt);
+      return kept && kept.ev === ev ? kept : undefined;
+    }
 
     /* A table row that leads to a page (``row_href=``, ``data-bz-href``)
      * is followed like a link: Ctrl/⌘+click, Shift+click or a middle
@@ -1170,6 +1201,22 @@
     document.addEventListener("click", rowLink, true);
     document.addEventListener("auxclick", rowLink, true);
 
+    /* A link that also acts (``ui.button(href=…, on_click=…)``): the plain
+     * click is the action's, htmx keeps the page. A modified click is the
+     * link's — it opens the address in a new tab, as on a table row — so
+     * it stops here, before htmx sends the action or the client
+     * expression (``bz-on:click``) runs. (A middle click fires
+     * no ``click``: the browser opens the tab, nothing to stop.) */
+    document.addEventListener("click", function (e) {
+      if (!(e.ctrlKey || e.metaKey || e.shiftKey)) return;
+      const link = e.target.closest && e.target.closest("a[href]");
+      const acts = link && (link.hasAttribute("hx-post")
+        || link.getAttributeNames().some(function (n) { return n.startsWith("bz-on:"); }));
+      if (acts) {
+        e.stopPropagation();
+      }
+    }, true);
+
     document.body.addEventListener("htmx:beforeRequest", function (e) {
       pendingKeys(e.detail.elt, e.detail).forEach(armPending);
       const busy = busyTarget(e.detail.elt, e.detail);
@@ -1189,7 +1236,10 @@
      * when a field THIS version read has changed. Absent, the server
      * falls back on what it learned itself: never wrongly silenced. */
     $bz._zoneEntry = function (zone) {
-      const zid = zone.getAttribute("bz-id");
+      // The proof the server drew this zone for us (``data-bz-zp``):
+      // a zone presented without it is not redrawn.
+      const proof = zone.getAttribute("data-bz-zp");
+      const zid = zone.getAttribute("bz-id") + (proof ? "~" + proof : "");
       const vu = zone.getAttribute("data-bz-h") || "";
       const lu = zone.getAttribute("data-bz-r");
       if (lu !== null) return zid + ":" + vu + ":" + lu;

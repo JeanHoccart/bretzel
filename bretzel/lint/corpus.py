@@ -44,13 +44,19 @@ class Module:
     source: str
 
     @cached_property
+    def resolved(self) -> Path:
+        """The file's absolute path, resolved once — what the pass keys
+        its modules by."""
+        return self.path.resolve()
+
+    @cached_property
     def nodes(self) -> tuple[ast.AST, ...]:
         """Every node of the tree, in ``ast.walk`` order — walked once and
         shared by the rules, which iterate this rather than ``tree``."""
         return tuple(ast.walk(self.tree))
 
 
-def discover(paths: list[Path] | tuple[Path, ...]) -> list[Path]:
+def discover(paths: Sequence[Path | str]) -> list[Path]:
     """The ``.py`` files under ``paths`` (files or folders).
 
     The skipped folders are pruned BELOW a given folder, never the folder
@@ -58,7 +64,7 @@ def discover(paths: list[Path] | tuple[Path, ...]) -> list[Path]:
     ``~/build/`` is read as asked.
     """
     found: list[Path] = []
-    for entry in paths:
+    for entry in map(Path, paths):
         if entry.is_file():
             if entry.suffix == ".py":
                 found.append(entry)
@@ -87,14 +93,97 @@ def parse(path: Path) -> Module | None:
     """
     try:
         source = path.read_text(encoding="utf-8-sig")
-        return Module(path=path, tree=ast.parse(source), source=source)
+        return Module(path=path, tree=_ui_as_ui(ast.parse(source), source), source=source)
     except (OSError, SyntaxError, ValueError):
         return None
 
 
-def modules(paths: list[Path] | tuple[Path, ...]) -> list[Module]:
+#: Where ``ui`` is imported from.
+_UI_HOMES = frozenset({"bretzel", "bretzel.components"})
+
+
+def _ui_as_ui(tree: ast.Module, source: str) -> ast.Module:
+    """The tree with every spelling of the ``ui`` namespace written ``ui``.
+
+    The rules read a component call as ``ui.<name>(…)``. An app may write
+    ``from bretzel import ui as u`` then ``u.html(…)``, or ``import
+    bretzel`` then ``bretzel.ui.html(…)``: it is the same call, and every
+    rule must judge it — the XSS rule included. Rewriting the spelling
+    once, here, is what lets each rule keep reading ``ui``; positions are
+    kept, so a finding points at what was written. A module that names
+    ``ui`` plainly — nearly all — is not walked.
+    """
+    if "ui as" not in source and "import bretzel" not in source:
+        return tree
+    aliases: set[str] = set()
+    packages: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module in _UI_HOMES and not node.level:
+            aliases.update(a.asname for a in node.names if a.name == "ui" and a.asname)
+        elif isinstance(node, ast.Import):
+            packages.update(a.asname or a.name for a in node.names if a.name == "bretzel")
+    aliases.discard("ui")
+    if aliases or packages:
+        _UiSpelling(aliases, packages).visit(tree)
+    return tree
+
+
+class _UiSpelling(ast.NodeTransformer):
+    def __init__(self, aliases: set[str], packages: set[str]) -> None:
+        self.aliases = aliases
+        self.packages = packages
+
+    def visit_Name(self, node: ast.Name) -> ast.AST:
+        if node.id in self.aliases and isinstance(node.ctx, ast.Load):
+            return ast.copy_location(ast.Name(id="ui", ctx=ast.Load()), node)
+        return node
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.AST:
+        value = node.value
+        if (node.attr == "ui" and isinstance(value, ast.Name)
+                and value.id in self.packages and isinstance(node.ctx, ast.Load)):
+            return ast.copy_location(ast.Name(id="ui", ctx=ast.Load()), node)
+        self.generic_visit(node)
+        return node
+
+
+def modules(paths: Sequence[Path | str]) -> list[Module]:
     """Everything readable under ``paths``, parsed."""
     return [m for m in (parse(p) for p in discover(paths)) if m is not None]
+
+
+def app_root(path: Path) -> Path | None:
+    """The app ``path`` belongs to: the nearest folder, from ``path`` up,
+    that holds a ``main.py`` — ``None`` when there is none below the
+    project (a ``pyproject.toml`` is a boundary not climbed past).
+
+    A hook checks the file just written; the rules that read the corpus
+    (a topic's readers, a theme's variants, the components an app uses)
+    must still see the app it belongs to, or they judge an absence.
+    """
+    here = path.resolve()
+    for folder in (here, *here.parents) if here.is_dir() else here.parents:
+        if (folder / "main.py").is_file():
+            return folder
+        if (folder / "pyproject.toml").is_file():
+            return None
+    return None
+
+
+def with_their_apps(
+    paths: list[Path] | tuple[Path, ...], targets: Sequence[Module]
+) -> list[Module]:
+    """``targets``, plus every other module of their apps.
+
+    The targets' own objects are kept (a rule may recognise its module in
+    the corpus by identity); the rest of each app is read once.
+    """
+    found = {m.resolved: m for m in targets}
+    roots = {root for p in paths if (root := app_root(p)) is not None}
+    for path in discover(sorted(roots)):
+        if path.resolve() not in found and (module := parse(path)) is not None:
+            found[module.resolved] = module
+    return list(found.values())
 
 
 # ───────────────────────────────────────────────────────────────────────────

@@ -59,8 +59,7 @@ class TestDivider:
 class TestTheLineIsTheFrameworkBorder:
     """The line was a 1 px box ``bg-current opacity-20`` in the muted text
     colour — about three times the contrast of the borders around it, so
-    next to a sidebar's edge it read as a thicker line (Orga,
-    2026-11-12). It is now a border, in the framework's border tint and
+    next to a sidebar's edge it read as a thicker line. It is now a border, in the framework's border tint and
     stroke width."""
 
     def _line(self, **kwargs):

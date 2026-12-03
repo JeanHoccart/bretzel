@@ -20,6 +20,7 @@ no AST, no template engine, no quoted CSS-in-Python tricks.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from typing import Final
 
 from bretzel.theme.palette import Palette
 from bretzel.theme.tokens import (
@@ -31,6 +32,8 @@ from bretzel.theme.tokens import (
     FONT_SLOT_NAMES,
     FOREGROUND_SUFFIX,
     GAP_STEPS,
+    LIGHT_ISLAND,
+    OUTSIDE_LIGHT_ISLAND,
     PAD_STEPS,
     PALETTE_CLASS_PREFIX,
     SEMANTIC_COLOR_NAMES,
@@ -55,6 +58,16 @@ def _hex_to_rgb_value(hex_str: str) -> str:
         s = "".join(ch * 2 for ch in s)
     r, g, b = int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16)
     return f"rgb({r} {g} {b})"
+
+
+#: Bretzel's own default for a slot the theme leaves empty. Only ``sans``:
+#: Inter, shipped with the package and served at ``/_bretzel/fonts`` (its
+#: ``@font-face`` is in :mod:`bretzel.theme.css`), then Tailwind's own stack
+#: as the fallback. ``serif`` and ``mono`` keep Tailwind's stacks.
+DEFAULT_FONTS: Final[dict[str, str]] = {
+    "sans": ('Inter, ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", '
+             '"Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"'),
+}
 
 
 # ───────────────────────────────────────────────────────────────────────────
@@ -82,14 +95,15 @@ def generate_theme_css(
     ``--font-sans`` changes the whole document's font (the v4 preflight
     sets ``html { font-family: var(--default-font-family, …) }`` and
     ``--default-font-family: var(--font-sans)``). An absent or empty
-    section emits **nothing** — Tailwind's stacks stay in place, and no
-    default is copied on our side.
+    slot keeps Bretzel's default where it has one (``DEFAULT_FONTS``:
+    Inter for ``sans``) and emits nothing otherwise — Tailwind's stacks
+    stay in place for ``serif`` and ``mono``.
 
     Output structure ::
 
         @import "tailwindcss";
 
-        @custom-variant dark (&:where(.dark, .dark *));
+        @custom-variant dark (&:where(.dark, .dark *):not(.light, .light *));
         @custom-variant hover (&:hover);
 
         @theme {
@@ -126,7 +140,9 @@ def generate_theme_css(
     sticky hover on touch, taken deliberately: our hovers *enrich*, so
     a lingering tint is cosmetic where an invisible affordance is
     functional breakage. Measurements and date in ``traps.md``;
-    ``hover:`` must still never CARRY an affordance.
+    ``hover:`` must still never CARRY an affordance — except under
+    ``pointer-fine:``, for a control laid over content that keyboard
+    focus also reveals (the Carousel arrows, ``traps.md``).
     """
     from bretzel.theme.bridges import wash_lines
     from bretzel.theme.neutrals import neutral_lines
@@ -142,7 +158,7 @@ def generate_theme_css(
     parts = [
         '@import "tailwindcss";',
         "",
-        "@custom-variant dark (&:where(.dark, .dark *));",
+        f"@custom-variant dark (&:where(.dark, .dark *){OUTSIDE_LIGHT_ISLAND});",
         "@custom-variant hover (&:hover);",
         "",
         "@theme {",
@@ -170,6 +186,18 @@ def generate_theme_css(
         parts.append(".dark {")
         parts.extend("  " + line for line in dark_lines)
         parts.append("}")
+        # The light island (``LIGHT_ISLAND``): it gives back the light value
+        # of every variable ``.dark`` changes — the others are the same in
+        # both modes and inherit as they are — plus the light scheme, and
+        # the text colour, which ``<body>`` has already computed dark.
+        changed = {line.split(":", 1)[0] for line in dark_lines}
+        parts.append("")
+        parts.append(f".{LIGHT_ISLAND} {{")
+        parts.append("  color-scheme: light;")
+        parts.append("  color: var(--color-text);")
+        parts.extend("  " + line for line in light_lines
+                     if line.split(":", 1)[0] in changed)
+        parts.append("}")
 
     return "\n".join(parts) + "\n"
 
@@ -184,10 +212,9 @@ def _emit_font_block(fonts: Mapping[str, str] | None) -> Iterable[str]:
     cache. Key validation lives in ``Theme.__init__`` (an unknown key
     raises at construction); here we simply ignore what is absent.
     """
-    if not fonts:
-        return
+    fonts = fonts or {}
     for slot in FONT_SLOT_NAMES:
-        family = fonts.get(slot)
+        family = fonts.get(slot) or DEFAULT_FONTS.get(slot)
         if family:
             yield f"--font-{slot}: {family};"
 

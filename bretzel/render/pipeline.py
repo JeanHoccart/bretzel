@@ -319,6 +319,7 @@ async def _invoke_page(
     full_chain = _resolve_layout_chain(meta.layout)
     if ctx.is_partial:
         layout_chain = _slice_chain_for_partial(full_chain, ctx.partial_target)
+        await _run_undrawn_layouts(ctx, full_chain[:len(full_chain) - len(layout_chain)])
     else:
         layout_chain = full_chain
 
@@ -380,6 +381,31 @@ async def _invoke_page(
     finally:
         if seed is not None and ctx.parent_stack and ctx.parent_stack[-1] is seed:
             ctx.parent_stack.pop()
+
+
+async def _run_undrawn_layouts(ctx: RenderContext, undrawn: list[Callable[..., Any]]) -> None:
+    """Run the layouts a partial navigation does not draw, and drop what
+    they build.
+
+    The browser already shows them, so their tree is not wanted — but
+    their CHECKS are: ``abort(403)`` or ``redirect()`` written in a
+    ``@layout`` guards every page under it, and a request that names its
+    outlet in ``HX-Target`` (any client can) would otherwise skip it. They
+    run outermost first, in a context of their own (:func:`fork`, a fresh
+    id generator), so nothing they add reaches the response: not a
+    component, an id, a cookie nor a title.
+    """
+    if not undrawn:
+        return
+    from bretzel.core.identity import IdGenerator
+    from bretzel.render.parallel_zones import fork
+
+    aside, _ = fork(ctx)
+    aside.id_generator = IdGenerator()
+    with use_context(aside):
+        for fn in undrawn:
+            aside.layout_stack.append(fn.__name__)
+            await _call(fn, {})
 
 
 class _PartialRoot:
@@ -785,8 +811,8 @@ async def _shell_zones(app: BretzelApp, ctx: RenderContext) -> str:
     page, through the same channel as an action's. A zone that read none
     is not touched, nor shipped when its render did not move.
 
-    Nothing when the client did not say which zones it shows: an older
-    runtime keeps the old behaviour rather than getting every zone.
+    Only the zones the client proves it was drawn
+    (``server/middleware/render_context._zones_shown``).
     """
     if ctx.live_zones is None:
         return ""

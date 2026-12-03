@@ -66,7 +66,8 @@ def live_text() -> None:
     workspace = Workspace()
     with ui.vstack(gap="sm", classes="w-full max-w-sm"):
         ui.text("Workspace name", size="sm", weight="medium")
-        ui.input(value=workspace.slug, suffix=".bretzel.app")
+        ui.input(value=workspace.slug, suffix=".bretzel.app",
+                 attrs={"aria-label": "Workspace address"})
         with ui.hstack(gap="xs"):
             ui.text("Your team will sign in at", size="sm", color="muted")
             ui.text(workspace.slug + ".bretzel.app", size="sm", weight="medium",

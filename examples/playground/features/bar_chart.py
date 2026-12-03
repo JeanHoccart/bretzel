@@ -14,7 +14,7 @@ from bretzel.components import Reference, Series
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression, ClientState, PageState, field
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 
 PATH = "/bar_chart"
@@ -194,13 +194,6 @@ def bound(typed: str) -> float | None:
         return float(typed)
     except ValueError:
         return None
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 @refreshable

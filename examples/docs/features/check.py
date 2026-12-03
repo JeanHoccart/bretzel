@@ -69,6 +69,18 @@ def check_page() -> None:
                         'against what they really do.',
                         color="muted", size="sm",
                     )
+                    ui.text(
+                        'A finding the code means — a demo of the very thing '
+                        'the rule refuses — is marked where it stands, with '
+                        'its reason. A marker without a reason, or one that '
+                        'no longer excuses anything, is a finding itself.',
+                        color="muted", size="sm",
+                    )
+                    ui.code(
+                        "ui.html(page_markdown)  "
+                        "# bretzel: allow non-literal-html — rendered by us",
+                        lang="python",
+                    )
 
             with ui.card():
                 with ui.vstack(gap="sm"):

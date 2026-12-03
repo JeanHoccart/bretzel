@@ -21,7 +21,7 @@ from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import PageState, field
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 
 PATH = "/html"
@@ -111,14 +111,7 @@ def build_preview(state: HtmlPlayground):
         kwargs["tooltip"] = state.tooltip
     if state.visible == "off":
         kwargs["visible"] = False
-    return ui.html(state.content, **kwargs)
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
+    return ui.html(state.content, **kwargs)  # bretzel: allow non-literal-html — the server playground renders the content its state holds
 
 
 @refreshable
@@ -266,7 +259,7 @@ def page() -> None:
                             'inside of the drawing.',
                         color="muted", size="xs",
                     )
-                    ui.html(SVG_SNIPPET)
+                    ui.html(SVG_SNIPPET)  # bretzel: allow non-literal-html — the bench of ui.html, fed its own snippet
 
             # ── Card 3 — Security ──────────────────────────────────
             with ui.card():
@@ -342,7 +335,7 @@ def page() -> None:
                     ui.html('<b>opened with no closing tag')
 
                     ui.heading("Contenu volumineux", level=3)
-                    ui.html(TABLE_SNIPPET)
+                    ui.html(TABLE_SNIPPET)  # bretzel: allow non-literal-html — the bench of ui.html, fed its own snippet
 
             # ── Carte 5 — Composability ─────────────────────────────
             with ui.card():
@@ -362,7 +355,7 @@ def page() -> None:
                             ui.heading("Rapport", level=4)
                             ui.text('Server-generated summary:',
                                     color="muted", size="sm")
-                            ui.html(TABLE_SNIPPET)
+                            ui.html(TABLE_SNIPPET)  # bretzel: allow non-literal-html — the bench of ui.html, fed its own snippet
                             with ui.hstack():
                                 ui.badge("brouillon", color="warning")
                                 ui.button("Publier", color="primary")
@@ -370,8 +363,8 @@ def page() -> None:
                     ui.heading('Inside a constrained grid cell',
                                level=3)
                     with ui.grid(cols={"base": 2}, gap="md"):
-                        ui.html(SVG_SNIPPET)
-                        ui.html(TABLE_SNIPPET)
+                        ui.html(SVG_SNIPPET)  # bretzel: allow non-literal-html — the bench of ui.html, fed its own snippet
+                        ui.html(TABLE_SNIPPET)  # bretzel: allow non-literal-html — the bench of ui.html, fed its own snippet
 
             # ── Carte 6 — A11y ──────────────────────────────────────
             with ui.card():

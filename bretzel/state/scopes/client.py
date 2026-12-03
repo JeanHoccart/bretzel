@@ -61,10 +61,20 @@ def rendering_scope() -> Iterator[None]:
     handlers run with the flag unset and see raw values.
     """
     token = _RENDERING.set(True)
+    reads = UNSTAMPED_READS.set([])
     try:
         yield
     finally:
+        UNSTAMPED_READS.reset(reads)
         _RENDERING.reset(token)
+
+
+#: The server-state field reads of a render whose value went out unstamped
+#: (``scopes/server.py``, ``FieldOrigin``), since the last component was
+#: built. Opened and closed with :func:`rendering_scope`, so no read
+#: outlives its render.
+UNSTAMPED_READS: ContextVar[list[tuple[Any, str, Any]] | None] = ContextVar(
+    "bz_unstamped_reads", default=None)
 
 
 # ───────────────────────────────────────────────────────────────────────────

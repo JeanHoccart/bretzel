@@ -22,8 +22,10 @@ from typing import TYPE_CHECKING, Any
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, Response, StreamingResponse
 
+from bretzel.core.base_path import with_base
 from bretzel.render.pipeline import _resolve_layout_chain, render_page
 from bretzel.runtime.protocol import outlet_id_for
+from bretzel.server.errors import BretzelError
 from bretzel.server.navigation import PageRedirectError, redirect_response
 
 if TYPE_CHECKING:
@@ -36,16 +38,58 @@ if TYPE_CHECKING:
 def register_pages(fastapi: FastAPI, bretzel_app: BretzelApp) -> None:
     """Add every registered ``@page`` function to ``fastapi``.
 
-    Called from :py:meth:`Bretzel._lifespan` once at startup. Pages
-    appended after startup aren't picked up — that's intentional :
-    routing tables changing under live traffic is a footgun we don't
-    enable.
+    Called from :py:meth:`Bretzel._lifespan` once at startup; after it,
+    ``include()`` refuses (``app.py``).
+
+    The order of ``include()`` decides nothing.
+    Starlette serves the FIRST route that matches, so a fixed path
+    (``/items/new``) is mounted before every pattern (``/items/{id}``)
+    that would take it, and a pattern taking the rest (``{x:path}``)
+    after every other. Two pages one URL could reach either way — the
+    same path twice, or two patterns that overlap — are refused, naming
+    both: no order is right there.
     """
-    for fn in bretzel_app._pages:
-        meta = getattr(fn, "_bz_page", None)
-        if meta is None:
-            continue
+    pages = [(fn, meta) for fn in bretzel_app._pages
+             if (meta := getattr(fn, "_bz_page", None)) is not None]
+    _refuse_ambiguous(pages)
+    for fn, meta in sorted(pages, key=lambda page: _breadth(page[1].path)):
         _register_one(fastapi, bretzel_app, fn, meta)
+
+
+def _refuse_ambiguous(pages: list[tuple[Callable[..., Any], Any]]) -> None:
+    """Two pages one request could reach: the same method and either the
+    same path, or two patterns whose segments all overlap. A ``{x:path}``
+    pattern is left out of the comparison — it is meant to take the rest."""
+    for i, (fn, meta) in enumerate(pages):
+        for other, other_meta in pages[:i]:
+            if not set(meta.methods) & set(other_meta.methods):
+                continue
+            if meta.path == other_meta.path or (
+                    "{" in meta.path and "{" in other_meta.path
+                    and _overlap(meta.path, other_meta.path)):
+                raise BretzelError(
+                    f"Two pages answer one address: {_named(other)} "
+                    f"@page({other_meta.path!r}) and {_named(fn)} "
+                    f"@page({meta.path!r}). Which one serves it would depend "
+                    "on the order of include() — rename one of the paths."
+                )
+
+
+def _breadth(path: str) -> int:
+    """Mounted narrowest first: a fixed path, a pattern, then a pattern
+    that takes the rest (``{x:path}``)."""
+    return 2 if ":path}" in path else 1 if "{" in path else 0
+
+
+def _overlap(one: str, two: str) -> bool:
+    a, b = one.strip("/").split("/"), two.strip("/").split("/")
+    if len(a) != len(b) or any(":path}" in part for part in (*a, *b)):
+        return False
+    return all(x == y or x.startswith("{") or y.startswith("{") for x, y in zip(a, b, strict=True))
+
+
+def _named(fn: Callable[..., Any]) -> str:
+    return f"{fn.__module__}.{fn.__qualname__}"
 
 
 def _register_one(
@@ -103,9 +147,9 @@ def _register_one(
             # outlet kept the old shell around it: the browser loads the
             # page itself instead.
             response = Response(status_code=200)
-            response.headers["HX-Redirect"] = request.url.path + (
+            response.headers["HX-Redirect"] = with_base(request.url.path + (
                 f"?{request.url.query}" if request.url.query else ""
-            )
+            ))
             response.headers.append("Vary", "HX-Request, HX-Target")
             response.headers["Cache-Control"] = "no-store"
             return response

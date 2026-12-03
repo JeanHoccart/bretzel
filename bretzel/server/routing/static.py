@@ -44,12 +44,14 @@ from bretzel.render import (
 )
 from bretzel.runtime.protocol import (
     ROUTE_FAVICON,
+    ROUTE_FONTS,
     ROUTE_ICONS,
     ROUTE_RUNTIME_JS,
     ROUTE_STYLE_CSS,
     ROUTE_THEME_CSS,
     ROUTE_TOUCH_ICON,
 )
+from bretzel.theme import INTER_FACES
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -72,6 +74,12 @@ _NO_CACHE = "no-store"
 _MARK_DIR = Path(__file__).resolve().parents[2] / "static"
 _FAVICON_FILE = _MARK_DIR / "favicon.svg"
 _TOUCH_ICON_FILE = _MARK_DIR / "apple-touch-icon.png"
+#: Inter (SIL OFL 1.1, ``OFL.txt`` beside it), the default ``sans``: the files
+#: the theme's ``@font-face`` name (``INTER_FACES``). A CLOSED set: the route
+#: serves these names and nothing else, so no received name becomes a path.
+#: Their names carry the version, so they are cached for good, in dev too.
+_FONT_DIR = _MARK_DIR / "fonts"
+_FONT_FILES = frozenset(name for name, _ranges in INTER_FACES)
 
 
 def _runtime_bundle_for(runtime_js_path: Path, *, dev: bool) -> Path:
@@ -215,6 +223,16 @@ def register_static_routes(
             _TOUCH_ICON_FILE,
             media_type="image/png",
             headers={"Cache-Control": cache_header},
+        )
+
+    @fastapi.get(f"{ROUTE_FONTS}/{{filename}}", include_in_schema=False)
+    async def _serve_font(filename: str) -> FileResponse:
+        if filename not in _FONT_FILES:
+            raise HTTPException(status_code=404)
+        return FileResponse(
+            _FONT_DIR / filename,
+            media_type="font/woff2",
+            headers={"Cache-Control": _IMMUTABLE_CACHE},
         )
 
     @fastapi.get(ROUTE_THEME_CSS, include_in_schema=False)

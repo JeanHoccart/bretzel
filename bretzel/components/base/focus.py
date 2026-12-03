@@ -28,6 +28,7 @@ import json
 from typing import Any, ClassVar
 
 from bretzel.components.base.attrs import ComponentUsageError
+from bretzel.core.escape import escape_js
 from bretzel.core.tree import Element, Node
 from bretzel.runtime.protocol import DATA_BZ_AUTOFOCUS
 
@@ -107,7 +108,7 @@ class FocusCommands:
     id: str
 
     def focus(self) -> str:
-        return f"$bz.helpers.focusIn('{self.id}', {_selectors(type(self))})"
+        return f"$bz.helpers.focusIn('{escape_js(self.id)}', {_selectors(type(self))})"
 
     def blur(self) -> str:
-        return f"$bz.helpers.blurIn('{self.id}')"
+        return f"$bz.helpers.blurIn('{escape_js(self.id)}')"

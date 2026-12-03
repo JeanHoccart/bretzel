@@ -19,14 +19,13 @@ Called from :py:meth:`Bretzel._lifespan`. The order matters :
 
 from __future__ import annotations
 
-import asyncio
 import inspect
 import logging
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from starlette.middleware.cors import CORSMiddleware
-from starlette.middleware.gzip import GZipMiddleware
 
 from bretzel.core import call_without_blocking
 from bretzel.render import zones_reachable_from
@@ -34,6 +33,7 @@ from bretzel.runtime.protocol import ROUTE_STATIC_DIR
 from bretzel.server.config import redis_state_url
 from bretzel.server.errors import BretzelError
 from bretzel.server.middleware.auth import AuthMiddleware
+from bretzel.server.middleware.compression import CompressionMiddleware
 from bretzel.server.middleware.csrf import CSRFMiddleware
 from bretzel.server.middleware.host import HostMiddleware
 from bretzel.server.middleware.render_context import RenderContextMiddleware
@@ -48,7 +48,7 @@ from bretzel.server.routing.pages import register_pages
 from bretzel.server.routing.realtime import register_realtime_route
 from bretzel.server.routing.sse import register_sse_route
 from bretzel.server.routing.static import register_static_routes
-from bretzel.server.sse import MemoryBroker
+from bretzel.server.sse import MemoryBroker, close_resource
 from bretzel.state.persistence.base import Backend
 from bretzel.state.persistence.memory import MemoryBackend
 from bretzel.state.persistence.sqlite import SqliteBackend
@@ -140,6 +140,7 @@ async def bretzel_startup(app: Bretzel) -> None:
     _validate_theme(app)
     _resolve_theme(app)
     _build_state_backend(app)
+    _warn_revocations_are_volatile(app)
     await _check_state_backend(app)
     _build_sse_broker(app)
     # Every broker honours the SSEBroker lifecycle contract : MemoryBroker's
@@ -153,26 +154,39 @@ async def bretzel_startup(app: Bretzel) -> None:
 
 
 async def bretzel_shutdown(app: Bretzel) -> None:
-    """Run framework-side teardown. Call after user hooks (LIFO)."""
+    """Run framework-side teardown. Call after user hooks (LIFO).
+
+    Best-effort: every hook runs even when one before it raised, and the
+    SSE broker and the state backend are closed whatever happened. The
+    failures are raised together at the end — one metrics endpoint down
+    must not leave the database open."""
     app._is_ready = False
-    await _run_user_hooks(
-        app, list(reversed(getattr(app, "_shutdown_hooks", []) or []))
-    )
-    # Tear down the SSE broker first — its Redis listener holds a live
+    hooks = reversed(getattr(app, "_shutdown_hooks", []) or [])
+    # The broker before the backend — its Redis listener holds a live
     # Pub/Sub connection that must be cancelled before the loop closes.
-    # ``aclose`` is part of the SSEBroker contract (no-op on MemoryBroker).
-    broker = getattr(app, "_sse_broker", None)
-    if broker is not None:
-        await broker.aclose()
-    backend = getattr(app, "_state_backend", None)
-    if backend is not None:
-        for closer in ("aclose", "close"):
-            fn = getattr(backend, closer, None)
-            if callable(fn):
-                result = fn()
-                if asyncio.iscoroutine(result):
-                    await result
-                break
+    resources = (getattr(app, "_sse_broker", None), getattr(app, "_state_backend", None))
+    steps = [*(partial(_run_user_hooks, app, [hook]) for hook in hooks),
+             *(partial(close_resource, resource) for resource in resources)]
+    failures: list[Exception] = []
+    for step in steps:
+        try:
+            await step()
+        except Exception as exc:  # collected, raised together below
+            failures.append(exc)
+    if len(failures) == 1:
+        raise failures[0]
+    if failures:
+        raise BretzelError(
+            "The shutdown met several failures (every hook still ran, "
+            "the broker and the backend were closed):"
+            + "".join(f"\n  - {exc}" for exc in failures)
+        ) from failures[0]
+
+
+#: How long uvicorn waits for open connections before it shuts down
+#: anyway. A tab holds its SSE stream open for good: without a bound the
+#: shutdown never comes, and neither do the ``@app.shutdown`` hooks.
+GRACEFUL_SHUTDOWN_SECONDS = 5
 
 
 # ───────────────────────────────────────────────────────────────────────────
@@ -272,6 +286,21 @@ def _build_state_backend(app: Bretzel) -> None:
         app._state_backend = SqliteBackend.from_url(url)
     else:
         app._state_backend = MemoryBackend()
+
+
+def _warn_revocations_are_volatile(app: Bretzel) -> None:
+    """Say it, in production, when a logout is forgotten at the next start:
+    the signed cookies outlive the process, a revocation in memory does not.
+    The framework has nowhere else to keep it."""
+    if app.config.is_dev or not isinstance(app._state_backend, MemoryBackend):
+        return
+    _log.warning(
+        "Logouts are recorded in memory (no `state_url`): a restart forgets "
+        "them, and a session cookie copied before a logout opens the account "
+        "again until it expires. A `state_url` (SQLite file, Redis) keeps "
+        "them across restarts — and, shared, across the apps that read one "
+        "sign-in."
+    )
 
 
 def _build_sse_broker(app: Bretzel) -> None:
@@ -434,11 +463,11 @@ def build_middleware_stack(app: Bretzel) -> None:
 
     Inbound flow (outermost → innermost):
 
-    - User middlewares (registration order, wrapped LIFO so first
-      registered ends up outermost).
-    - ``GZipMiddleware`` (gzip level 6; SSE is excluded by content type).
+    - ``CompressionMiddleware`` (gzip level 6; a stream builds no compressor).
     - Trusted hosts / CORS — Starlette stock, opt-in via config.
     - ``SessionMiddleware`` (mints / reads ``Bretzel_session``).
+    - User middlewares (registration order, first registered outermost):
+      inside the session, so an auth guard reads a settled one.
     - ``CSRFMiddleware`` (verifies ``X-Bretzel-CSRF`` on non-safe
       methods using the session id Session just populated;
       short-circuits ``/_bretzel/action/*`` since those carry their
@@ -480,7 +509,28 @@ def build_middleware_stack(app: Bretzel) -> None:
         trusted_hosts=config.trusted_hosts,
     )
 
-    # SessionMiddleware — outermost framework layer ; mints the
+    # The app's middlewares — inside ``SessionMiddleware``, outside the
+    # rest of the framework.
+    #
+    # INSIDE the session: an ``@app.middleware`` guard calls
+    # ``auth.user_id(request)``, and the identity is bound to a session.
+    # Outside it, no session was settled yet: the identity was read on the
+    # raw cookie — a revoked session included — and kept for the rest of
+    # the request, so a copy of the cookies taken before a logout opened
+    # the account again in every app that followed the docs. Here the
+    # session is checked (a revoked one is already replaced).
+    #
+    # OUTSIDE CSRF, auth and the render context: a guard still sees every
+    # route, the framework's own included, before any of them answers.
+    #
+    # ``reversed`` because ``add_middleware`` registers innermost-first
+    # (the LAST added is the outermost). Walking the list in order, the
+    # last ``@app.middleware`` written would become the outermost — the
+    # opposite of what ``decorators/middleware.py`` promises: "first
+    # registered = outermost".
+    _add_user_middlewares(app)
+
+    # SessionMiddleware — mints the
     # session cookie and exposes it on ``request.state.session_id``.
     app.fastapi.add_middleware(
         SessionMiddleware,
@@ -506,7 +556,7 @@ def build_middleware_stack(app: Bretzel) -> None:
             allow_headers=["*"],
         )
 
-    # Compression — the OUTERMOST framework layer, so it sees the final
+    # CompressionMiddleware — the OUTERMOST framework layer, so it sees the final
     # body, after everything else has written.
     #
     # Bretzel's HTML is repetitive BY CONSTRUCTION: the same Tailwind
@@ -526,7 +576,9 @@ def build_middleware_stack(app: Bretzel) -> None:
     # ``tests/integration/server/test_compression.py``. A full page sent
     # in two writes compresses itself for the same reason, and this
     # middleware lets it through (``server/routing/pages.py``).
-    app.fastapi.add_middleware(GZipMiddleware, compresslevel=6)
+    # A request for a stream builds no compressor at all: it would live as
+    # long as the page (``server/middleware/compression.py``).
+    app.fastapi.add_middleware(CompressionMiddleware, compresslevel=6)
 
     # Security headers — above the whole framework stack (so added
     # AFTER it) to also cover the responses the layers below produce on
@@ -544,18 +596,9 @@ def build_middleware_stack(app: Bretzel) -> None:
             csp_sources=config.csp_sources,
         )
 
-    # 1 → user middlewares last so they wrap everything above.
-    #
-    # ``reversed`` because ``add_middleware`` registers innermost-first
-    # (the LAST added is the outermost). Walking the list in order, the
-    # last ``@app.middleware`` written would become the outermost — the
-    # opposite of what ``decorators/middleware.py`` promises: "first
-    # registered = outermost".
-    #
-    # It is the promise we hold, not the implementation's accident: it is
-    # the convention of a list written top to bottom (Django's
-    # ``MIDDLEWARE`` reads that way), and it is the one that makes an
-    # auth guard written first actually cover.
+
+def _add_user_middlewares(app: Bretzel) -> None:
+    """The app's ``@app.middleware``, first registered outermost."""
     for user_mw in reversed(getattr(app, "_user_middlewares", None) or []):
         if inspect.isclass(user_mw):
             app.fastapi.add_middleware(user_mw)

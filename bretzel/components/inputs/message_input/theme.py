@@ -38,10 +38,14 @@ MESSAGE_INPUT_THEME: dict[str, Any] = {
         # The files joined: a ``ui.attachments``, a row of the box. It
         # takes no room while empty, so the padding only shows with them.
         "files": "px-3 pt-3",
+        # One line high to start, and the body text size, as a chat box
+        # reads (a two-line ``text-sm`` box read as a form field, « pas
+        # hyper natif ») — it grows as one writes.
         "field": (
-            "block w-full resize-none border-0 bg-transparent px-4 py-3 text-sm text-text "
-            "placeholder:text-placeholder outline-none field-sizing-content min-h-[4.5rem] "
-            "max-h-60 overflow-y-auto disabled:cursor-not-allowed disabled:opacity-50"
+            "block w-full resize-none border-0 bg-transparent px-4 py-3 text-base "
+            "leading-relaxed text-text placeholder:text-placeholder outline-none "
+            "field-sizing-content min-h-[2.75rem] max-h-60 overflow-y-auto "
+            "disabled:cursor-not-allowed disabled:opacity-50"
         ),
         "bar": "flex items-center gap-1 px-2 pb-2",
         "count": "px-1 text-xs tabular-nums text-muted",

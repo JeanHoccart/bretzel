@@ -117,15 +117,16 @@ class RenderContext:
     #: The ``@refreshable`` zones the BROWSER really carries, or
     #: ``None`` when we do not know.
     #:
-    #: The distinction is the whole mechanism: ``None`` means "I do not
-    #: have the information" — a cached runtime, a third-party client, a
-    #: test POSTing by hand — and the drain then filters nothing, exactly
-    #: as before. An EMPTY set would mean "this document carries no
-    #: zone", which the runtime never sends (it omits the header in that
-    #: case). Confusing the two would silence every zone for the first
-    #: client that does not speak the latest version of the protocol,
-    #: without an error.
+    #: A request always gets a set, holding only the zones whose proof
+    #: holds (``server/middleware/render_context._zones_shown``): no
+    #: header, no zone. ``None`` is left to a render outside a request (a
+    #: unit render), where the drain filters nothing.
     live_zones: frozenset[str] | None = None
+    #: Signs a zone id for the person of this request
+    #: (:data:`~bretzel.runtime.protocol.DATA_ZONE_PROOF`). Set by the
+    #: request's middleware; ``None`` outside a request (unit renders),
+    #: where no proof is written.
+    zone_proof: Callable[[str], str] | None = None
 
     #: ``{zone id: fingerprint}`` the browser says it is DISPLAYING, read
     #: from the same header as :attr:`live_zones`. Used to silence a zone

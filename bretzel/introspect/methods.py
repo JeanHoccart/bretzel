@@ -84,6 +84,7 @@ def describe_namespace_surface(
                 params=info.params,
                 returns_label=return_label(attr),
                 doc=info.doc,
+                is_async=info.is_async,
             )
         )
     return tuple(out)

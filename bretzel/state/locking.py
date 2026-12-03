@@ -29,6 +29,11 @@ It is a small transaction on this state's row:
    inside is therefore fresh, even if you had already read it before the
    block;
 2. **exit** — the modified fields are written, then the lock is released.
+   Modified means reassigned OR changed in place (``store.tasks.append``,
+   ``store.items[i]["done"] = True``): both are compared with what the
+   entry read. A block that RAISES writes nothing, and its state goes back
+   to what the entry read — the end-of-request commit cannot write it
+   either.
 
 The write is INSIDE the block, and that is not a detail: if we merely
 blocked and let the end-of-request commit write later, another request
@@ -63,6 +68,7 @@ from __future__ import annotations
 
 import secrets
 import time
+from functools import partial
 from types import TracebackType
 from typing import TYPE_CHECKING, Any
 
@@ -149,10 +155,12 @@ class StateLock:
         # RE-READ under the lock: what we read before may be stale.
         return await self._registry.reload(self._cls, self._key)
 
-    async def _release(self) -> None:
+    async def _release(self, failed: bool) -> None:
         instance = self._registry.get_cached(self._cls, self._key)
         try:
-            if instance is not None:
+            if instance is not None and failed:
+                self._registry.roll_back(instance)  # type: ignore[arg-type]
+            elif instance is not None:
                 await self._registry.write_one(self._cls, self._key, instance)  # type: ignore[arg-type]
         finally:
             # Release EVEN if the write raises: keeping the lock on top
@@ -174,7 +182,7 @@ class StateLock:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        _via_loop(self._release)
+        _via_loop(partial(self._release, exc_type is not None))
 
     async def __aenter__(self) -> Any:
         return await self._acquire()
@@ -185,7 +193,7 @@ class StateLock:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        await self._release()
+        await self._release(exc_type is not None)
 
 
 def _via_loop(coro_fn: Any) -> Any:

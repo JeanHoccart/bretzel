@@ -53,7 +53,8 @@ the other side: the ramp inverts without a single ``dark:`` class.
 
 What a mode does change is the DOSE: every one is measured against that
 mode's own colours (:func:`step_percentages`). Where a dark dose differs,
-a ``.dark .bz-c-<name>`` rule restates that step, and nothing else.
+a ``.dark .bz-c-<name>`` rule restates that step, and nothing else — and
+steps aside inside a light island (``tokens.OUTSIDE_LIGHT_ISLAND``).
 """
 
 from __future__ import annotations
@@ -71,6 +72,7 @@ from bretzel.theme.palette import (
     _parse_hex,
 )
 from bretzel.theme.tokens import (
+    OUTSIDE_LIGHT_ISLAND,
     PALETTE_CLASS_PREFIX,
     SEMANTIC_COLOR_NAMES,
 )
@@ -327,7 +329,7 @@ _SURFACE_SLOTS: Final[frozenset[str]] = frozenset({
 #: The DOSED steps: the percentage each starts from — the dose it had
 #: when every step was a fixed number — and what it must read against.
 #: A step that already reads keeps its dose; one that does not takes the
-#: least it needs (Jean: « minimum guaranteed »). Distances are
+#: least it needs: a minimum guaranteed. Distances are
 #: OKLab ΔE × 100 (:func:`~bretzel.theme.palette._distance`), measured
 #: against the page, a panel AND a field's grey: a step is global, it
 #: does not know which of the three it will be laid on.
@@ -561,7 +563,7 @@ def _bridge_rule(
         if value(formula, "dark") != value(formula, "light")
     ]
     if dark:
-        yield f".dark .{bridge_class(color)} {{"
+        yield f".dark .{bridge_class(color)}{OUTSIDE_LIGHT_ISLAND} {{"
         for name, written in dark:
             yield f"  {name}: {written};"
         yield "}"

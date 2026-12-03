@@ -11,6 +11,7 @@ from bretzel.components.base.reactive_prop import (
     MISSING,
 )
 from bretzel.components.base.scope_wiring import bound_wire_name
+from bretzel.core.escape import escape_js
 from bretzel.runtime.protocol import (
     BZ_ATTR_PREFIX,
     BZ_MODEL_PREFIX,
@@ -23,6 +24,10 @@ if TYPE_CHECKING:
 
 class ClientWiring:
     """Mixed into :class:`Component`."""
+
+    #: The field the ``names_field=`` prop's raw value was read from
+    #: (:meth:`field_source`), set at construction by ``owning_init``.
+    _field_origin: Any = None
 
     def _scope_keys(self, prop: str = "value") -> tuple[str, ...]:
         """The key(s) under which ``prop`` lives in the ``bz-data``.
@@ -77,6 +82,8 @@ class ClientWiring:
         raw = self._reactive_values.get(prop)
         if getattr(raw, "field_name", None) is not None:
             return True
+        if prop == type(self).AUTONAME_FROM and self._field_origin is not None:
+            return True
         if isinstance(raw, (list, tuple)):
             return any(getattr(v, "field_name", None) is not None for v in raw)
         return False
@@ -102,8 +109,17 @@ class ClientWiring:
         # ``Delivery.mode``, not ``mode``: the name says WHOSE field it is
         # (``state/_wire_name.py``).
         return bound_wire_name(self._binding_metadata.get(prop)) or bound_wire_name(
-            self._reactive_values.get(prop)
+            self.field_source()
         )
+
+    def field_source(self) -> Any:
+        """What carries the field of the ``names_field=`` prop: its stamped
+        value, else the field its raw value was read from
+        (:class:`~bretzel.state.scopes.server.FieldOrigin`: ``None``, an
+        ``Enum``, a ``time``…). Both expose ``field_name`` and ``owner``."""
+        prop = type(self).AUTONAME_FROM
+        raw = self._reactive_values.get(prop) if prop else None
+        return raw if getattr(raw, "field_name", None) is not None else self._field_origin
 
     def _dispatch_command(
         self,
@@ -139,11 +155,11 @@ class ClientWiring:
         """
         if value is MISSING:
             return (
-                f"document.getElementById('{self.id}').dispatchEvent("
+                f"document.getElementById('{escape_js(self.id)}').dispatchEvent("
                 f"new CustomEvent('{event_name}', {{bubbles: true}}))"
             )
         return (
-            f"document.getElementById('{self.id}').dispatchEvent("
+            f"document.getElementById('{escape_js(self.id)}').dispatchEvent("
             f"new CustomEvent('{event_name}', "
             f"{{bubbles: true, detail: {{value: {_to_js(value)}}}}}))"
         )

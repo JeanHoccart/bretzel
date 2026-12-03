@@ -14,7 +14,7 @@ from bretzel import page, refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import ClientExpression, ClientState, PageState, field
 
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 
 PATH = "/tree"
@@ -102,13 +102,6 @@ def log_change(**form) -> None:
 
 def clear_log() -> None:
     TreeEvents().log = []
-
-
-def control(label: str):
-    block = ui.vstack(gap="xs")
-    with block:
-        ui.text(label, color="muted", size="xs")
-    return block
 
 
 def parse_extra_attrs(blob: str) -> dict:

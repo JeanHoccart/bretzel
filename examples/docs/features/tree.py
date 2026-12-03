@@ -270,7 +270,9 @@ def tree_page() -> None:
             # form, not an invented `md_cols=` (which the base layer
             # refuses, and it is right: a dead kwarg does not raise, does
             # not show, and is not seen in review).
-            with ui.grid(cols={"base": 1, "md": 3}, gap="md"):
+            # ``items-start``: the detail card keeps the height of what it
+            # says, instead of the tree's with a hole at its foot.
+            with ui.grid(cols={"base": 1, "md": 3}, gap="md", classes="items-start"):
                 with ui.card():
                     with ui.vstack(gap="sm"):
                         ui.heading('The layout', level=2, size="lg")

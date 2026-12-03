@@ -26,11 +26,11 @@ import re
 from fastapi.testclient import TestClient
 
 from bretzel import Bretzel, page, refreshable, ui
-from bretzel.state import field
 from bretzel.components import DatatableState
 from bretzel.runtime import HEADER_PAGE_ID
 from bretzel.server.handlers import sign_action
-from tests._session import session_of
+from bretzel.state import field
+from tests._session import session_of, zones_header
 
 _SECRET = "x" * 32
 
@@ -149,14 +149,23 @@ def _page_id(html: str) -> str:
     return match.group(1)
 
 
-def _post(client: TestClient, url: str, args: str, page: str,
+def _zones_without_copy(html: str) -> dict[str, str]:
+    """The zones the page shows, proven, but with no held fingerprint: these
+    tests read the whole re-rendered zone, not the row patch a client holding
+    a copy would get."""
+    header = zones_header(html)
+    return {k: ",".join(e.split(":")[0] for e in v.split(",")) for k, v in header.items()}
+
+
+def _post(client: TestClient, url: str, args: str, html: str,
           extra: dict | None = None):
     action_id = url.rsplit("/", 1)[-1]
     return client.post(
         url,
         headers={
             "X-Bz-Sig": sign_action(_app.config._action_key, action_id, args, session_id=session_of(client)),
-            HEADER_PAGE_ID: page,
+            HEADER_PAGE_ID: _page_id(html),
+            **_zones_without_copy(html),
         },
         data={"_args": args, **(extra or {})},
     )
@@ -181,7 +190,7 @@ class TestSortRoundTrip:
             assert _order(initial) == ["Grace", "Ada"]
 
             url, args, _ = _find_action(initial, "sort_by", "name")
-            response = _post(client, url, args, _page_id(initial))
+            response = _post(client, url, args, initial)
 
             assert response.status_code == 200
             body = response.text
@@ -193,18 +202,17 @@ class TestSortRoundTrip:
     def test_second_click_reverses_and_third_restores_source_order(self) -> None:
         with TestClient(_app) as client:
             html = client.get("/").text
-            page = _page_id(html)
             url, args, _ = _find_action(html, "sort_by", "name")
 
-            first = _post(client, url, args, page).text
+            first = _post(client, url, args, html).text
             assert _order(first) == ["Ada", "Alan"]
 
             # The button's args are stable (module::Class + column key),
             # so the same POST is the same second click.
-            second = _post(client, url, args, page).text
+            second = _post(client, url, args, html).text
             assert _order(second) == ["Nikola", "Grace"]
 
-            third = _post(client, url, args, page).text
+            third = _post(client, url, args, html).text
             assert _order(third) == ["Grace", "Ada"], (
                 "third click must return to SOURCE order — the neutral "
                 "position is what a two-state toggle can never reach"
@@ -213,14 +221,13 @@ class TestSortRoundTrip:
     def test_blank_cells_stay_last_in_both_directions(self) -> None:
         with TestClient(_app) as client:
             html = client.get("/").text
-            page = _page_id(html)
             url, args, _ = _find_action(html, "sort_by", "score")
 
-            ascending = _post(client, url, args, page).text
+            ascending = _post(client, url, args, html).text
             assert "Nikola" not in _order(ascending), (
                 "the None score must not lead the ascending page"
             )
-            descending = _post(client, url, args, page).text
+            descending = _post(client, url, args, html).text
             assert "Nikola" not in _order(descending), (
                 "…nor the descending one : reverse=True would flip blanks "
                 "to the front if they rode a sort key instead of being "
@@ -256,7 +263,7 @@ class TestPagerAndSearch:
             assert _order(html) == ["Grace", "Ada"]
 
             url, args, _ = _find_action(html, "go_to_page")
-            response = _post(client, url, args, _page_id(html),
+            response = _post(client, url, args, html,
                              {"bz_dt_page__People": "2"})
 
             assert response.status_code == 200
@@ -270,16 +277,15 @@ class TestPagerAndSearch:
         """
         with TestClient(_app) as client:
             html = client.get("/").text
-            page = _page_id(html)
 
             # Go to page 2 first, so "back to page 1" is observable.
             page_url, page_args, _ = _find_action(html, "go_to_page")
-            moved = _post(client, page_url, page_args, page,
+            moved = _post(client, page_url, page_args, html,
                           {"bz_dt_page__People": "2"})
             assert _order(moved.text) == ["Nikola", "Alan"]
 
             search_url, search_args, _ = _find_action_any(html, "search_for")
-            narrowed = _post(client, search_url, search_args, page,
+            narrowed = _post(client, search_url, search_args, html,
                              {"bz_dt_search__People": "a"})
 
             assert narrowed.status_code == 200
@@ -291,7 +297,7 @@ class TestPagerAndSearch:
         with TestClient(_app) as client:
             html = client.get("/").text
             url, args, _ = _find_action(html, "go_to_page")
-            response = _post(client, url, args, _page_id(html),
+            response = _post(client, url, args, html,
                              {"bz_dt_page__People": "not-a-number"})
         assert response.status_code in (200, 204), (
             "a tampered page value must not 500 — the pager is reachable "
