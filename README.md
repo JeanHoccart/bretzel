@@ -10,12 +10,12 @@
 > agent writes is checked.
 
 <p align="center">
-  <a href="https://bretzel-py.dev/#loop">
-    <img src="https://raw.githubusercontent.com/JeanHoccart/bretzel/main/assets/demo/mockup-repair-jobs.png" width="900"
-         alt="A mockup made by Claude Code with the Bretzel plugin: a bike repair shop's six jobs of the day as cards, each with the customer, the bike, the problem, a coloured status and a price, three totals on top and a New repair button.">
+  <a href="https://bretzel-py.dev/?from=github#film">
+    <img src="https://raw.githubusercontent.com/JeanHoccart/bretzel/main/assets/demo/session.gif" width="900"
+         alt="A real Claude Code session, replayed: the agent builds a coffee shop's back office from an approved mockup, then an order is shipped in the live app and the stock follows.">
   </a>
   <br>
-  <sub>The whole request: “I run a small bike repair shop. Show me what a screen listing today's repair jobs would look like before you build anything.”</sub>
+  <sub>A real Claude Code session, waits sped up: the approved mockup becomes a working app. Click for the full video.</sub>
 </p>
 
 Bretzel is for Python developers who build business apps — internal tools,
