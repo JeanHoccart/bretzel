@@ -11,23 +11,33 @@ pages, forms, tables and dashboards in Python, without writing JavaScript.
 
 ## What the plugin adds
 
-- **The `bretzel` skill** — how Claude works on a Bretzel app: the exact API
-  read from `bretzel describe` rather than guessed, and the app checked
-  before it says the work is done.
-- **The `bretzel-screen` skill** — a new screen in three steps: a mockup on
-  invented data, your approval from screenshots, then the working screen.
-- **A check on every file Claude writes** — `bretzel check` runs on each
-  Python file of the project that uses Bretzel, whether Claude wrote it with
-  an edit or from the shell, and once more before it hands back. A mistake
-  goes back to Claude while the file is still open in its mind. With the
-  project's own interpreter; silent where Bretzel is not installed.
+Two skills — instructions for Claude, nothing that runs on its own:
+
+- **`bretzel`** — how Claude works on a Bretzel app: the exact API read
+  from `bretzel describe` rather than guessed, and the app checked with
+  `bretzel check` and `bretzel probe` before it says the work is done.
+- **`bretzel-screen`** — a new screen in three steps: a mockup on invented
+  data, your approval from screenshots, then the working screen.
+
+The commands the skills ask Claude to run are Bretzel's own command line
+(`bretzel describe`, `bretzel check`, `bretzel probe`, `bretzel dev`),
+installed with the package. They run on your machine, on your project;
+the probe opens your app in a local browser. Claude reads the public
+documentation at https://docs.bretzel-py.dev when it needs an example.
+Nothing from your project is sent anywhere by the plugin.
+
+Want `bretzel check` to run by itself on every file Claude writes? Install
+the companion plugin `bretzel-tools` from the same repository (below).
 
 ## Install
+
+From Claude's plugin directory, or from the repository:
 
 ```bash
 pip install bretzel
 claude plugin marketplace add JeanHoccart/bretzel
 claude plugin install bretzel@bretzel
+claude plugin install bretzel-tools@bretzel   # optional: the automatic check
 ```
 
 Then, in a project folder: "Make me an app to track the repairs of my bike
@@ -36,8 +46,7 @@ shop".
 ## Requirements
 
 Python 3.12 or later, Claude Code, and Bretzel installed in the project's
-environment (`.venv`, `venv` or the active virtualenv). The hook needs only
-the standard library.
+environment (`.venv`, `venv` or the active virtualenv).
 
 ## Links
 

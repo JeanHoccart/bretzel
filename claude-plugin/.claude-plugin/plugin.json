@@ -1,8 +1,8 @@
 {
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "bretzel",
-  "version": "0.1.3",
-  "description": "Build Bretzel apps with Claude Code — the mockup is the app: a real mockup of each screen first, the same file wired once approved, the exact API from `bretzel describe`, and `bretzel check` on every file written.",
+  "version": "0.2.0",
+  "description": "Build Bretzel apps with Claude Code — the mockup is the app: a real mockup of each screen first, the same file wired once approved, the exact API from `bretzel describe`, and the app checked before it is called done.",
   "author": {
     "name": "Jean Hoccart"
   },

@@ -67,11 +67,11 @@ installed package describes itself, at the version the app runs.
 
 ## Check before saying it works
 
-1. `bretzel check <package>` — a plugin hook already runs it on each file
-   you write, with Write or Edit or from the shell, and on what the
-   session changed before you hand back (a file is judged with the rest
-   of its app, the folder holding `main.py`); run it on the whole package
-   at the end anyway, fix every finding in one pass, then once more. Fix it is
+1. `bretzel check <package>` — run it on the whole package when you have
+   written (a file is judged with the rest of its app, the folder holding
+   `main.py`), fix every finding in one pass, then once more. With the
+   `bretzel-tools` plugin, a hook also runs it on each file as you write
+   it; that does not replace this run. Fix it is
    the rule; only a finding the code is FOR (a demo of the very thing the
    rule refuses) is marked at its line, with its reason:
    `# bretzel: allow <rule> — <why>`. Never to quiet a fault.

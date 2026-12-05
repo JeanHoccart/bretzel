@@ -41,6 +41,7 @@ Install the package, then the plugin, from this repository:
 python -m pip install bretzel
 claude plugin marketplace add JeanHoccart/bretzel
 claude plugin install bretzel@bretzel
+claude plugin install bretzel-tools@bretzel
 ```
 
 Then ask for a screen in plain words. Claude first builds a real mockup — a
@@ -114,7 +115,8 @@ windows the state's scope allows — a `SessionState` stays in its session, an
 
 ## What is included
 
-- a Claude Code plugin: the mockup-first workflow and the check on every file;
+- Claude Code plugins: the mockup-first workflow, and a check on every file
+  the agent writes;
 - typed server and client state;
 - more than 100 UI components;
 - partial navigation and refreshable fragments;

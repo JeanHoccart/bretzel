@@ -122,23 +122,15 @@ code.
 5. **Write it**, components as they are. `classes=` only for the layout no
    prop covers (a span, a fill, a fit), never to restyle a component: a
    look goes in the theme, once.
-6. **Measure, do not eyeball.** After `bretzel check` and `bretzel probe`,
-   run the composition script of this skill (`scripts/composition.py` in
-   its base directory):
-
-   ```bash
-   py <skill dir>/scripts/composition.py http://127.0.0.1:<port>/ --source mockups/<screen>.py --out mockups/shots/<screen>
-   ```
-
-   The probe already judged the bottoms, the fill, the tables and the
-   size steps (see "Compose the page"). In light and dark, the script
-   measures the rest: a table header on the wrong side of its column, a
-   control sticking out of its panel, the contrast of each text on its
-   surface, the colours or text sizes written in the page, and the grammar
-   of the page column (text sizes, solid buttons, shared edges, the air
-   between sections). Each finding says how to fix it; fix them all, rerun
-   until it prints 0. With a reference image,
-   compare both at the same size, zone by zone, never on a thumbnail.
+6. **Measure, do not eyeball.** `bretzel check`, then `bretzel probe`:
+   the probe judges the bottoms, the fill, the tables and the size steps
+   (see "Compose the page"); fix every red line it prints. If the
+   `bretzel-composition` skill is available (the `bretzel-tools` plugin),
+   follow it too: it measures the rest — contrast, headers, the colours
+   written in the page, the grammar of the page column. Otherwise, check
+   those against the grammar above on the light and dark screenshots.
+   With a reference image, compare both at the same size, zone by zone,
+   never on a thumbnail.
 7. **Show** the light screenshot beside the reference, and say what was
    not verified.
 

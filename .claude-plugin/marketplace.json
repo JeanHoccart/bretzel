@@ -9,7 +9,13 @@
     {
       "name": "bretzel",
       "source": "./claude-plugin",
-      "description": "Build Bretzel apps with Claude Code — the mockup is the app: a real mockup of each screen first, the same file wired once approved, the exact API from `bretzel describe`, and `bretzel check` on every file written.",
+      "description": "Build Bretzel apps with Claude Code — the mockup is the app: a real mockup of each screen first, the same file wired once approved, the exact API from `bretzel describe`, and the app checked before it is called done.",
+      "category": "development"
+    },
+    {
+      "name": "bretzel-tools",
+      "source": "./claude-plugin-tools",
+      "description": "Tools beside the bretzel plugin: `bretzel check` on every Python file Claude writes, and a composition measure for screens whose look matters.",
       "category": "development"
     }
   ]
