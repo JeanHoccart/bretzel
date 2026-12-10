@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "bretzel-tools",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Tools beside the bretzel plugin: `bretzel check` on every Python file Claude writes, and a composition measure for screens whose look matters.",
   "author": {
     "name": "Jean Hoccart"

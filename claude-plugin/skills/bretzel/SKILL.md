@@ -62,6 +62,13 @@ installed package describes itself, at the version the app runs.
   `feature.py`, where `uses` names the only features it may import
   (`bretzel describe Feature`). A feature file that passes a few hundred
   lines is two features.
+- `features/` is a tree, and sharing goes down it: a folder per domain,
+  folders inside it, and a file sitting in a folder is common to
+  everything under that folder. A file takes from its own folder, the ones
+  above, or the ones below — never from the folder beside it. What two
+  neighbours both need moves up to the first folder above both; what the
+  whole app uses sits at the root of `features/`. The folders say who shares
+  code, not the menu: where a page sits on screen stays in the shell.
 - Every handler that creates, sends or pays carries `@idempotent`: a double
   click then acts once.
 

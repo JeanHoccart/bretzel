@@ -23,6 +23,9 @@ seen; a file another session writes while a command of this one runs —
 or waits for permission, the mark being set before the prompt — is taken
 for this command's: seconds, where judging by date took the whole session.
 
+A file Git sees as unchanged since the last commit is not judged: put
+back as it was, it leaves nothing of the session's own.
+
 Only files of the project that import Bretzel are checked, with the
 project's own interpreter (`.venv`, `venv`, the active virtualenv), where
 the app's Bretzel version is installed. Clean: silent. A finding: printed
@@ -174,6 +177,30 @@ def written_file(call: dict, project: Path) -> list[Path]:
     return [path] if uses_bretzel(path) else []
 
 
+def still_changed(project: Path, files: list[Path]) -> list[Path]:
+    """``files`` less those Git sees as unchanged since the last commit. A file
+    the session opened and put back as it was leaves nothing of its own: its
+    findings, if any, were there before, and asking to fix them sends the
+    session into code it was not asked to touch. Outside a Git repository,
+    every file stays."""
+    if not files:
+        return files
+    try:
+        done = subprocess.run(
+            ["git", "status", "--porcelain", "--no-renames", "--", *map(str, files)],
+            cwd=project, capture_output=True, text=True, encoding="utf-8", timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return files
+    if done.returncode != 0:
+        return files
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=project,
+                         capture_output=True, text=True, encoding="utf-8", timeout=15)
+    root = Path(top.stdout.strip()) if top.returncode == 0 else project
+    dirty = {(root / line[3:].strip().strip('"')).resolve() for line in done.stdout.splitlines()}
+    return [f for f in files if f.resolve() in dirty]
+
+
 def check(project: Path, files: list[Path]) -> str:
     """The findings of ``bretzel check`` on ``files``, or ``""``."""
     for python in interpreters(project):
@@ -219,6 +246,7 @@ def main() -> int:
         files = written_file(call, project)
         record(project, call, files)
         intro = "bretzel check found something in what you just wrote — fix it now:"
+    files = still_changed(project, files)
     if not files:
         return 0
     report = check(project, files)
