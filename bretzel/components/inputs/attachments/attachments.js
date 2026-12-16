@@ -153,8 +153,7 @@
         const uploadUrl = opts.uploadUrl || null;
         // The app's texts (``render/texts.py``), English if absent.
         const texts = opts.texts || {};
-        const say = (key, english, holes) => String(texts[key] || english)
-            .replace(/\{(\w+)\}/g, (m, k) => (holes && k in holes ? holes[k] : m));
+        const say = (key, english, holes) => window.$bz._fill(texts[key] || english, holes);
 
         return {
             // Root element captured from the bz-data expression — the

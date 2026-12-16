@@ -115,10 +115,6 @@ class VideoPlayground(PageState):
 POSTERS = {"wide": POSTER_WIDE, "tall": POSTER_TALL, "none": ""}
 
 
-def server_changed(state: VideoPlayground) -> None:
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -174,56 +170,41 @@ def server_panel() -> None:
         with control("poster"):
             ui.select(value=state.poster,
                       options=[("wide", "480×270"), ("tall", "270×480"),
-                               ("none", "aucun")],
-                      on_change=server_changed)
+                               ("none", "aucun")])
         with control('ratio — IT is what decides the shape'):
             ui.select(value=state.ratio,
                       options=[("", "aucun (taille naturelle)")]
-                      + [(r, r) for r in RATIOS],
-                      on_change=server_changed)
+                      + [(r, r) for r in RATIOS])
         with control("fit"):
             ui.select(value=state.fit,
-                      options=[(f, f) for f in FITS],
-                      on_change=server_changed)
+                      options=[(f, f) for f in FITS])
         with control("controls"):
-            ui.select(value=state.controls, options=ON_OFF,
-                      on_change=server_changed)
+            ui.select(value=state.controls, options=ON_OFF)
         with control("autoplay (force muted)"):
-            ui.select(value=state.autoplay, options=ON_OFF,
-                      on_change=server_changed)
+            ui.select(value=state.autoplay, options=ON_OFF)
         with control("muted"):
-            ui.select(value=state.muted, options=ON_OFF,
-                      on_change=server_changed)
+            ui.select(value=state.muted, options=ON_OFF)
         with control("loop"):
-            ui.select(value=state.loop, options=ON_OFF,
-                      on_change=server_changed)
+            ui.select(value=state.loop, options=ON_OFF)
         with control("tracks (3 pistes)"):
-            ui.select(value=state.tracks, options=ON_OFF,
-                      on_change=server_changed)
+            ui.select(value=state.tracks, options=ON_OFF)
         with control("classes"):
-            ui.input(value=state.classes, placeholder="rounded-lg",
-                     on_change=server_changed)
+            ui.input(value=state.classes, placeholder="rounded-lg")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-video",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-video")
         with control("aria-label"):
-            ui.input(value=state.aria_label, placeholder='Product demo',
-                     on_change=server_changed)
+            ui.input(value=state.aria_label, placeholder='Product demo')
         with control("style"):
-            ui.input(value=state.style, placeholder="opacity: 0.8",
-                     on_change=server_changed)
+            ui.input(value=state.style, placeholder="opacity: 0.8")
         with control('extra_attrs (one per line, key=value)'):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="preload=none",
-                        on_change=server_changed)
+                        placeholder="preload=none")
         with control("tooltip"):
-            ui.input(value=state.tooltip, placeholder='Click to play',
-                     on_change=server_changed)
+            ui.input(value=state.tooltip, placeholder='Click to play')
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", 'True (default)'),
-                               ("off", 'False (nothing rendered)')],
-                      on_change=server_changed)
+                               ("off", 'False (nothing rendered)')])
 
     ui.divider()
 

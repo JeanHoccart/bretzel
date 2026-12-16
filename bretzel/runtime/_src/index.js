@@ -126,6 +126,20 @@
     document.dispatchEvent(new CustomEvent("bz:notify", { detail: payload }));
   };
 
+  // A framework text's ``{holes}`` filled — the one filler, for the
+  // runtime's texts and a component's (``attachments.js``).
+  $bz._fill = function (template, holes) {
+    return String(template).replace(/\{(\w+)\}/g, function (hole, name) {
+      return holes && name in holes ? String(holes[name]) : hole;
+    });
+  };
+  // A text the RUNTIME writes (``protocol.RUNTIME_TEXTS``), in the page's
+  // language: the envelope carries the templates. A key the envelope
+  // lacks shows as itself — wrong, but never silent.
+  $bz._text = function (key, holes) {
+    return $bz._fill(($bz._texts || {})[key] || key, holes);
+  };
+
   // ── Bootstrap ───────────────────────────────────────────────────────
   // SSE opens LAZILY : the EventSource is established the first time a
   // subscribe zone is present — at boot OR after a partial-nav swap that
@@ -136,12 +150,12 @@
   // bailed out for good. ``$bz._ensureSse`` is re-called from the bridge's
   // afterSwap, so a zone arriving via partial nav wires up.
   let _sseUrl = null;
-  let _sseSource = null;
+  let _sseStarted = false;
 
   /* THIS tab's identity, drawn once per page load.
      It designates nothing on the server side, does not survive the tab
-     closing, and serves one thing only: letting the server NOT
-     re-broadcast to whoever has just written what it has just received.
+     closing, and serves one thing only: letting this tab drop the
+     broadcast of what it has just written, and has just received.
      Without it, an action on a shared table costs one more request per
      subscribed zone, each returning exactly what the action has just
      delivered.
@@ -205,12 +219,42 @@
       // fingerprint (``render/zone_diff.py``, "A zone inside a zone").
       const zones = [zone, ...zone.querySelectorAll("[data-bz-zone]")];
       const headers = { "X-Bretzel-Zones": zones.map($bz._zoneEntry).join(",") };
-      window.htmx.ajax("GET", url, { source: zone, swap: "none", headers: headers });
+      // ``target`` is written — the sink, as for an action. Left out, the
+      // zone inherits the outlet's and the bridge takes the request for a
+      // navigation (traps.md, "Une requête que le runtime émet à la main
+      // nomme sa cible").
+      window.htmx.ajax("GET", url, {
+        source: zone, target: "#__SINK_ID__", swap: "none", headers: headers,
+      });
     }, REFETCH_WINDOW_MS + _refetchJitter));
   }
   $bz._refetchZone = refetchZone;
 
-  /* When EventSource GIVES UP. It retries a dropped stream by itself,
+  /* ONE stream per browser, not per tab.
+   *
+   * HTTP/1.1 gives a browser SIX connections per host. A stream per tab
+   * would hold all six from the sixth tab on, and every navigation, action
+   * and refetch of every tab would wait for one to free — while the server
+   * answers at once, and nothing says why. So the tabs of a browser
+   * elect one of them through a Web Lock named after the stream: it opens
+   * the ``EventSource`` and relays what arrives on a ``BroadcastChannel``
+   * of the same name. When it goes away (closed, reloaded), the browser
+   * releases its lock and hands it to the next tab waiting.
+   *
+   * Without Web Locks (an insecure context: ``http://`` on another host
+   * than localhost) each tab opens its own stream, as before.
+   *
+   * The signal is ``"<state>"``, or ``"<state> <tab>"`` on the writer's
+   * session's stream: that tab already has its zones from its action's
+   * response, and drops its own echo (``MemoryBroker.publish``).
+   *
+   * ⚠️ A stream handed over (the leader reloads) misses what is
+   * broadcast between the old stream closing and the new one opening —
+   * the same blind window as between a page's render and its stream
+   * opening, which nothing catches up either. A refetch of every zone of
+   * every tab on each handover would cost more than that window does.
+   *
+   * When EventSource GIVES UP. It retries a dropped stream by itself,
    * but a retry answered with anything other than a 200
    * ``text/event-stream`` — the 502 a proxy returns while the app
    * restarts — closes it for good (``readyState === CLOSED``, per the
@@ -220,12 +264,15 @@
    *
    * ``_sseWasDown``: whatever was broadcast during the gap is lost — the
    * broker does not replay. On the ``open`` that ends a gap, every
-   * subscribed zone refetches once, through the same coalescing window
-   * as a ``state-dirty``. */
+   * subscribed zone of every tab refetches once, through the same
+   * coalescing window as a ``state-dirty``. */
   const SSE_RETRY_MIN_MS = 1000;
   const SSE_RETRY_MAX_MS = 30000;
   let _sseRetryMs = SSE_RETRY_MIN_MS;
   let _sseWasDown = false;
+  let _sseLeading = false;
+  let _sseLive = false;
+  let _sseChannel = null;
 
   function refetchSubscribedZones(qualname) {
     for (const zone of document.querySelectorAll("[data-bz-subscribe-state]")) {
@@ -240,39 +287,120 @@
     }
   }
 
-  function ensureSse() {
-    if (_sseSource || !_sseUrl) return;
-    if (!document.querySelector("[data-bz-subscribe-state]")) return;
-    // Framework-owned ``LiveConnection`` builtin ClientState : mirror the
-    // EventSource connection into a store cell apps can bind a live/offline
-    // indicator to (``visible=LiveConnection().connected``). Seeded here (not at
-    // boot) so only pages that actually open the stream carry it. Starts
-    // false ; ``open`` flips it true, ``error`` (transient drop) false —
-    // EventSource auto-reconnects and fires ``open`` again.
-    $bz._persistence.register("LiveConnection.default", "memory");
-    $bz._store.set("LiveConnection.default.connected", false);
+  // ``"<state>"`` or ``"<state> <writer tab>"``: the writer drops it.
+  function onDirty(data) {
+    const cut = data.indexOf(" ");
+    if (cut >= 0) {
+      if (data.slice(cut + 1) === $bz._tabId) return;
+      data = data.slice(0, cut);
+    }
+    refetchSubscribedZones(data);
+  }
+
+  /* ``LiveConnection.offline`` (why and when: ``state/live_connection.py``):
+   * the browser's word at once, a stream that was OPEN after
+   * ``STREAM_LOSS_GRACE_MS`` — past the EventSource's own reconnection
+   * (~3 s). A stream that never opened is not "lost". Never posted
+   * (``send_to_server: false``, set here: the envelope only carries the
+   * config of a state the app rendered). */
+  const STREAM_LOSS_GRACE_MS = 5000;
+  let _streamLost = false;
+  let _streamLossTimer = 0;
+  function showOffline() {
+    $bz._store.set("LiveConnection.default.offline", navigator.onLine === false || _streamLost);
+  }
+  function watchTheNetwork() {
+    $bz._config["LiveConnection.default"] = $bz._config["LiveConnection.default"]
+      || { send_to_server: false };
+    showOffline();
+    window.addEventListener("offline", showOffline);
+    window.addEventListener("online", showOffline);
+  }
+
+  // ``connected`` mirrors the stream into ``LiveConnection``; ``gap``
+  // asks every zone to refetch what the cut may have hidden. The drop of
+  // a stream that was up starts the grace above; any ``open`` ends it.
+  function onStatus(status) {
+    const wasUp = $bz._store.peek("LiveConnection.default.connected") === true;
+    $bz._store.set("LiveConnection.default.connected", status.connected);
+    if (status.connected) {
+      clearTimeout(_streamLossTimer);
+      _streamLost = false;
+      showOffline();
+    } else if (wasUp) {
+      _streamLossTimer = setTimeout(function () {
+        _streamLost = true;
+        showOffline();
+      }, STREAM_LOSS_GRACE_MS);
+    }
+    if (status.gap) refetchSubscribedZones();
+  }
+
+  function share(message) {
+    if (_sseChannel) _sseChannel.postMessage(message);
+  }
+
+  function openStream() {
     const source = new EventSource(_sseUrl);
-    _sseSource = source;
     source.addEventListener("open", function () {
-      $bz._store.set("LiveConnection.default.connected", true);
       _sseRetryMs = SSE_RETRY_MIN_MS;
-      if (_sseWasDown) {
-        _sseWasDown = false;
-        refetchSubscribedZones();
-      }
+      _sseLive = true;
+      const status = { connected: true, gap: _sseWasDown };
+      _sseWasDown = false;
+      onStatus(status);
+      share(status);
     });
     source.addEventListener("error", function () {
-      $bz._store.set("LiveConnection.default.connected", false);
+      _sseLive = false;
       _sseWasDown = true;
+      onStatus({ connected: false });
+      share({ connected: false });
       if (source.readyState !== EventSource.CLOSED) return;
       source.close();
-      if (_sseSource === source) _sseSource = null;
-      setTimeout(ensureSse, _sseRetryMs);
+      setTimeout(openStream, _sseRetryMs);
       _sseRetryMs = Math.min(_sseRetryMs * 2, SSE_RETRY_MAX_MS);
     });
     source.addEventListener("state-dirty", function (event) {
-      refetchSubscribedZones(event.data);
+      onDirty(event.data);
+      share({ dirty: event.data });
     });
+  }
+
+  function ensureSse() {
+    if (_sseStarted || !_sseUrl) return;
+    if (!document.querySelector("[data-bz-subscribe-state]")) return;
+    _sseStarted = true;
+    // Framework-owned ``LiveConnection`` builtin ClientState : mirror the
+    // stream into a store cell apps can bind a live/offline indicator to
+    // (``visible=LiveConnection().connected``). Seeded here (not at boot)
+    // so only pages that actually follow the stream carry it — its sibling
+    // ``offline`` is every page's, seeded at boot. Starts
+    // false ; ``open`` flips it true, ``error`` (transient drop) false —
+    // EventSource auto-reconnects and fires ``open`` again. A tab that
+    // does not hold the stream learns both from the one that does.
+    $bz._persistence.register("LiveConnection.default", "memory");
+    $bz._store.set("LiveConnection.default.connected", false);
+    if (!(window.BroadcastChannel && navigator.locks)) {
+      openStream();
+      return;
+    }
+    const name = "bz-sse " + _sseUrl;
+    _sseChannel = new BroadcastChannel(name);
+    _sseChannel.addEventListener("message", function (event) {
+      const message = event.data || {};
+      if (typeof message.dirty === "string") onDirty(message.dirty);
+      else if (message.ask) {
+        if (_sseLeading) share({ connected: _sseLive });
+      } else if (typeof message.connected === "boolean") onStatus(message);
+    });
+    navigator.locks.request(name, function () {
+      _sseLeading = true;
+      openStream();
+      // Held as long as this page lives: its end releases the lock.
+      return new Promise(function () {});
+    });
+    // A tab joining late asks the leader where the stream stands.
+    share({ ask: true });
   }
   $bz._ensureSse = ensureSse;
 
@@ -416,6 +544,7 @@
       // would lose the state in silence.
       $bz._pageId = config.page_id || null;
       $bz._endpoints = config.endpoints || {};
+      $bz._texts = config.texts || {};
 
       // ── The address, corrected ─────────────────────────────────────
       //
@@ -507,6 +636,9 @@
       });
     });
 
+    // Before the scan: the shell's offline indicator reads the cell.
+    watchTheNetwork();
+
     // Boot scan timing — exposed as a ``performance.measure`` so the
     // load-handler cost can be attributed (our directive binding vs the
     // debug-only in-browser Tailwind compiler). Negligible overhead, kept
@@ -528,11 +660,7 @@
     }
 
     if ($bz._endpoints && $bz._endpoints.sse) {
-      // The identity goes through the URL: `EventSource` has no way of
-      // setting a header.
-      _sseUrl = $bz._endpoints.sse
-        + ($bz._endpoints.sse.indexOf("?") >= 0 ? "&" : "?")
-        + "tab=" + encodeURIComponent($bz._tabId);
+      _sseUrl = $bz._endpoints.sse;
       ensureSse();
     }
 

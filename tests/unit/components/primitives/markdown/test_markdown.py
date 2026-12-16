@@ -49,7 +49,7 @@ class TestLiteralRender:
     def test_blockquote(self) -> None:
         html = _render("> quoted")
         assert "<blockquote" in html
-        assert "border-l-(length:--bz-stroke-accent)" in html
+        assert "border-l-(length:--bz-stroke-strong)" in html
 
     def test_thematic_break(self) -> None:
         html = _render("a\n\n---\n\nb")

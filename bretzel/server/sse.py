@@ -34,6 +34,14 @@ Otherwise you get the single-process broker — fine for single-worker
 deployments (the config already demands a Redis ``state_url`` when
 ``workers>1``).
 
+**One stream per browser, not per tab.** The tabs of one browser share a
+single stream (``index.js``, ``ensureSse``): HTTP/1.1 gives a browser six
+connections per host, and a stream per tab held all six from the sixth
+tab on — every navigation then waited for one to free. So a connection
+is a BROWSER's, and the tab that has just written cannot be skipped here:
+its signal is MARKED with its tab id, for its own session's stream only,
+and that tab drops its own echo (cf. :meth:`MemoryBroker.publish`).
+
 **Backpressure.** Each connection's queue is bounded
 (:data:`_MAX_QUEUE_CHUNKS`, drop-oldest) and each session is capped to
 :data:`_MAX_CONNS_PER_SESSION` tabs (oldest evicted) so a slow consumer
@@ -105,7 +113,7 @@ class SSEBroker(Protocol):
     """
 
     async def connect(
-        self, session_id: str, tab_id: str = "", user_id: str = ""
+        self, session_id: str, user_id: str = ""
     ) -> AsyncIterator[str]:
         """Open a long-lived SSE stream for ``session_id`` — signed in as
         ``user_id``, which ``publish(only_user=…)`` filters on.
@@ -128,17 +136,19 @@ class SSEBroker(Protocol):
         ...
 
     def publish(
-        self, state_qualname: str, *, except_tab: str = "", only_session: str = "",
-        only_user: str = "",
+        self, state_qualname: str, *, except_tab: str = "", writer_session: str = "",
+        only_session: str = "", only_user: str = "",
     ) -> None:
         """Push a ``state-dirty`` signal to every CONNECTION subscribed
-        to ``state_qualname`` (one per open tab). Returns immediately;
+        to ``state_qualname`` (one per open browser). Returns immediately;
         delivery is async via per-connection queues.
 
-        ``except_tab`` skips the tab that has just written — it already
-        received its zones in its action's response. ``only_session``,
-        when set, restricts delivery to that session's tabs (the scope of
-        a ``SessionState``).
+        ``except_tab`` is the tab that has just written, ``writer_session``
+        its session: that session's streams carry the tab id with the
+        signal, and the tab drops its own echo — it already received its
+        zones in its action's response. ``only_session``, when set,
+        restricts delivery to that session's streams (the scope of a
+        ``SessionState``).
         """
         ...
 
@@ -170,20 +180,17 @@ class MemoryBroker:
 
     def __init__(self) -> None:
         # connection_id → asyncio.Queue of pending SSE wire chunks. ONE
-        # queue per open EventSource (per TAB), NOT per session — so two
-        # tabs of the same browser (same session cookie) each get their
-        # own stream and never fight over a shared queue nor tear each
-        # other down on reconnect. ``asyncio.Queue`` (not ``deque``) lets
-        # the connect-loop await new items without a polling sleep.
+        # queue per open EventSource, NOT per session — the tabs of a
+        # browser share one, but a browser without Web Locks (an insecure
+        # context) opens one per tab, and two streams of a session must
+        # never fight over a queue nor tear each other down on reconnect.
+        # ``asyncio.Queue`` (not ``deque``) lets the connect-loop await
+        # new items without a polling sleep.
         self._queues: dict[int, asyncio.Queue[str]] = {}
         # connection_id → the user the stream was opened for (empty when
         # anonymous). ``only_user`` filters on it: a ``UserState`` signal
         # tells WHEN another user acts — it is theirs alone.
         self._conn_users: dict[int, str] = {}
-        # connection_id → the TAB identity announced when the stream
-        # opened. It serves only to exclude oneself from a broadcast
-        # (cf. ``publish``). Absent = a mute tab, no exclusion.
-        self._conn_tabs: dict[int, str] = {}
         # session_id → the live connection ids opened by that session's
         # tabs. ``publish`` fans a session's signal to every one of them.
         self._session_conns: dict[str, set[int]] = {}
@@ -203,15 +210,13 @@ class MemoryBroker:
     # ── Connection lifecycle ──────────────────────────────────────────
 
     async def connect(
-        self, session_id: str, tab_id: str = "", user_id: str = ""
+        self, session_id: str, user_id: str = ""
     ) -> AsyncIterator[str]:
-        """Open a stream for one tab of ``session_id`` and yield
+        """Open a stream for one browser of ``session_id`` and yield
         wire-format events as they arrive on this connection's queue.
 
-        ``tab_id`` is the identity the browser draws per page load. It
-        serves :meth:`publish` to EXCLUDE the tab that has just written:
-        it already received its zones in its action's response. Empty =
-        no exclusion possible, the previous behaviour.
+        The stream names no tab: the tabs of a browser share it
+        (:meth:`publish` says how the writer's tab still skips its echo).
 
         First yields a small comment line so the browser's EventSource
         transitions from CONNECTING to OPEN before the first publish —
@@ -226,8 +231,6 @@ class MemoryBroker:
         conn_id = self._conn_seq
         queue: asyncio.Queue[str] = asyncio.Queue(maxsize=_MAX_QUEUE_CHUNKS)
         self._queues[conn_id] = queue
-        if tab_id:
-            self._conn_tabs[conn_id] = tab_id
         if user_id:
             self._conn_users[conn_id] = user_id
         self._session_conns.setdefault(session_id, set()).add(conn_id)
@@ -275,7 +278,6 @@ class MemoryBroker:
         one tab's reconnect from resetting the others.
         """
         self._queues.pop(conn_id, None)
-        self._conn_tabs.pop(conn_id, None)
         self._conn_users.pop(conn_id, None)
         conns = self._session_conns.get(session_id)
         if conns is not None:
@@ -390,7 +392,6 @@ class MemoryBroker:
         current schema).
         """
         self._queues.clear()
-        self._conn_tabs.clear()
         self._conn_users.clear()
         self._session_conns.clear()
         self._subscribers.clear()
@@ -400,20 +401,28 @@ class MemoryBroker:
     # ── Publish ───────────────────────────────────────────────────────
 
     def publish(
-        self, state_qualname: str, *, except_tab: str = "", only_session: str = "",
-        only_user: str = "",
+        self, state_qualname: str, *, except_tab: str = "", writer_session: str = "",
+        only_session: str = "", only_user: str = "",
     ) -> None:
         """Push a ``state-dirty`` event to every CONNECTION of every
         session subscribed to ``state_qualname``.
 
-        The wire payload carries only the State identifier — each tab
+        The wire payload carries the State identifier — each tab
         re-fetches the affected zone over HTTP so the re-render runs in
         the right per-client context.
 
-        ``except_tab`` skips the tab that has just written. It already
+        ``except_tab`` is the tab that has just written. It already
         received its zones in its action's response, so its re-read
         returns exactly what it is displaying: one round trip PER ZONE
-        for an identical render.
+        for an identical render. Its browser's stream is shared by all
+        its tabs, so it cannot be skipped: the signal goes out as
+        ``"<qualname> <tab>"`` on the streams of ``writer_session``, and
+        the runtime drops it in the tab of that id.
+
+        ⚠️ Marked for the writer's SESSION only. A tab id read on another
+        session's stream would let its reader forge it in an
+        ``X-Bretzel-Tab`` header, and the victim's tabs would then drop
+        the forger's changes as their own echo.
 
         ⚠️ We exclude the TAB, not the session. Two tabs of the same
         person must keep seeing each other.
@@ -436,13 +445,14 @@ class MemoryBroker:
             return
         if only_session:
             sessions = {only_session} & sessions
-        chunk = _format_event(SSE_EVENT_STATE_DIRTY, state_qualname)
+        plain = _format_event(SSE_EVENT_STATE_DIRTY, state_qualname)
+        marked = (_format_event(SSE_EVENT_STATE_DIRTY, f"{state_qualname} {except_tab}")
+                  if except_tab and writer_session else plain)
         # Snapshot with ``list(...)`` : a put_nowait below could race a
         # concurrent teardown mutating these sets.
         for session_id in list(sessions):
+            chunk = marked if session_id == writer_session else plain
             for conn_id in list(self._session_conns.get(session_id, ())):
-                if except_tab and self._conn_tabs.get(conn_id) == except_tab:
-                    continue
                 if only_user and self._conn_users.get(conn_id) != only_user:
                     continue
                 queue = self._queues.get(conn_id)
@@ -518,11 +528,11 @@ class RedisBroker:
     # ── Connection + subscription : purely local ──────────────────────
 
     async def connect(
-        self, session_id: str, tab_id: str = "", user_id: str = ""
+        self, session_id: str, user_id: str = ""
     ) -> AsyncIterator[str]:
         # Delegate the whole stream lifecycle to the local engine — the
         # socket lives on this worker, so does its queue.
-        async for chunk in self._local.connect(session_id, tab_id, user_id):
+        async for chunk in self._local.connect(session_id, user_id):
             yield chunk
 
     def subscribe(self, session_id: str, state_qualname: str) -> None:
@@ -533,8 +543,8 @@ class RedisBroker:
     # ── Publish : cross-worker via Redis Pub/Sub ──────────────────────
 
     def publish(
-        self, state_qualname: str, *, except_tab: str = "", only_session: str = "",
-        only_user: str = "",
+        self, state_qualname: str, *, except_tab: str = "", writer_session: str = "",
+        only_session: str = "", only_user: str = "",
     ) -> None:
         """PUBLISH the signal to the shared channel. Returns immediately;
         every worker's listener (this one included) does the local fanout.
@@ -554,7 +564,7 @@ class RedisBroker:
         """
         if not state_qualname:
             return
-        fields = [except_tab, only_session, only_user]
+        fields = [except_tab, writer_session, only_session, only_user]
         charge = json.dumps([state_qualname, *fields]) if any(fields) else state_qualname
         task = asyncio.create_task(
             self._client.publish(self._channel, charge)
@@ -620,10 +630,11 @@ class RedisBroker:
             return
         try:
             charge = json.loads(data) if data.startswith("[") else [data]
-            qualname, except_tab, only_session, only_user = (*charge, "", "", "")[:4]
+            qualname, except_tab, writer_session, only_session, only_user = (
+                *charge, "", "", "", "")[:5]
         except ValueError:
             return  # not one of ours — the listener must outlive it
-        self._local.publish(qualname, except_tab=except_tab,
+        self._local.publish(qualname, except_tab=except_tab, writer_session=writer_session,
                             only_session=only_session, only_user=only_user)
 
     async def aclose(self) -> None:

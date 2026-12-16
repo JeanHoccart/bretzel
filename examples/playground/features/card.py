@@ -14,10 +14,12 @@ row of a list; ``active=True`` the chosen row.
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
-
-from examples.playground.features.inspection import control, emitted_html_block
-
+from bretzel.state import ClientState, PageState, field
+from examples.playground.features.inspection import (
+    client_handler,
+    control,
+    emitted_html_block,
+)
 
 PATH = "/card"
 
@@ -76,18 +78,8 @@ def clear_log() -> None:
     state.log = []
 
 
-def server_changed(state: CardPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    # server_panel reads the state, so it re-renders automatically.
-    pass
-
-
 def playground_click_handler() -> None:
     log("playground-server-click")
-
-
-_CLIENT_CLICK_EXPR = "this.classList.toggle('ring-4')"
 
 
 def parse_extra_attrs(blob: str) -> dict:
@@ -136,9 +128,9 @@ def build_preview(state: CardPlayground):
     if state.on_click_mode == "server":
         kwargs["on_click"] = playground_click_handler
     elif state.on_click_mode == "client":
-        kwargs["on_click"] = _CLIENT_CLICK_EXPR
+        kwargs["on_click"] = client_handler()
     elif state.on_click_mode == "both":
-        kwargs["on_click"] = [playground_click_handler, _CLIENT_CLICK_EXPR]
+        kwargs["on_click"] = [playground_click_handler, client_handler()]
     return kwargs
 
 
@@ -149,58 +141,46 @@ def server_panel() -> None:
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("variant"):
             ui.select(value=state.variant,
-                      options=[(v, v) for v in VARIANTS],
-                      on_change=server_changed)
+                      options=[(v, v) for v in VARIANTS])
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("padding"):
             ui.select(value=state.padding,
-                      options=[(p, p) for p in PADDINGS],
-                      on_change=server_changed)
+                      options=[(p, p) for p in PADDINGS])
         with control("hoverable"):
-            ui.switch(checked=state.hoverable, on_change=server_changed)
+            ui.switch(checked=state.hoverable)
         with control("active (the chosen element)"):
-            ui.switch(checked=state.active, on_change=server_changed)
+            ui.switch(checked=state.active)
         with control("href (forces <a> tag + hoverable)"):
-            ui.input(value=state.href, placeholder="/button",
-                     on_change=server_changed)
+            ui.input(value=state.href, placeholder="/button")
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!ring-2 !ring-primary",
-                     on_change=server_changed)
+                     placeholder="!ring-2 !ring-primary")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-card",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-card")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Project card",
-                     on_change=server_changed)
+                     placeholder="Project card")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="max-width: 320px",
-                     on_change=server_changed)
+                     placeholder="max-width: 320px")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=card",
-                        on_change=server_changed)
+                        placeholder="data-test=card")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Open project",
-                     on_change=server_changed)
+                     placeholder="Open project")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
         with control("on_click mode"):
             ui.select(value=state.on_click_mode,
                       options=[("none", "None (no handler)"),
                                ("server", "Server callable"),
                                ("client", "Client string"),
-                               ("both", "Both (list)")],
-                      on_change=server_changed)
+                               ("both", "Both (list)")])
 
     ui.divider()
 
@@ -551,18 +531,18 @@ def page() -> None:
                     cevents = CardClientEvents()
                     with ui.hstack(wrap=True, justify="center"):
                         with ui.card(hoverable=True,
-                                     on_click=cevents.log.push("click"),
+                                     on_click=cevents.log.append("click"),
                                      classes="min-w-32"):
                             ui.text("Click me", weight="bold")
                         with ui.card(
                             hoverable=True,
-                            on_mouseenter=cevents.log.push("mouseenter"),
+                            on_mouseenter=cevents.log.append("mouseenter"),
                             classes="min-w-32",
                         ):
                             ui.text("Hover me — mouseenter", weight="bold")
                         with ui.card(
                             hoverable=True,
-                            on_mouseleave=cevents.log.push("mouseleave"),
+                            on_mouseleave=cevents.log.append("mouseleave"),
                             classes="min-w-32",
                         ):
                             ui.text("Hover then leave", weight="bold")
@@ -575,10 +555,7 @@ def page() -> None:
                         ui.button("Clear", variant="ghost", size="xs",
                                   on_click=cevents.log.clear())
 
-                    log_text = ClientExpression(
-                        '($bz.state.CardClientEvents.default.log'
-                        ' || []).join("\\n") || "(no events yet)"'
-                    )
+                    log_text = cevents.log.join("\n", empty="(no events yet)")
                     ui.text(log_text,
                             color="muted", size="sm",
                             classes="font-mono whitespace-pre")
@@ -587,7 +564,7 @@ def page() -> None:
 
                     representative = ui.card(
                         hoverable=True,
-                        on_click=cevents.log.push("click"),
+                        on_click=cevents.log.append("click"),
                     )
                     with representative:
                         ui.text("Click me", weight="bold")

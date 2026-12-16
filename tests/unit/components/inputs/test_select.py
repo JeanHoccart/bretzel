@@ -15,7 +15,7 @@ from bretzel.components.base.testing import render_isolated
 from bretzel.components.inputs.select import Select
 from bretzel.core.serialize import serialize
 from bretzel.state import ClientState, field
-from bretzel.state.scopes.client import rendering_scope
+from bretzel.state.scopes.client import ClientAction, rendering_scope
 from bretzel.state.scopes.server import _BoundStr
 
 
@@ -198,7 +198,7 @@ class TestServerSyncGating:
 
     def test_unbound_select_omits_serversync(self) -> None:
         with render_isolated():
-            sel = Select(options=["a", "b"], on_change="x = 1")
+            sel = Select(options=["a", "b"], on_change=ClientAction("x = 1"))
             out = serialize(sel.render())
         assert "value" not in _synced_keys(out)
 
@@ -223,7 +223,7 @@ class TestServerSyncGating:
 
     def test_unbound_multi_omits_serversync(self) -> None:
         with render_isolated():
-            sel = Select(options=["a", "b"], multiple=True, on_change="x=1")
+            sel = Select(options=["a", "b"], multiple=True, on_change=ClientAction("x=1"))
             out = serialize(sel.render())
         assert "value" not in _synced_keys(out)
 
@@ -234,7 +234,7 @@ class TestServerSyncGating:
         # regression that strips it — change would silently stop firing.
         with render_isolated():
             sel = Select(options=["a"], name="fruit", value="a",
-                         on_change="x = 1")
+                         on_change=ClientAction("x = 1"))
             out = serialize(sel.render())
         op = out[out.index("<input"):out.index(">", out.index("<input"))]
         assert "bz-effect=" in op
@@ -509,7 +509,7 @@ class TestEventRelocation:
         with render_isolated():
             sel = Select(
                 options=["a"], name="fruit", value="a",
-                on_change="state.x = 1",
+                on_change=ClientAction("state.x = 1"),
             )
             out = serialize(sel.render())
         op = _hidden_input_attrs(out)
@@ -543,7 +543,7 @@ class TestEventRelocation:
     def test_focus_blur_relocate_to_trigger(self) -> None:
         with render_isolated():
             sel = Select(
-                options=["a"], on_focus="f()", on_blur="b()",
+                options=["a"], on_focus=ClientAction("f()"), on_blur=ClientAction("b()"),
             )
             trigger = _trigger_attrs(sel)
         assert trigger.get("bz-on:focus") == "f()"
@@ -574,7 +574,7 @@ class TestEventRelocation:
         # input on Select.
         with render_isolated():
             sel = Select(options=["a"], name="x", value="a",
-                         on_change="y = 1")
+                         on_change=ClientAction("y = 1"))
             attrs = _root_attrs(sel)
             out = serialize(sel.render())
         assert "_carrier" not in attrs["bz-data"]

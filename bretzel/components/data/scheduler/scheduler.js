@@ -33,7 +33,7 @@
  * DOM contract expected from Python (`components/data/scheduler`):
  *   root    [data-bz-scheduler] data-bz-grid-start, data-bz-grid-end (minutes),
  *           data-bz-px (pixels per minute), data-bz-snap (minutes), data-bz-gap (px)
- *   column  [data-bz-day="YYYY-MM-DD"]
+ *   column  [data-bz-day="YYYY-MM-DD"], [data-bz-resource] with `resources=`
  *   card    [data-bz-event] data-bz-start, data-bz-duration (minutes),
  *           [data-bz-movable] when it can be dragged
  *   edge    [data-bz-resize] inside a card, when it can be pulled
@@ -385,6 +385,7 @@
       event_id: card.getAttribute("data-bz-event") || "",
       start: iso(day, a.start),
       end: iso(day, a.end),
+      resource: a.column.getAttribute("data-bz-resource") || "",
     };
     carrier.value = JSON.stringify(told);
     //: A client expression only: no request, so no answer will ever place
@@ -404,7 +405,8 @@
     const carrier = carrierOf(a.root, "create");
     if (!carrier) { draft.remove(); return; }
     const day = a.column.getAttribute("data-bz-day");
-    const told = {event_id: "", start: iso(day, a.start), end: iso(day, a.end)};
+    const told = {event_id: "", start: iso(day, a.start), end: iso(day, a.end),
+                  resource: a.column.getAttribute("data-bz-resource") || ""};
     carrier.value = JSON.stringify(told);
     const server = carrier.hasAttribute("hx-post");
     function settle(e) {
@@ -474,10 +476,13 @@
     if (active && e.pointerId === active.pointerId) cleanup();
   }
 
+  // Escape cancels the gesture, and the press is the gesture's: an Escape
+  // shortcut (``keyshortcuts=``) or a dialog around does not take it too.
   function onKeyDown(e) {
-    if (e.key !== "Escape") return;
+    if (e.key !== "Escape" || !(armed || active)) return;
+    e.preventDefault();
     if (armed) disarm();
-    else if (active) cleanup();
+    else cleanup();
   }
 
   //: A wheel scroll during a drag moves the columns under the pointer.

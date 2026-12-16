@@ -77,10 +77,6 @@ class Cohort(PageState):
     plan: str = field(default="all")
 
 
-def change_plan(state: Cohort) -> None:
-    """The typed parameter receives the toggle's value; nothing else to do."""
-
-
 def usage(plan: str) -> list[Series]:
     teams = {
         "starter": Series("Starter", [(3, 4), (5, 9), (4, 6), (8, 14),
@@ -103,8 +99,7 @@ def live_filter() -> None:
         with ui.hstack(justify="between", align="center", wrap=True):
             ui.text("Active projects against seats, per workspace",
                     size="sm", color="muted")
-            ui.toggle_group(value=Cohort().plan, on_change=change_plan,
-                            size="sm",
+            ui.toggle_group(value=Cohort().plan, size="sm",
                             options=[("all", "All"), ("starter", "Starter"),
                                      ("pro", "Pro"), ("business", "Business")])
         usage_chart()
@@ -123,6 +118,6 @@ def page() -> None:
             note="Hover a point to read its exact values — or Tab to the "
                  "chart and walk its points with the arrows.")
     example("A filter that reloads the chart", live_filter,
-            uses=[Cohort, change_plan, usage, usage_chart], full=True,
+            uses=[Cohort, usage, usage_chart], full=True,
             note="The toggle writes the plan to a server state; only the "
                  "chart that reads it is rendered again.")

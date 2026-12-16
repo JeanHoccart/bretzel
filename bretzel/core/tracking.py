@@ -13,6 +13,8 @@ points but stops at thread boundaries.
 
 from __future__ import annotations
 
+import os
+import sys
 import weakref
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
@@ -42,14 +44,50 @@ class Reads:
     read through their descriptor ; ``whole`` holds the classes read in
     one go (a bulk read, ``@reads``), which count as every field.
     ``owner`` is whoever the reads are for — a zone being rendered.
+    ``session`` — what was read belongs to one session and goes round the
+    state tracking: who is asking, their screen, a token signed for them
+    (:meth:`DependencyTracker.note_session`). A table cell that read it is
+    kept for its session only (``render/row_memo.py``).
+    ``sites`` — kept only when asked (``debug``): for each field read,
+    the first line of app code that read it; under ``(cls, None)``, where
+    the class was first obtained or read whole. It is what a diagnostic
+    names; a read site costs a walk up the stack, so it is never paid in
+    production.
     """
 
-    __slots__ = ("fields", "owner", "whole")
+    __slots__ = ("fields", "owner", "session", "sites", "whole")
 
-    def __init__(self, owner: object = None) -> None:
+    def __init__(self, owner: object = None, *, sites: bool = False) -> None:
         self.fields: dict[type, set[str]] = {}
         self.whole: set[type] = set()
+        self.session = False
         self.owner = owner
+        self.sites: dict[tuple[type, str | None], str] | None = {} if sites else None
+
+    def note_site(self, read: tuple[type, str | None], *, over: bool = False) -> None:
+        """Keep where ``read`` happened, when sites are kept: the first
+        line, or this one if ``over``."""
+        if self.sites is not None and (over or read not in self.sites):
+            self.sites[read] = read_site()
+
+
+#: The framework's own folder: a read site is the first frame outside it.
+_FRAMEWORK = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + os.sep
+
+
+def read_site() -> str:
+    """Where app code stands right now: ``path:line`` of the first frame
+    outside the framework, relative to the working folder when it is
+    inside it. ``"?"`` when every frame is the framework's."""
+    frame = sys._getframe(1)
+    while frame is not None and frame.f_code.co_filename.startswith(_FRAMEWORK):
+        frame = frame.f_back
+    if frame is None:
+        return "?"
+    path = frame.f_code.co_filename
+    with suppress(ValueError):  # another drive (Windows)
+        path = os.path.relpath(path)
+    return f"{path.replace(os.sep, '/')}:{frame.f_lineno}"
 
 
 class DependencyTracker:
@@ -97,6 +135,7 @@ class DependencyTracker:
                 reads.fields[type(source)] = {key}
             else:
                 names.add(key)
+            reads.note_site((type(source), key))
         observer = self._current.get()
         if observer is None:
             return
@@ -120,6 +159,7 @@ class DependencyTracker:
         reads = self._reads.get()
         if reads is not None:
             reads.fields.setdefault(state_cls, set())
+            reads.note_site((state_cls, None))
 
     def note_whole(self, state_cls: type) -> None:
         """Record that every field of ``state_cls`` was read at once — a
@@ -128,6 +168,17 @@ class DependencyTracker:
         reads = self._reads.get()
         if reads is not None:
             reads.whole.add(state_cls)
+            # Over where the class was obtained: the bulk read is what
+            # made every field count.
+            reads.note_site((state_cls, None), over=True)
+
+    def note_session(self) -> None:
+        """Record that the block read something of its session the state
+        tracking does not follow (:attr:`Reads.session`). Each such reader
+        is held by ``tests/consistency/test_a_session_read_marks_the_render.py``."""
+        reads = self._reads.get()
+        if reads is not None:
+            reads.session = True
 
     def replay(self, recorded: Reads) -> None:
         """Add a recording made earlier to the active one — what a
@@ -142,6 +193,10 @@ class DependencyTracker:
             else:
                 mine |= names
         reads.whole |= recorded.whole
+        reads.session |= recorded.session
+        if reads.sites is not None and recorded.sites:
+            for read, site in recorded.sites.items():
+                reads.sites.setdefault(read, site)
 
     def recording_owner(self) -> object:
         """Whose reads are being recorded right now — ``None`` if nobody's."""
@@ -149,7 +204,7 @@ class DependencyTracker:
         return None if reads is None else reads.owner
 
     @contextmanager
-    def recording(self, owner: object = None) -> Iterator[Reads]:
+    def recording(self, owner: object = None, *, sites: bool | None = None) -> Iterator[Reads]:
         """Collect what is read within the block: classes obtained, fields
         read through their descriptor, classes read whole.
 
@@ -157,8 +212,16 @@ class DependencyTracker:
         is keyed by ``id()`` and would keep one entry per rendered
         instance forever. A nested block records for itself only — what a
         nested zone reads belongs to it.
+
+        ``sites=True`` keeps where each field was read
+        (:attr:`Reads.sites`); left out, a block nested in one that keeps
+        them keeps them too — a row a table memoizes is replayed into its
+        zone with its sites.
         """
-        reads = Reads(owner)
+        if sites is None:
+            outer = self._reads.get()
+            sites = outer is not None and outer.sites is not None
+        reads = Reads(owner, sites=sites)
         token = self._reads.set(reads)
         try:
             yield reads

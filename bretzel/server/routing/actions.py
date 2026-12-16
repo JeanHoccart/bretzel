@@ -24,7 +24,6 @@ already shows the post-handler view.
 
 from __future__ import annotations
 
-import copy
 import functools
 import inspect
 import logging
@@ -61,6 +60,7 @@ from bretzel.server.handlers import (
     check_uploads,
     decode_args,
     form_token,
+    posted_messages,
     resolve_handler,
     verify_action,
     writable_fields,
@@ -73,10 +73,11 @@ from bretzel.state._wire_name import (
     state_view,
     wire_name,
 )
-from bretzel.state.fields.descriptor import assign_fields, coerce_form_value
+from bretzel.state.fields.descriptor import coerce_form_value
 from bretzel.state.registry import use_registry
 from bretzel.state.scopes.client import rendering_scope
 from bretzel.state.scopes.server import ServerState
+from bretzel.state.submission import write_submission
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -196,7 +197,7 @@ async def _dispatch(
     ttl = idempotent_ttl(handler)
     store = getattr(bretzel_app, "idempotency_store", None)
     run = functools.partial(_run, bretzel_app, ctx, request, action_id, handler,
-                            bound_args, bound_kwargs, fields, token)
+                            bound_args, bound_kwargs, fields, token, args_blob)
     if ttl is None or not ts or store is None:
         return await run()
     key = idempotency_key(ctx.user_id, action_id, args_blob, ts,
@@ -223,6 +224,7 @@ async def _run(
     bound_kwargs: dict[str, Any],
     fields: frozenset[str] | None,
     token: dict[str, Any] | None,
+    args_blob: str = "",
 ) -> Response:
     """Run a verified action's handler and answer with what it changed."""
     # Bind the per-request registry so ``MyState()`` inside handlers
@@ -259,9 +261,6 @@ async def _run(
             # Arg injection runs INSIDE the registry context so a
             # ``form: MyState`` parameter can resolve + hydrate the bound
             # state from the submission (registry-cached instance).
-            args, kwargs = await _inject_signature_args(
-                handler, request, bound_args, bound_kwargs, fields
-            )
             # Handler runs OUTSIDE ``rendering_scope`` — ClientState
             # field reads must return real values here so the body can
             # do ``state.count += 1`` arithmetic. The rendering scope
@@ -272,7 +271,15 @@ async def _run(
             # ``core/invoke``): a ``def`` calling a blocking database
             # would freeze the worker's loop, and with it every other
             # user's requests.
-            await call_without_blocking(handler, *args, **kwargs)
+            messages = posted_messages(args_blob, ctx.form_data or {})
+            if messages is not None:
+                await _deliver_messages(handler, request, bound_args, bound_kwargs,
+                                        fields, messages)
+            else:
+                args, kwargs = await _inject_signature_args(
+                    handler, request, bound_args, bound_kwargs, fields
+                )
+                await call_without_blocking(handler, *args, **kwargs)
 
             # Detect state mutations — including in-place list/dict ops the
             # descriptor never sees — BEFORE the drain, then enqueue every
@@ -495,27 +502,10 @@ async def _hydrate_state(
     door provided for it.
     """
     instance = await state_cls.load()
-    submitted = {
+    write_submission(instance, {
         name: form_data[name]
         for name in state_cls._all_fields() if name in form_data
-    }
-    # ONE batch: the whole-instance validators see the submission whole
-    # (``assign_fields``), and a refusal of theirs goes to ``"_"``.
-    errors, rejected = assign_fields(instance, submitted)
-    # Keep the raw submission of every refused field, so the re-rendered
-    # input shows the user's text instead of the rolled-back clean value.
-    raw = {name: submitted[name] for name in rejected}
-    if errors:
-        instance.__dict__["_bz_errors"] = errors
-    if raw:
-        instance.__dict__["_bz_raw"] = raw
-    # What the browser shows now, typed: ``diff_and_notify`` re-renders a
-    # field the handler sets to anything else (cf. ``overridden_fields``).
-    values = instance._field_values()
-    instance.__dict__["_bz_posted"] = {
-        name: copy.deepcopy(values[name])
-        for name in submitted if name not in rejected and name in values
-    }
+    })
     return instance
 
 
@@ -617,6 +607,43 @@ async def _inject_signature_args(
     if unfilled := _unfilled(sig, len(bound_args), kwargs):
         raise BretzelError(_say_unfilled(handler, unfilled, form_data))
     return list(bound_args), kwargs
+
+
+def message_parameter(handler: Callable[..., Any], bound: int) -> str | None:
+    """The parameter that receives each message: the first positional one
+    past the ``bound`` values a ``partial`` carries — ``None`` without one."""
+    for param in _cached_signature(handler).parameters.values():
+        if param.kind not in (param.POSITIONAL_ONLY, param.POSITIONAL_OR_KEYWORD):
+            continue
+        if bound:
+            bound -= 1
+            continue
+        return param.name
+    return None
+
+
+async def _deliver_messages(
+    handler: Callable[..., Any],
+    request: Request,
+    bound_args: list[Any],
+    bound_kwargs: dict[str, Any],
+    fields: frozenset[str] | None,
+    messages: list[Any],
+) -> None:
+    """Call ``handler`` once per message, in the order sent: the message
+    as its first free positional argument, the rest injected once, as for
+    any action. The caller redraws once, after the last."""
+    name = message_parameter(handler, len(bound_args))
+    if name is None:
+        raise BretzelError(
+            f"{getattr(handler, '__name__', handler)!r} receives messages but "
+            f"takes no parameter for them: write `def handler(content): …`."
+        )
+    _args, kwargs = await _inject_signature_args(
+        handler, request, bound_args, {**bound_kwargs, name: None}, fields
+    )
+    for content in messages:
+        await call_without_blocking(handler, *bound_args, **{**kwargs, name: content})
 
 
 def _unfilled(sig: inspect.Signature, bound: int, kwargs: dict[str, Any]) -> list[str]:

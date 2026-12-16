@@ -28,7 +28,3 @@ def clear_log() -> None:
     ComboboxEvents().log = []
 
 
-def server_changed(state: ComboboxPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass

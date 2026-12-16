@@ -3,7 +3,7 @@
 Le défaut qu'ils ouvraient
 --------------------------
 ``ClientExpression`` hérite de ``ClientBinding``, donc de ``.set()``,
-``.toggle()``, ``.push()``… Appliqués à une expression, ils composaient du
+``.toggle()``, ``.append()``… Appliqués à une expression, ils composaient du
 JS **invalide** en silence ::
 
     (state.a | state.b).set(3)   ->   ($bz.state.…a || $bz.state.…b) = 3
@@ -28,20 +28,24 @@ from bretzel.state.scopes.client import (
     ReactivityError,
 )
 
-#: Les six mutateurs hérités, avec un argument plausible pour chacun.
+#: Les mutateurs hérités, avec un argument plausible pour chacun.
 _MUTATEURS = [
     ("toggle", ()),
     ("increment", ()),
     ("decrement", ()),
     ("set", (3,)),
-    ("push", ("x",)),
+    ("append", ("x",)),
+    ("remove", ("x",)),
     ("clear", ()),
 ]
 
+#: Ceux qui écrivent une LISTE : leur champ en porte une.
+_SUR_UNE_LISTE = {"append", "remove", "clear"}
 
-def _binding() -> ClientBinding:
+
+def _binding(valeur: object = 1) -> ClientBinding:
     return ClientBinding(
-        class_name="UI", instance_key="default", field_name="champ", value=1
+        class_name="UI", instance_key="default", field_name="champ", value=valeur
     )
 
 
@@ -62,9 +66,9 @@ def test_a_plain_binding_still_mutates(nom: str, args: tuple) -> None:
     """Le versant LICITE — sans lui, refuser TOUT passerait aussi bien.
 
     C'est le jumeau qui prouve que le refus vise l'expression et pas la
-    famille entière : sur un champ, les six rendent toujours leur source JS.
+    famille entière : sur un champ, tous rendent toujours leur source JS.
     """
-    js = getattr(_binding(), nom)(*args)
+    js = getattr(_binding([] if nom in _SUR_UNE_LISTE else 1), nom)(*args)
     assert isinstance(js, str) and "$bz.state.UI.default.champ" in js
 
 

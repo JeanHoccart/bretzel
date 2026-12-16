@@ -431,6 +431,17 @@ _REDUCED_MOTION = """\
 """
 
 
+_CHAT = """\
+/* ``ui.message_list``: what of an answer is not « written » yet. The text is
+   in the page, whole; the runtime moves this highlight's start along it
+   (message_list.js), so nothing in the server's DOM is touched. */
+::highlight(bz-unwritten) { color: transparent; }
+/* ``ui.message_input``: the bars beside the microphone while it listens. They
+   say "working", as a spinner does: kept under "reduce motion". */
+@keyframes bz-voice-wave { 0%, 100% { transform: scaleY(.3); } 50% { transform: scaleY(1); } }
+"""
+
+
 _ICON_BOX = """\
 /* An icon keeps its 1em box while its glyph is not drawn yet: until the
    web component renders, its host is EMPTY, so the label next to it sat
@@ -677,6 +688,7 @@ def generate_theme_css_full(
         _NO_SCROLLBAR,
         _DRAG_PREVIEW,
         _ICON_BOX,
+        _CHAT,
         _BUSY,
         _REDUCED_MOTION,
     ]

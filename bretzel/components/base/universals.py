@@ -5,16 +5,15 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from bretzel.components.base.attrs import (
-    ANCHOR_ATTRS,
-    ANCHOR_TAGS,
-    ComponentUsageError,
-)
+from bretzel.components.base.attrs import ComponentUsageError
 from bretzel.components.base.class_composition import merge_app_classes
 from bretzel.components.base.client_wiring import ClientWiring
+from bretzel.components.base.events import place_carriers
 from bretzel.components.base.focus import stamp_autofocus
 from bretzel.components.base.nodes import is_stamped_hidden, merge_attr, stamp_display_none
 from bretzel.components.base.scope_wiring import bool_attr, rendered_disabled
+from bretzel.components.base.shortcuts import stamp_keyshortcuts
+from bretzel.components.base.visible import visible_carriers, watch_on_visible
 from bretzel.core.tree import Element, FragmentNode, Node
 from bretzel.runtime.protocol import (
     BZ_ATTR_PREFIX,
@@ -129,7 +128,9 @@ def finish_render(component: Component, node: Node) -> Node:
        ``bz-data`` scope must survive the morph.
     2. **``_apply_universal_modifiers``** — ``classes=``, ``style=``,
        ``visible=``, ``tooltip=``, ``slots={"root"}`` and the raw
-       classes, on the TRUE root whatever slot composed it.
+       classes, on the TRUE root whatever slot composed it; then
+       ``keyshortcuts=``, ``on_visible=`` and ``autofocus=`` on the
+       component's own elements.
 
     Why it is a function and not the closure's body
     -----------------------------------------------
@@ -159,7 +160,15 @@ def finish_render(component: Component, node: Node) -> Node:
     if isinstance(node, Element) and component._raw_attrs:
         node = land_raw_attrs(component, node)
     node = disable_what_it_holds(component, node)
-    return _apply_universal_modifiers(component, node)
+    node, watched_id = _apply_universal_modifiers(component, node)
+    # The hidden carriers of the server handlers the root cannot host:
+    # ``on_visible=``'s, then each extra ``on_<event>=``. Here, because a
+    # parent that draws its children (tabs, steps, tree nodes…) calls this
+    # pass and not their ``render()``.
+    if not component._event_carriers and watched_id is None:
+        return node
+    return place_carriers(node, [*visible_carriers(component, watched_id),
+                                 *component._event_carrier_nodes()])
 
 
 #: What a disabled component holds that the browser would still post,
@@ -264,30 +273,6 @@ def land_raw_attrs(component: Component, node: Element) -> Element:
     return Element(node.tag, attrs, node.children)
 
 
-def _refuse_stray_anchor_attrs(component: Component, node: Node) -> None:
-    """A link attribute the caller put on an element that is not a link.
-
-    ``href`` / ``target`` / ``rel`` / ``download`` are admitted as raw
-    kwargs because ``tag="a"`` makes them legitimate — but on a
-    ``<button>`` or a ``<div>`` they do NOTHING, and nothing says so: a
-    ``ui.icon_button(href=…)`` would render a dead ``<button href>``. Checked
-    here because it is the first place that knows the rendered tag.
-    Components that take ``href=`` as their OWN parameter consume it
-    before this point; only what the caller slipped through is judged.
-    """
-    if not isinstance(node, Element) or node.tag in ANCHOR_TAGS:
-        return
-    stray = sorted(ANCHOR_ATTRS & component._raw_attrs.keys())
-    if stray:
-        name = type(component).__name__
-        raise ComponentUsageError(
-            f"{name} renders a <{node.tag}>, where {', '.join(stray)} does "
-            f"nothing — the element would not be a link. Use a component "
-            f"that takes `href=` (ui.button, ui.icon_button, ui.link, "
-            f"ui.card…), or `tag=\"a\"` if an anchor is really meant."
-        )
-
-
 def statically_hidden(component: Component) -> bool:
     """``visible=False`` — literal, or a server state's stamped bool.
 
@@ -309,18 +294,17 @@ def statically_hidden(component: Component) -> bool:
     return not visible
 
 
-def _apply_universal_modifiers(component: Component, node: Node) -> Node:
+def _apply_universal_modifiers(component: Component, node: Node) -> tuple[Node, str | None]:
     """Apply ``classes`` / ``visible`` / ``tooltip`` modifiers to a
     freshly-rendered component node. Called by the metaclass wrap around
     every concrete component's ``render()``. Returns the (possibly
-    transformed) node ; most components carry none of these so this is a
-    fast no-op."""
+    transformed) node and the id ``on_visible=`` watches ; most components
+    carry none of these so this is a fast no-op."""
 
     # ── visible = False, literal or a state's stamped bool (an int) ─────
     if statically_hidden(component):
-        return FragmentNode(children=())
+        return FragmentNode(children=()), None
 
-    _refuse_stray_anchor_attrs(component, node)
     if not component._auto_busy and isinstance(node, Element):  # ``loading=False``
         node = Element(node.tag, {**node.attrs, DATA_BZ_BUSY: "off"}, node.children)
 
@@ -425,14 +409,15 @@ def _apply_universal_modifiers(component: Component, node: Node) -> Node:
     # field reference and double-prefix the JS with ``$bz.state.``,
     # corrupting the directive. Detect the expression case first and
     # emit its already-complete JS verbatim ; only the bare field path
-    # gets the ``$bz.state.`` prefix. FOUC : when the binding's SSR
-    # value is falsy, pre-stamp ``display:none`` so nothing flashes
-    # before the runtime's first effect.
+    # gets the ``$bz.state.`` prefix. The condition is Python's truth
+    # (``truth_path``: an empty list hides), as on the server. FOUC : when
+    # the binding's SSR value is falsy, pre-stamp ``display:none`` so
+    # nothing flashes before the runtime's first effect.
     visible = component._visible
     if isinstance(visible, ClientBinding):
         if isinstance(node, Element):
             new_attrs = {**node.attrs}
-            new_attrs[BZ_SHOW_PREFIX] = ClientWiring.path_of(visible)
+            new_attrs[BZ_SHOW_PREFIX] = visible.truth_path()
             # ``getattr(…, "value", True)`` — defensive ON PURPOSE: a
             # ClientExpression has no ``.value`` (nothing to evaluate
             # server-side), so no FOUC guard for it. An accepted limit,
@@ -445,9 +430,8 @@ def _apply_universal_modifiers(component: Component, node: Node) -> Node:
         # ignore. Rare in practice — primitive leaves like ``TextNode`` rarely
         # get a ``visible=binding`` ; users wrap them in a parent.
 
-    # ── autofocus=True — BEFORE the tooltip wrap, whose span would carry it
-    if component._autofocus and isinstance(node, Element):
-        node = stamp_autofocus(component, node)
+    # ── keyshortcuts=, on_visible=, autofocus= — BEFORE the tooltip wrap
+    node, watched_id = _stamp_own_elements(component, node)
 
     # ── tooltip wrap : the wrapper was pre-built at __init__ time ─────
     # (when the render context was alive — Tooltip needs id allocation
@@ -463,7 +447,24 @@ def _apply_universal_modifiers(component: Component, node: Node) -> Node:
         if isinstance(trigger, Element) and isinstance(node, Element):
             node = hide_with(trigger, node)
 
-    return node
+    return node, watched_id
+
+
+def _stamp_own_elements(component: Component, node: Node) -> tuple[Node, str | None]:
+    """``node`` with the marks that go on the component's own elements,
+    not on the tooltip's wrapper that would otherwise carry them, and the
+    id of the element ``on_visible=`` watches (``None`` without it).
+
+    That watched id makes the carrier of ``on_visible=``'s server part,
+    placed with the other carriers by :func:`finish_render`."""
+    if component._keyshortcuts:
+        node = stamp_keyshortcuts(component, node)
+    watched_id = None
+    if component._on_visible is not None:
+        node, watched_id = watch_on_visible(component, node)
+    if component._autofocus and isinstance(node, Element):
+        node = stamp_autofocus(component, node)
+    return node, watched_id
 
 
 def hide_with(leader: Element, follower: Element) -> Element:

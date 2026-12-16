@@ -9,7 +9,7 @@ import pytest
 from bretzel.components.base.testing import render_isolated
 from bretzel.components.data.accordion import Accordion, AccordionItem
 from bretzel.core.serialize import serialize
-from bretzel.state.scopes.client import ClientBinding
+from bretzel.state.scopes.client import ClientAction, ClientBinding
 
 
 def _synced_keys(out: str) -> set[str]:
@@ -456,7 +456,7 @@ class TestEvents:
         )
         with render_isolated():
             with Accordion(
-                value=binding, on_change="console.log('changed')"
+                value=binding, on_change=ClientAction("console.log('changed')")
             ) as acc:
                 with AccordionItem("a", label="A"):
                     pass

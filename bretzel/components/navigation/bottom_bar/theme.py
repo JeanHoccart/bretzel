@@ -166,7 +166,7 @@ BOTTOM_BAR_ITEM_THEME: dict[str, Any] = {
         # bare form would most likely lose for every colour. The variant
         # raises the specificity to (0,2,0), so the verdict depends on no
         # order — neither the dev's nor the build's.
-        "active": "data-[active=true]:text-(--bz-text) font-semibold",
+        "active": "data-[active=true]:text-(--bz-text)",
         # Relative icon + badge container: it is what anchors the chip
         # to the ICON's corner, not to the tab's (which is far wider than
         # its content because of the flex-1).

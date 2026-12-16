@@ -43,8 +43,8 @@ What Bretzel owes itself
   server that queries them on a cache miss, not the visitor's browser.
 
 - **The assets' origins, as they are**. The CDN fallback is the rule as
-  long as ``python -m bretzel.render.vendor`` has not run (cf.
-  :mod:`bretzel.render.vendor`): a hard-coded policy would lie half the
+  long as ``python -m bretzel.render.third_party`` has not run (cf.
+  :mod:`bretzel.render.third_party`): a hard-coded policy would lie half the
   time. The URLs therefore come from
   :func:`~bretzel.render.shell.shell_sources`, the same source as what
   the shell emits — and that is what makes the policy follow by itself
@@ -187,7 +187,7 @@ def script_hash(body: str) -> str:
 def _origin(url: str) -> str | None:
     """Return an absolute URL's origin, or ``None`` when it is relative.
 
-    A relative URL (``/_bretzel/vendor/htmx.min.js``) is covered by
+    A relative URL (``/_bretzel/third-party/htmx.min.js``) is covered by
     ``'self'`` and has nothing to add to the policy.
     """
     parsed = urlsplit(url)
@@ -207,7 +207,7 @@ def build_policy(
 
     ``script_urls`` and ``style_urls`` are the URLs the shell will
     actually emit — that is what makes the policy correct whether
-    vendoring has happened or not, and what makes it follow by itself
+    the local copies exist or not, and what makes it follow by itself
     when a fourth dependency arrives. The two are separate because a
     script origin has no business in ``style-src``: putting it there
     would allow a stylesheet we never intended to load.

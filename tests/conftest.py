@@ -9,6 +9,12 @@ The heavy suites stay on ONE process unless asked (``-m audit -n 4``):
 each test boots a server or a browser, and under load the probes fail
 with « the server did not start within 30 seconds » — a symptom of the
 machine, not of the code.
+
+The memory bounds the count too. A worker grows over the run: the kernel
+of server-test (6 cores, 7.3 GB) killed one at 1.6 GB on 2026-12-08, and
+six of them could not fit. xdist then hangs on the replacement worker
+(``KeyError: <WorkerController>``) and the run holds the host's lock for
+hours. So a worker gets 1.6 GB of the memory free at the start.
 """
 
 from __future__ import annotations
@@ -22,12 +28,27 @@ _CEILING = 8
 
 _HEAVY = ("e2e", "browser", "audit", "probes")
 
+#: What one worker reaches by the end of the fast suite (measured above).
+_WORKER_BYTES = 1.6 * 2**30
+
+
+def _workers_that_fit() -> int | None:
+    """How many workers the free memory holds; ``None`` where it can't be read."""
+    try:
+        with open("/proc/meminfo", encoding="ascii") as meminfo:
+            for line in meminfo:
+                if line.startswith("MemAvailable:"):
+                    return max(1, int(int(line.split()[1]) * 1024 // _WORKER_BYTES))
+    except OSError:
+        pass
+    return None
+
 
 def pytest_xdist_auto_num_workers(config) -> int:
     markexpr = config.getoption("markexpr", "") or ""
     if any(marker in markexpr for marker in _HEAVY) and "not " not in markexpr:
         return 0
-    return min(_CEILING, os.cpu_count() or 1)
+    return min(_CEILING, os.cpu_count() or 1, _workers_that_fit() or _CEILING)
 
 
 @pytest.fixture(autouse=True)

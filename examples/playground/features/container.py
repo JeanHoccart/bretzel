@@ -34,13 +34,6 @@ class ContainerPlayground(PageState):
     tooltip:     str = field(default="")
 
 
-def server_changed(state: ContainerPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    # server_panel reads the state, so it re-renders automatically.
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -80,36 +73,28 @@ def server_panel() -> None:
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("width"):
             ui.select(value=state.width,
-                      options=[(w, w) for w in WIDTHS],
-                      on_change=server_changed)
+                      options=[(w, w) for w in WIDTHS])
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!bg-muted/10",
-                     on_change=server_changed)
+                     placeholder="!bg-muted/10")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-container",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-container")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Main column",
-                     on_change=server_changed)
+                     placeholder="Main column")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="border: 1px dashed red",
-                     on_change=server_changed)
+                     placeholder="border: 1px dashed red")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=container",
-                        on_change=server_changed)
+                        placeholder="data-test=container")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Main page column",
-                     on_change=server_changed)
+                     placeholder="Main page column")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 

@@ -35,7 +35,7 @@ EMPTY_STATE_THEME: dict[str, Any] = {
         ),
         # Title : the "what's missing" headline. Stays neutral
         # colour ; the icon already carries the visual weight.
-        "title": "font-semibold text-text",
+        "title": "font-medium text-text",
         # Description : muted supporting copy. ``max-w-sm`` so long
         # descriptions wrap to a comfortable measure instead of
         # spanning a wide card.

@@ -7,7 +7,9 @@ to paste into ``core/theme.py``. Git is the persistence.
 """
 
 from bretzel import ui
-from bretzel.state import ClientExpression
+
+# bretzel: allow unknown-kwarg — the exported code is one JS expression over twenty fields; it moves to a widget with AnyWidget
+from bretzel.state.scopes.client import ClientExpression
 from examples.showcase.lib.identities import IDENTITIES
 from examples.showcase.lib.preview import sample_screen
 from examples.showcase.lib.studio import (
@@ -15,7 +17,7 @@ from examples.showcase.lib.studio import (
     SLOTS,
     Studio,
     export_expression,
-    reset_expression,
+    reset_actions,
 )
 
 SUMMARY = ("Pick an identity, then tune its colours, corners, stroke, density "
@@ -93,7 +95,7 @@ def page() -> None:
             shapes_panel(settings)
             ui.divider()
             ui.button("Reset to the shipped theme", icon_left="rotate-ccw",
-                      variant="ghost", size="sm", on_click=reset_expression())
+                      variant="ghost", size="sm", on_click=reset_actions())
         with ui.card(padding="lg"):
             sample_screen()
 

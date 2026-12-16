@@ -40,6 +40,8 @@ class Card(Component):
 
     THEME: ClassVar[dict[str, Any]] = CARD_THEME
     THEME_KEY: ClassVar[str] = "card"
+    #: ``href=`` makes the whole card a link (the socle switches it).
+    HREF_MAKES_A_LINK: ClassVar[bool] = True
     # ``active`` follows a client state (a choice made in the browser),
     # as on the navigation items — R1, one word, one effect. The rest is
     # design-time; ``visible=`` shows / hides.
@@ -82,17 +84,6 @@ class Card(Component):
             on_mouseleave=on_mouseleave,
             **kwargs,
         )
-        # ── The tag switch is decided HERE, not at render ─────────────
-        # ``emit_attrs`` removes the attributes a tag cannot carry: decided
-        # at render, it would still see a ``<div>`` and throw away the
-        # ``href`` just set, leaving a link card with no destination.
-        #
-        # Deciding early is more correct anyway: ``self._tag`` is read by
-        # introspection and by the gates, and a component whose tag only
-        # knows itself at render lies to whoever asks it.
-        # ``ui.button(href=…)`` does the same.
-        if href is not None and "tag" not in kwargs:
-            self._tag = "a"
         # Known here, from the call — not read back from the transport
         # attributes at render: a component does not speak HTMX.
         self._acts = on_click is not None

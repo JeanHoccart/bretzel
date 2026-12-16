@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import functools
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Final
 
@@ -26,7 +26,8 @@ from bretzel.core.base_path import current as current_base_path
 from bretzel.core.base_path import with_base
 from bretzel.core.escape import escape_attr, escape_html
 from bretzel.core.serialize import serialize
-from bretzel.core.tree import Node
+from bretzel.core.tree import Element, Node, TextNode
+from bretzel.render.texts import text
 from bretzel.runtime.protocol import (
     DATA_BZ_BASE,
     HEADER_PAGE_ID,
@@ -41,19 +42,27 @@ from bretzel.runtime.protocol import (
     SCREEN_SYNC_FN,
     SINK_ELEMENT_ID,
 )
+from bretzel.state import LiveConnection
 from bretzel.theme import OUTSIDE_LIGHT_ISLAND
 
-# Light + dark rules layered : ``.bz-code`` carries the light style ;
-# ``html.dark .bz-code`` overrides with the dark style so toggling the
+# Light + dark rules layered : ``.bz-code .k`` carries the light style ;
+# ``html.dark .bz-code .k`` overrides with the dark style so toggling the
 # FOUC-prevention ``.dark`` class on ``<html>`` (cf. ``_FOUC_SCRIPT``)
 # swaps both the page palette AND the code highlighting in one stroke —
 # and a light island keeps the light style (``OUTSIDE_LIGHT_ISLAND``).
-_PYGMENTS_STYLE = (
-    _PygmentsHtmlFormatter(style="default").get_style_defs(".bz-code")
-    + "\n"
-    + _PygmentsHtmlFormatter(style="monokai").get_style_defs(
-        f"html.dark .bz-code{OUTSIDE_LIGHT_ISLAND}")
-)
+#
+# TOKEN rules only (``get_token_style_defs``), never ``get_style_defs`` :
+# the latter adds ``.bz-code { background }``, ``pre { line-height }``
+# and the line-number rules, all unlayered, so they would beat the
+# layered Tailwind utilities of ``CODE_THEME`` and paint Pygments' grey
+# (monokai's brown in dark) whatever the app's ``surface`` says. The
+# container belongs to the theme ; Pygments only colours the spans.
+# Gate : ``test_the_code_block_wears_the_theme_surface``.
+_PYGMENTS_STYLE = "\n".join((
+    *_PygmentsHtmlFormatter(style="default").get_token_style_defs(".bz-code"),
+    *_PygmentsHtmlFormatter(style="monokai").get_token_style_defs(
+        f"html.dark .bz-code{OUTSIDE_LIGHT_ISLAND}"),
+))
 
 # ───────────────────────────────────────────────────────────────────────────
 # CDN versions — single source of truth, bumped only by explicit PR.
@@ -84,8 +93,8 @@ DEFAULT_ICONIFY_URL = (
 # ⚠️ **EXACT version.** On a range (plain ``@4``), unpkg resolves to the
 # latest 4.x of the day, and the dev compiler can change under our feet
 # without a line of the repository moving. A fingerprint means nothing on
-# a range, so this script could be neither verified nor vendored (cf.
-# :mod:`bretzel.render.vendor`).
+# a range, so this script could be neither verified nor served locally (cf.
+# :mod:`bretzel.render.third_party`).
 DEFAULT_TAILWIND_BROWSER_URL = (
     "https://unpkg.com/@tailwindcss/browser@4.3.3/dist/index.global.js"
 )
@@ -305,8 +314,16 @@ _ANTI_FLASH_STYLE = (
 # forward fetch the outlet from the server like a link (``bridge.js``
 # takes ``onpopstate`` — htmx's own restore would re-render the whole
 # ``<body>``, its scripts included), so the client-side snapshot buys
-# nothing. Size 0 turns the snapshot off entirely. htmx reads this from ``meta[name=htmx-
-# config]`` at load — emitted in <head>, before the framework's scripts.
+# nothing. htmx reads the size from ``meta[name=htmx-config]`` at load —
+# emitted in <head>, before the framework's scripts.
+#
+# Size 0 empties the cache, it does NOT spare the snapshot: htmx 2.0.4
+# clones the whole ``<body>`` and serializes it BEFORE reading the size
+# (``saveToHistoryCache``), on every request that pushes or replaces the
+# URL — on a page of a few thousand elements, ~40 ms of main thread,
+# the clone upgrading every icon custom element on the way. Only an element carrying
+# ``hx-history="false"`` skips that work (``saveCurrentPageToHistory``):
+# the same ``<meta>`` carries it.
 _HTMX_CONFIG = '{"historyCacheSize":0}'
 
 
@@ -467,9 +484,62 @@ def nav_progress_html() -> str:
     )
 
 
+def offline_html() -> str:
+    """The offline indicator, injected once per page.
+
+    **No mechanism of its own**, like the navigation bar: a ``bz-show`` on
+    ``LiveConnection.offline`` (what it means: ``state/live_connection.py``).
+    At the foot of the screen, centred, away from the toasts' corner and
+    the app's top bar; the warning chrome of a toast, in theme tokens. Its
+    classes are literal, not read from the notification theme: the socle
+    names no component (``test_the_socle_names_no_component``). A dot
+    rather than an icon: a glyph not fetched yet cannot be fetched
+    offline. ``role="status"`` is announced; ``display:none`` is pre-set
+    — the server renders a page it is reaching. The text colour is the
+    body's.
+    """
+    return serialize(Element(
+        tag="div",
+        attrs={
+            "id": "bz-offline",
+            "role": "status",
+            "class": (
+                "fixed bottom-4 left-1/2 -translate-x-1/2 z-50 pointer-events-none "
+                "flex items-center gap-2 rounded-box border-(length:--bz-stroke) "
+                "bg-warning-wash border-warning-edge px-3 py-1.5 text-sm shadow-lg"
+            ),
+            "bz-show": f"$bz.state.{LiveConnection.__name__}.default.offline",
+            "style": "display:none",
+        },
+        children=(
+            Element(tag="span", attrs={"class": "size-2 rounded-full bg-warning"}, children=()),
+            Element(tag="span", attrs={}, children=(TextNode(text("connection.offline")),)),
+        ),
+    ))
+
+
 # ───────────────────────────────────────────────────────────────────────────
 # Public — default shell
 # ───────────────────────────────────────────────────────────────────────────
+
+
+def _toaster() -> tuple[Callable[[], str], tuple[str, ...]]:
+    """The toaster's skeleton, and the icons the runtime draws in it on its
+    own. Imported when a page is built: ``render`` does not reach up to the
+    components at load time."""
+    from bretzel.components.feedback.notification.notification import (
+        RUNTIME_GLYPHS,
+        skeleton_html,
+    )
+
+    return skeleton_html, RUNTIME_GLYPHS
+
+
+def runtime_glyphs() -> tuple[str, ...]:
+    """The icons the runtime draws on its own (the error toast's), whose
+    data every full page carries (``render/icons.py``)."""
+    _, glyphs = _toaster()
+    return glyphs
 
 
 def default_shell(
@@ -494,8 +564,12 @@ def default_shell(
     theme_css_content: str = "",
     mobile_breakpoint: int = 768,
     nav_progress: bool = True,
+    offline_indicator: bool = True,
     manifest_url: str | None = None,
     theme_color: str | None = None,
+    # The body of the page's import map — the app's ``vendor/``
+    # (``render/libraries.py``); ``""`` when it has none.
+    import_map: str = "",
 ) -> str:
     """Assemble the complete HTML5 document."""
     if css_urls is not None:
@@ -527,8 +601,10 @@ def default_shell(
         nav_progress=nav_progress,
         manifest_url=manifest_url,
         theme_color=theme_color,
+        import_map=import_map,
     )
-    body = _build_body(body_html, page_uuid, js_list, nav_progress=nav_progress)
+    body = _build_body(body_html, page_uuid, js_list, nav_progress=nav_progress,
+                       offline_indicator=offline_indicator)
 
     return (
         "<!doctype html>\n"
@@ -563,11 +639,11 @@ def _default_js(cache_bust: str | None) -> list[str]:
     #
     # The first three are served from the copies shipped in the package,
     # else from the project cache; the CDN is only the fallback when
-    # neither is there (cf. ``vendor.url_for``).
-    from bretzel.render import vendor  # casse un cycle : vendor lit d'ici
+    # neither is there (cf. ``third_party.url_for``).
+    from bretzel.render import third_party  # casse un cycle : third_party lit d'ici
 
     return [
-        *(vendor.url_for(asset) for asset in vendor.vendored_assets()),
+        *(third_party.url_for(asset) for asset in third_party.third_party_scripts()),
         _bust(ROUTE_RUNTIME_JS, cache_bust),
     ]
 
@@ -649,7 +725,9 @@ _ICON_TYPES: Final[dict[str, str]] = {
 
 
 @functools.cache
-def _inline_scripts(mobile_breakpoint: int, base: str = "") -> tuple[tuple[str, str], ...]:
+def _inline_scripts(
+    mobile_breakpoint: int, base: str = "", import_map: str = "",
+) -> tuple[tuple[str, str], ...]:
     """The BODIES of the inline ``<script>`` the shell emits, named.
 
     A single source, and that is its whole point: the security policy
@@ -662,8 +740,8 @@ def _inline_scripts(mobile_breakpoint: int, base: str = "") -> tuple[tuple[str, 
     is what keeps it from being bypassed.
 
     These bodies are **deterministic** — they depend only on the theme,
-    on ``mobile_breakpoint`` and on the app's ``base_path``, never on the
-    request. That is what allows hashes rather than a ``nonce``, which
+    on ``mobile_breakpoint``, on the app's ``base_path`` and on its
+    ``vendor/`` manifest (the import map), never on the request. That is what allows hashes rather than a ``nonce``, which
     would force one value per response (hence an uncacheable page) and
     one more parameter on every custom shell.
     """
@@ -686,6 +764,10 @@ def _inline_scripts(mobile_breakpoint: int, base: str = "") -> tuple[tuple[str, 
         # goes through our route, which relays once then serves from its
         # cache.
         ("icons", _icon_provider_script(base)),
+        # The app's libraries, by name (``import * as L from "leaflet"``):
+        # ``<script type="importmap">``, which the CSP hashes like any
+        # inline script. Only when the app has a ``vendor/``.
+        *((("importmap", import_map),) if import_map else ()),
     )
 
 
@@ -693,8 +775,8 @@ def _icon_provider_script(base: str = "") -> str:
     """``window.IconifyProviders`` — the local route rather than three CDNs.
 
     The iconify web component reads this global at initialisation.
-    Vendoring the component (cf. :mod:`bretzel.render.vendor`) vendors
-    ONLY the component: its glyphs go out at runtime to
+    Serving the component locally (cf. :mod:`bretzel.render.third_party`)
+    serves ONLY the component: its glyphs go out at runtime to
     ``api.iconify.design`` and two fallback hosts. With all three cut
     off, no glyph arrives.
 
@@ -710,12 +792,12 @@ def _icon_provider_script(base: str = "") -> str:
     to be on every emitter, components, apps and raw markup alike. Making
     the class's ``startObserver`` a no-op before ``customElements.define``
     upgrades the page covers them all; ``_ICON_STARTS_OBSERVER`` keeps
-    the vendored component honest about that method's name.
+    the shipped component honest about that method's name.
 
     And it makes the component's first check synchronous: drawn from
     preloaded data in the upgrade itself, an icon the server already drew
     shows no empty frame between the two (``render/icons.py``).
-    ``_ICON_CHECKS`` keeps the vendored component honest about those
+    ``_ICON_CHECKS`` keeps the shipped component honest about those
     method names too.
     """
     return (
@@ -735,9 +817,9 @@ def _icon_provider_script(base: str = "") -> str:
     )
 
 
-#: The method the icons script turns into a no-op. A vendored component
+#: The method the icons script turns into a no-op. A shipped component
 #: that renamed it would bring lazy icons back without a word — the gate
-#: ``test_every_icon_renders_at_once`` reads the vendored file for it.
+#: ``test_every_icon_renders_at_once`` reads the shipped file for it.
 _ICON_STARTS_OBSERVER = "startObserver(){"
 
 #: The two methods the icons script chains to make the first check
@@ -745,7 +827,7 @@ _ICON_STARTS_OBSERVER = "startObserver(){"
 _ICON_CHECKS = ("_queueCheck(){", "_check(){")
 
 
-def inline_scripts(mobile_breakpoint: int) -> dict[str, str]:
+def inline_scripts(mobile_breakpoint: int, import_map: str = "") -> dict[str, str]:
     """The inline bodies, named. Cf. :func:`_inline_scripts`.
 
     The computation is memoised (the hashable tuple next door) and this
@@ -753,7 +835,7 @@ def inline_scripts(mobile_breakpoint: int) -> dict[str, str]:
     by its callers. Without the memo, ``_theme_payload_js()`` would
     re-serialise the same palette on EVERY page render.
     """
-    return dict(_inline_scripts(mobile_breakpoint, current_base_path()))
+    return dict(_inline_scripts(mobile_breakpoint, current_base_path(), import_map))
 
 
 @dataclass(frozen=True, slots=True)
@@ -772,18 +854,18 @@ class ShellSources:
 
 
 def shell_sources(
-    *, browser_css: bool, mobile_breakpoint: int = 768
+    *, browser_css: bool, mobile_breakpoint: int = 768, import_map: str = ""
 ) -> ShellSources:
     """Return the sources the HTML shell will actually emit."""
-    from bretzel.render import vendor  # casse un cycle : vendor lit d'ici
+    from bretzel.render import third_party  # casse un cycle : third_party lit d'ici
 
     scripts = list(_default_js(None))
     if browser_css:
-        scripts.append(vendor.url_for(vendor.browser_css_asset()))
+        scripts.append(third_party.url_for(third_party.browser_css_asset()))
     return ShellSources(
         scripts=tuple(scripts),
         styles=tuple(_default_css(None)),
-        inline=tuple(inline_scripts(mobile_breakpoint).values()),
+        inline=tuple(inline_scripts(mobile_breakpoint, import_map).values()),
     )
 
 
@@ -849,6 +931,7 @@ def _build_head(
     nav_progress: bool = True,
     manifest_url: str | None = None,
     theme_color: str | None = None,
+    import_map: str = "",
 ) -> str:
     parts: list[str] = [
         f'<meta charset="{escape_attr(charset)}"/>',
@@ -856,7 +939,7 @@ def _build_head(
         # htmx history snapshot off (cf. _HTMX_CONFIG) — must precede the
         # htmx <script> so it's read at load. Single-quoted attr
         # value : the content is JSON with double quotes.
-        f"<meta name=\"htmx-config\" content='{_HTMX_CONFIG}'/>",
+        f"<meta name=\"htmx-config\" content='{_HTMX_CONFIG}' hx-history=\"false\"/>",
         f"<title>{escape_html(title)}</title>",
     ]
     if description is not None:
@@ -885,9 +968,12 @@ def _build_head(
 
     # The bodies come from ``inline_scripts`` — the SAME source as the
     # fingerprints published in ``script-src``. Cf. its docstring.
-    _inline = inline_scripts(mobile_breakpoint)
+    _inline = inline_scripts(mobile_breakpoint, import_map)
     parts.append(f"<script>{_inline['fouc']}</script>")
     parts.append(f"<script>{_inline['screen']}</script>")
+    # Before any module loads: a browser takes no import map after.
+    if "importmap" in _inline:
+        parts.append(f'<script type="importmap">{_inline["importmap"]}</script>')
     # Anti-flash style — same idea, for the elements not yet
     # hydrated: ``[bz-data]`` stays invisible until
     # ``html.bz-ready``, and an overlay with ``data-open="false"``
@@ -917,9 +1003,9 @@ def _build_head(
     # 404. Strip it before injection. The standalone CLI (prod) still
     # needs the @import, so we only mutate here in dev.
     if browser_css:
-        from bretzel.render import vendor  # casse un cycle : vendor lit d'ici
+        from bretzel.render import third_party  # casse un cycle : third_party lit d'ici
 
-        compiler = with_base(vendor.url_for(vendor.browser_css_asset()))
+        compiler = with_base(third_party.url_for(third_party.browser_css_asset()))
         parts.append(f'<script src="{escape_attr(compiler)}"></script>')
         if theme_css_content:
             inline_css = _strip_tailwind_import(theme_css_content)
@@ -952,7 +1038,7 @@ def _build_head(
     # What it changes: the visitor's browser does not talk to
     # ``api.iconify.design`` (nor to its two fallbacks) — the app relays,
     # once, then serves from its project cache. Without it, the three
-    # hosts cut off return no glyph, and vendoring the component changes
+    # hosts cut off return no glyph, and serving the component locally changes
     # nothing, because it is the DATA that comes from them.
     parts.append(f"<script>{_inline['icons']}</script>")
 
@@ -973,6 +1059,7 @@ def _build_head(
 
 def _build_body(
     body_html: str, page_uuid: str, js_urls: Iterable[str] = (), *, nav_progress: bool = True,
+    offline_indicator: bool = True,
 ) -> str:
     """Wrap the inner body in the ``bz-page-<uuid>`` div (CR-3).
 
@@ -1027,11 +1114,10 @@ def _build_body(
     # runtime only pushes data into the toaster's ``bz-data`` scope via a
     # ``bz:notify`` DOM event — the ``<template bz-for>`` materialises each
     # toast.
-    from bretzel.components.feedback.notification.notification import (
-        skeleton_html as _notification_skeleton,
-    )
-    toaster_html = _notification_skeleton()
+    draw_toaster, _ = _toaster()
+    toaster_html = draw_toaster()
     nav_bar_html = nav_progress_html() if nav_progress else ""
+    offline_sign_html = offline_html() if offline_indicator else ""
     # Automatic partial-nav : when the page carries an outlet, boost every
     # plain internal ``<a>`` into a SPA swap of that outlet — the shell /
     # sidebar stay mounted, no per-link opt-in. ``hx-target``/``hx-swap``
@@ -1071,6 +1157,7 @@ def _build_body(
         f"    {body_html}\n"
         "  </div>\n"
         f"  {nav_bar_html}\n"
+        f"  {offline_sign_html}\n"
         f"  {toaster_html}\n"
         # Permanent action sink : actions target it so the non-OOB part
         # of the response (where <bz-patch> rides) lands in the DOM

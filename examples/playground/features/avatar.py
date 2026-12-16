@@ -53,12 +53,6 @@ class AvatarClient(ClientState, persist="memory"):
     status:   str = field(default="online")
 
 
-def server_changed(state: AvatarPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -111,64 +105,49 @@ def server_panel() -> None:
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("src (image URL)"):
             ui.input(value=state.src,
-                     placeholder="https://example.com/me.jpg",
-                     on_change=server_changed)
+                     placeholder="https://example.com/me.jpg")
         with control("alt (image alt text)"):
             ui.input(value=state.alt,
-                     placeholder="Ada Lovelace",
-                     on_change=server_changed)
+                     placeholder="Ada Lovelace")
         with control("initials (fallback)"):
-            ui.input(value=state.initials, placeholder="AD",
-                     on_change=server_changed)
+            ui.input(value=state.initials, placeholder="AD")
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("variant"):
             ui.select(value=state.variant,
-                      options=[(v, v) for v in VARIANTS],
-                      on_change=server_changed)
+                      options=[(v, v) for v in VARIANTS])
         with control("shape"):
             ui.select(value=state.shape,
-                      options=[(s, s) for s in SHAPES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SHAPES])
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("status (empty = no dot)"):
             ui.select(value=state.status,
                       options=[("", "(none)")]
-                              + [(s, s) for s in STATUSES],
-                      on_change=server_changed)
+                              + [(s, s) for s in STATUSES])
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!ring-2",
-                     on_change=server_changed)
+                     placeholder="!ring-2")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-avatar",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-avatar")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="User avatar",
-                     on_change=server_changed)
+                     placeholder="User avatar")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="border: 2px solid white",
-                     on_change=server_changed)
+                     placeholder="border: 2px solid white")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=avatar",
-                        on_change=server_changed)
+                        placeholder="data-test=avatar")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Ada Lovelace",
-                     on_change=server_changed)
+                     placeholder="Ada Lovelace")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 

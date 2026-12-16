@@ -38,10 +38,15 @@ class TestCardHref:
         # an explicit False keeps the card flat.
         assert "hover:-translate-y" not in out
 
-    def test_explicit_tag_kwarg_overrides_polymorphism(self) -> None:
-        """If the caller passes ``tag="section"`` explicitly, the
-        polymorphic <a>-swap doesn't fire (only fires when tag is the
-        default ``div``)."""
+    def test_an_explicit_tag_that_cannot_carry_the_link_is_refused(self) -> None:
+        """``tag=`` with ``href=``: kept when it can carry the link,
+        refused otherwise — the address would land where it does nothing
+        (the socle's one rule, ``attrs.tag_for_href``)."""
+        import pytest
+
+        from bretzel.components.base.attrs import ComponentUsageError
+
         with render_isolated():
-            rendered = Card(href="/foo", tag="section").render()
-        assert rendered.tag == "section"
+            assert Card(href="/foo", tag="a").render().tag == "a"
+            with pytest.raises(ComponentUsageError, match='tag="section"'):
+                Card(href="/foo", tag="section")

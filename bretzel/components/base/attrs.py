@@ -18,6 +18,8 @@ import re
 from functools import cache
 from typing import TYPE_CHECKING, Any
 
+from bretzel.state.scopes.client import ClientAction
+
 if TYPE_CHECKING:
     from bretzel.components.base.component import Component
 
@@ -73,14 +75,96 @@ _RAW_HTML_PREFIXES: tuple[str, ...] = (
 )
 
 #: The anchor family: attributes that only mean something on an ``<a>``
-#: (or an ``<area>``). Admitted as raw kwargs below, and REFUSED at render
-#: when the element that carries them is not an anchor
-#: (``component._refuse_stray_anchor_attrs``) — the one check that needs
-#: the rendered tag, which this module never sees.
+#: (or an ``<area>``). Admitted as raw kwargs below, and REFUSED once the
+#: constructor is done when the component's tag is not an anchor
+#: (:func:`refuse_stray_anchor_attrs`).
 ANCHOR_ATTRS: frozenset[str] = frozenset({"href", "target", "rel", "download"})
 
 #: The tags where :data:`ANCHOR_ATTRS` mean something.
 ANCHOR_TAGS: frozenset[str] = frozenset({"a", "area"})
+
+
+def stray_anchor_attrs(tag: str, given: set[str]) -> list[str]:
+    """The link attributes among ``given`` (the names given a value other
+    than ``None``) that an element ``tag`` cannot carry. Shared by the
+    constructor's refusal and ``bretzel check``'s
+    ``link-attribute-off-a-link``: one judgement, read at two moments."""
+    if tag in ANCHOR_TAGS:
+        return []
+    return sorted(ANCHOR_ATTRS & given)
+
+
+#: What to write instead of a link attribute off a link.
+ANCHOR_REMEDY = (
+    "Use a component that takes `href=` (ui.button, ui.icon_button, "
+    "ui.link, ui.card…), or `tag=\"a\"` if an anchor is really meant."
+)
+
+
+def refuse_stray_anchor_attrs(component: Component) -> None:
+    """A link attribute the caller put on a component whose tag is not a
+    link: refused when the constructor is done, at the line that wrote it.
+
+    ``href`` / ``target`` / ``rel`` / ``download`` are admitted as raw
+    kwargs because ``tag="a"`` makes them legitimate, but on a
+    ``<button>`` or a ``<div>`` they do nothing. The tag judged is
+    ``component._tag``: the declared one, the caller's ``tag=``, or the
+    ``<a>`` that ``href=`` makes (:func:`tag_for_href`, run just before).
+    A component that takes ``href=`` as its own parameter consumes it;
+    only what the caller slipped through is judged.
+    """
+    raw = component._raw_attrs
+    if ANCHOR_ATTRS.isdisjoint(raw):
+        return
+    stray = stray_anchor_attrs(component._tag,
+                               {k for k in ANCHOR_ATTRS & raw.keys() if raw[k] is not None})
+    if stray:
+        raise ComponentUsageError(
+            f"{type(component).__name__} renders a <{component._tag}>, where "
+            f"{', '.join(stray)} does nothing — the element would not be a "
+            f"link. {ANCHOR_REMEDY}"
+        )
+
+
+def has_address(href: Any) -> bool:
+    """``href=`` names a destination: neither ``None`` nor ``""``. One
+    reading for the tag switch and the refusals that follow it."""
+    return href is not None and not (isinstance(href, str) and not href)
+
+
+def tag_for_href(component: Component, href: Any, tag: Any) -> None:
+    """``href=`` makes a component that declares ``HREF_MAKES_A_LINK`` an
+    ``<a>``: the one place that says it, run when the constructor is done.
+
+    ``self._tag`` is read by introspection, the link-attribute refusal and
+    the gates, so the switch happens at construction, not at render: a
+    component whose tag only knows itself at render lies to whoever asks.
+
+    A caller's ``tag=`` (``tag``) is kept when it can carry the link
+    (``ANCHOR_TAGS``) and refused otherwise: the address would land on an
+    element where it does nothing. No address — ``None`` or ``""`` — keeps
+    the component's own tag. A binding is an address.
+    """
+    if not type(component).HREF_MAKES_A_LINK or not has_address(href):
+        return
+    if tag is None:
+        component._tag = "a"
+    elif tag not in ANCHOR_TAGS:
+        raise ComponentUsageError(
+            f"{type(component).__name__}(href=…) is a link, an <a>: "
+            f"`tag=\"{tag}\"` would put the address on a <{tag}>, where it "
+            f"does nothing. Drop `tag=`, or `href=` if it should not navigate."
+        )
+
+
+def refusal_of(cls: type, key: str) -> ComponentUsageError | None:
+    """The refusal of a name ``cls`` declares it does not take
+    (``REFUSED_PROPS``), or ``None``."""
+    refused: dict[str, str] = getattr(cls, "REFUSED_PROPS", {}) or {}
+    if key not in refused:
+        return None
+    return ComponentUsageError(f"{cls.__name__} has no `{key}=`: {refused[key]}")
+
 
 #: The EXACT names admitted without a prefix. Two, each with its reason.
 _RAW_HTML_NAMES: frozenset[str] = frozenset(
@@ -101,11 +185,12 @@ _RAW_HTML_NAMES: frozenset[str] = frozenset(
         # visually a button (it lives in a toolbar next to "Clear
         # filters"). Cf. ``datatable.py`` § CSV export.
         #
-        # Their validity depends on the RENDERED TAG, which
+        # Their validity depends on the component's TAG, which
         # ``split_kwargs`` does not know (``tag=`` is removed before) —
-        # so the check lives at render, cf. :data:`ANCHOR_ATTRS`. Without
-        # it, ``ui.icon_button(href=…)`` would render ``<button href=…>``,
-        # which leads nowhere.
+        # so the check runs once the constructor is done, cf.
+        # :func:`refuse_stray_anchor_attrs`. Without it,
+        # ``ui.badge(href=…)`` would render ``<span href=…>``, which leads
+        # nowhere.
         *ANCHOR_ATTRS,
     }
 )
@@ -201,6 +286,115 @@ def reject_dead_alpine_attr(owner: str, name: str) -> None:
     )
 
 
+#: Raw attributes a universal kwarg owns: the runtime acts on them, and
+#: the kwarg checks the value and puts it on the right element. Written
+#: by hand, they would skip both.
+_OWNED_BY_A_KWARG: dict[str, str] = {"aria-keyshortcuts": "keyshortcuts"}
+
+
+def reject_owned_attr(owner: str, name: str) -> None:
+    """Raise when ``name`` is an attribute a universal kwarg owns
+    (:data:`_OWNED_BY_A_KWARG`). Called on both entry paths of a raw
+    attribute, like :func:`reject_dead_alpine_attr`."""
+    # ``replace``, not ``normalize_attr_name``: this runs on every raw
+    # attribute of every construction, and the table holds dashed names only.
+    kwarg = _OWNED_BY_A_KWARG.get(name.replace("_", "-"))
+    if kwarg is not None:
+        raise ComponentUsageError(
+            f"{owner}({name}=…): write `{kwarg}=` — it checks the value and "
+            f"puts `{normalize_attr_name(name)}` on the element that acts, "
+            "where the runtime looks for it."
+        )
+
+
+#: The ``bz-*`` the runtime reads without running them: an identity, the
+#: name of a ref, a selector. Every other one is an expression the
+#: directive engine compiles (``directives.js``).
+INERT_DIRECTIVES: frozenset[str] = frozenset({"bz-id", "bz-ref", "bz-teleport"})
+
+
+def runs_script(name: str, value: Any) -> bool:
+    """Whether the attribute ``name`` makes the page RUN its value.
+
+    The browser runs an ``on…`` handler; the runtime compiles every
+    ``bz-*`` but :data:`INERT_DIRECTIVES`; htmx runs ``hx-on…``,
+    ``hx-vars``, a ``js:`` value of ``hx-vals`` / ``hx-headers`` and the
+    ``[…]`` filter of an ``hx-trigger`` — each also spelled ``data-hx-…``.
+    A URL attribute is not judged here: the serializer drops a script URL
+    (``core.escape.is_script_url``)."""
+    kind = _script_kind(name)
+    if kind is None or kind == "always":
+        return kind == "always"
+    text = value.strip().lower() if isinstance(value, str) else ""
+    if kind == "vals":
+        return text.startswith(("js:", "javascript:"))
+    return "[" in text
+
+
+@cache
+def _script_kind(name: str) -> str | None:
+    """What of ``name`` runs, from the name alone — remembered, as every
+    raw attribute of every element asks: ``"always"``, ``"vals"`` (a
+    ``js:`` value), ``"trigger"`` (a ``[…]`` filter) or ``None``."""
+    name = normalize_attr_name(name).lower()
+    if name.startswith("on") and len(name) > 2:
+        return "always"
+    if name.startswith("bz-"):
+        return None if name in INERT_DIRECTIVES else "always"
+    htmx = name.removeprefix("data-")
+    if htmx.startswith("hx-on") or htmx == "hx-vars":
+        return "always"
+    if htmx in ("hx-vals", "hx-headers"):
+        return "vals"
+    return "trigger" if htmx == "hx-trigger" else None
+
+
+def refuse_script_attr(owner: str, name: str, value: Any) -> None:
+    """Refuse an attribute the page would run, written by an app.
+
+    ``attrs=`` and ``**kwargs`` reach the element as they come, so
+    ``attrs={"onclick": "…"}`` or ``{"bz-init": "…"}`` would run the
+    script an ``on_*`` refuses (:func:`~bretzel.components.base.events.refuse_raw_script`).
+    The framework's own path is the type of what it writes: a
+    :class:`~bretzel.state.scopes.client.ClientAction` passes."""
+    if isinstance(value, ClientAction) or not runs_script(name, value):
+        return
+    raise ComponentUsageError(
+        f"{owner}({name}=…): the page would run this attribute as code, and an "
+        f"app writes no JavaScript. An event is an `on_<event>=` — a Python "
+        f"function, a client action (`state.x.set(1)`, `dialog.open()`, "
+        f"`bretzel.copy(...)`) or a list of them; what an element shows "
+        f"follows a binding (`visible=state.open`, `text=state.name`); a "
+        f"request's timing is `debounce=` / `keyshortcuts=` / `on_visible=`. "
+        f"JavaScript of your own goes in an AnyWidget module (`bretzel "
+        f"describe AnyWidget`)."
+    )
+
+
+def check_raw_attr(owner: str, name: str, value: Any) -> None:
+    """The refusals of a raw attribute, on both of its entry paths
+    (``**kwargs`` in :func:`split_kwargs`, ``attrs=`` in the constructor):
+    a dead Alpine directive, a name a universal kwarg owns, a script."""
+    reject_dead_alpine_attr(owner, name)
+    reject_owned_attr(owner, name)
+    refuse_script_attr(owner, name, value)
+
+
+def is_script_tag(tag: Any) -> bool:
+    """``tag="script"``, however written — shared with ``bretzel check``."""
+    return isinstance(tag, str) and tag.strip().lower() == "script"
+
+
+def refuse_script_tag(owner: str, tag: Any) -> None:
+    """``tag="script"`` would make the component's text a script."""
+    if is_script_tag(tag):
+        raise ComponentUsageError(
+            f"{owner}(tag=\"script\"): the text would run as a script, and an "
+            f"app writes no JavaScript. JavaScript of your own goes in an "
+            f"AnyWidget module (`bretzel describe AnyWidget`)."
+        )
+
+
 # ───────────────────────────────────────────────────────────────────────────
 # split_kwargs — the bucket dispatcher
 # ───────────────────────────────────────────────────────────────────────────
@@ -246,7 +440,6 @@ def split_kwargs(
 
     buckets = {"p": passthrough, "r": reactive, "s": slots, "e": events}
     renamed: dict[str, str] = getattr(cls, "RENAMED_PROPS", {}) or {}
-    refused: dict[str, str] = getattr(cls, "REFUSED_PROPS", {}) or {}
     for key, value in kwargs.items():
         # A name the API RULES retired (``components.md`` § *Les six
         # règles*, R6): the refusal gives the new one. Checked first, so
@@ -259,14 +452,16 @@ def split_kwargs(
         # A name this component deliberately does not take. Without the
         # refusal it would fall through to the raw attrs and render as a
         # dead HTML attribute, in silence.
-        if key in refused:
-            raise ComponentUsageError(f"{cls.__name__} has no `{key}=`: {refused[key]}")
+        refusal = refusal_of(cls, key)
+        if refusal is not None:
+            raise refusal
         known = _known_bucket(cls, key)
         if known is not None:
             buckets[known][key] = value
             continue
-        # 0. An Alpine directive — dead since V3, loud refusal.
-        reject_dead_alpine_attr(cls.__name__, key)
+        # 0. An Alpine directive, an attribute a universal kwarg owns, a
+        # script: refused.
+        check_raw_attr(cls.__name__, key, value)
 
         # 1. Raw HTMX — verbatim, no kwargs decoding.
         if is_passthrough_attr(key):
@@ -290,9 +485,8 @@ def split_kwargs(
             if event not in declared_events:
                 raise ComponentUsageError(
                     f"{cls.__name__} does not declare an ``on_{event}`` event "
-                    f"(EVENTS = {declared_events!r}). Either add it to the "
-                    "class, or go through ``attrs={'bz-on:x': …}`` — an "
-                    "``@…`` kwarg now RAISES."
+                    f"(EVENTS = {declared_events!r}): `bretzel describe "
+                    f"{cls.__name__.lower()}` lists the events it fires."
                 )
             events[key] = value
             continue
@@ -345,7 +539,9 @@ def _known_bucket(cls: type[Component], key: str) -> str | None:
     if key.startswith(_DEAD_ALPINE_PREFIXES):
         return None
     if is_passthrough_attr(key):
-        return "p"
+        # An htmx attribute that may run code takes the full path, where
+        # its value is judged (``refuse_script_attr``).
+        return None if _script_kind(key) else "p"
     if key in (getattr(cls, "__reactive_props__", {}) or {}):
         return "r"
     if key in getattr(cls, "NAMED_SLOTS", ()):

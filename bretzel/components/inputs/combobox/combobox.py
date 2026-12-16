@@ -662,7 +662,6 @@ class Combobox(ChoiceCommands, FocusCommands, Component):
             "open = true; _moveHighlight(-1); } "
             "else if (k === 'Enter') { $event.preventDefault(); "
             "_pickHighlighted(); } "
-            "else if (k === 'Escape') { open = false; } "
             + backspace_branch
             + "}"
         )

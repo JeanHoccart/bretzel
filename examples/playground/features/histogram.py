@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
+from bretzel.state import ClientState, PageState, field
 
 from examples.playground.features.inspection import control, emitted_html_block
 
@@ -77,10 +77,6 @@ class HistogramPlayground(PageState):
     # Universal modifiers.
     visible:     str = field(default="on")
     tooltip:     str = field(default="")
-
-
-def server_changed(state: HistogramPlayground) -> None:
-    """The typed parameter receives the changed control's value."""
 
 
 def number(typed: str) -> float | None:
@@ -157,73 +153,62 @@ def server_panel() -> None:
     state = HistogramPlayground()
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("dataset"):
-            ui.select(value=state.dataset, on_change=server_changed,
+            ui.select(value=state.dataset,
                       options=[("marks", "24 marks out of 20"),
                                ("bonus", "… and a 21 (bonus)"),
                                ("empty", "empty")])
         with control("x_min (empty = from the data)"):
-            ui.input(value=state.x_min, placeholder="0", on_change=server_changed)
+            ui.input(value=state.x_min, placeholder="0")
         with control("x_max (empty = from the data)"):
-            ui.input(value=state.x_max, placeholder="20", on_change=server_changed)
+            ui.input(value=state.x_max, placeholder="20")
         with control("step (empty = 1 up to 40 wide)"):
-            ui.input(value=state.step, placeholder="5", on_change=server_changed)
+            ui.input(value=state.step, placeholder="5")
         with control("bins (instead of the three above)"):
-            ui.select(value=state.bins, on_change=server_changed,
+            ui.select(value=state.bins,
                       options=[("none", "none"), ("quarters", "[0, 5, 10, 15, 20]"),
                                ("bands", "[0, 9, 13, 15, 20]")])
         with control("show_mean"):
-            ui.switch(checked=state.show_mean, on_change=server_changed)
+            ui.switch(checked=state.show_mean)
         with control("color"):
-            ui.select(value=state.color, options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+            ui.select(value=state.color, options=[(c, c) for c in COLORS])
         with control("size"):
-            ui.select(value=state.size, options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+            ui.select(value=state.size, options=[(s, s) for s in SIZES])
         with control("width (px)"):
-            ui.number_input(value=state.width, min=200, max=1200, step=40,
-                            on_change=server_changed)
+            ui.number_input(value=state.width, min=200, max=1200, step=40)
         with control("show_values"):
-            ui.switch(checked=state.show_values, on_change=server_changed)
+            ui.switch(checked=state.show_values)
         with control("show_axis"):
-            ui.switch(checked=state.show_axis, on_change=server_changed)
+            ui.switch(checked=state.show_axis)
         with control("show_gridlines"):
-            ui.switch(checked=state.show_gridlines, on_change=server_changed)
+            ui.switch(checked=state.show_gridlines)
         with control("show_data"):
-            ui.switch(checked=state.show_data, on_change=server_changed)
+            ui.switch(checked=state.show_data)
         with control("y_max (empty = none)"):
-            ui.input(value=state.y_max, placeholder="10", on_change=server_changed)
+            ui.input(value=state.y_max, placeholder="10")
         with control("x_label"):
-            ui.input(value=state.x_label, placeholder="Mark", on_change=server_changed)
+            ui.input(value=state.x_label, placeholder="Mark")
         with control("y_label"):
-            ui.input(value=state.y_label, placeholder="Pupils", on_change=server_changed)
+            ui.input(value=state.y_label, placeholder="Pupils")
         with control("empty_text (dataset='empty')"):
-            ui.input(value=state.empty_text, placeholder="No mark yet",
-                     on_change=server_changed)
+            ui.input(value=state.empty_text, placeholder="No mark yet")
         with control("empty_icon (dataset='empty')"):
-            ui.input(value=state.empty_icon, placeholder="bar-chart-3",
-                     on_change=server_changed)
+            ui.input(value=state.empty_icon, placeholder="bar-chart-3")
         with control("empty_description (dataset='empty')"):
-            ui.input(value=state.empty_desc, placeholder="Marks arrive with the first copy.",
-                     on_change=server_changed)
+            ui.input(value=state.empty_desc, placeholder="Marks arrive with the first copy.")
         with control("empty= (escape hatch, dataset='empty')"):
-            ui.switch(checked=state.empty_escape, on_change=server_changed)
+            ui.switch(checked=state.empty_escape)
         with control("classes"):
-            ui.input(value=state.classes, placeholder="border rounded-xl p-4",
-                     on_change=server_changed)
+            ui.input(value=state.classes, placeholder="border rounded-xl p-4")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-histogram",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-histogram")
         with control("aria-label"):
-            ui.input(value=state.aria_label, placeholder="Marks of the test",
-                     on_change=server_changed)
+            ui.input(value=state.aria_label, placeholder="Marks of the test")
         with control("style"):
-            ui.input(value=state.style, placeholder="opacity: 0.9",
-                     on_change=server_changed)
+            ui.input(value=state.style, placeholder="opacity: 0.9")
         with control("tooltip"):
-            ui.input(value=state.tooltip, placeholder="The spread",
-                     on_change=server_changed)
+            ui.input(value=state.tooltip, placeholder="The spread")
         with control("visible"):
-            ui.select(value=state.visible, on_change=server_changed,
+            ui.select(value=state.visible,
                       options=[("on", "True (default)"), ("off", "False (skip render)")])
     ui.divider()
     with ui.flex(justify="center"):
@@ -264,23 +249,19 @@ def client_events_panel() -> None:
     events = HistogramClientEvents()
     ui.text("``on_item_click`` wired to a client expression that pushes onto "
             "a ClientState. Zero requests.", color="muted", size="sm")
-    clicked = ClientExpression("new Date().toLocaleTimeString() + ' — ' + '[' + $event.detail.low + ', ' + $event.detail.high + '['")
     ui.histogram(MARKS, x_min=0, x_max=20, step=5,
-                 on_item_click=events.log.push(clicked), width=480)
+                 on_item_click=events.log.append("item_click"), width=480)
     ui.divider()
     with ui.hstack(justify="between", align="center"):
         ui.text("Live log (client-side — no refresh)", color="muted", size="sm")
         ui.button("Clear", variant="ghost", size="xs", on_click=events.log.clear())
-    log_text = ClientExpression(
-        "($bz.state.HistogramClientEvents.default.log || []).join('\\n') ||"
-        " '(no events yet — click the demo above)'"
-    )
+    log_text = events.log.join("\n", empty="(no events yet — click the demo above)")
     ui.text(log_text, color="muted", size="sm", classes="font-mono whitespace-pre")
     ui.divider()
     emitted_html_block(
         "Emitted HTML (click client)",
         serialize_html(ui.histogram([3, 7], x_min=0, x_max=10, step=5,
-                                    on_item_click=events.log.push(clicked))),
+                                    on_item_click=events.log.append("item_click"))),
     )
 
 

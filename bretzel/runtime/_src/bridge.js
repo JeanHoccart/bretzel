@@ -22,10 +22,9 @@
  *       reactive writes idiomorph clobbered),
  *     - sweep orphaned bz-data scopes.
  *
- *   htmx:responseError
- *     - parse <bz-patch> out of the raw error body (4xx/5xx responses
- *       are not swapped by HTMX), dispatch a reserved ``_error`` directive
- *       via handleError(), else generic notification.
+ *   htmx:responseError / htmx:sendError / htmx:timeout → requestFailed()
+ *     - the ONE owner of "a request failed", whatever the exit (detail at
+ *       the function).
  *
  * ``_error`` dispatch (server emits the envelope via error_envelope()) :
  *   kind "reload"   → window.location.reload() — a stale / rotated HMAC
@@ -36,8 +35,9 @@
  *   otherwise / un-enveloped 4xx → generic error toast
  *
  *   (There is NO "redirect" kind: a redirection goes through the
- *   HX-Redirect header, which htmx handles natively, and
- *   `bretzel.redirect()` sets it. The kind stayed here for six months
+ *   HX-Redirect header, which htmx follows natively — after the
+ *   ``htmx:beforeOnLoad`` hook below has landed what the action did —,
+ *   and `bretzel.redirect()` sets it. The kind stayed here for six months
  *   with nothing emitting it on the Python side — and with nothing being
  *   ABLE to, error_envelope() not knowing how to carry a url. Gate:
  *   tests/consistency/test_bridge_error_kinds_are_emitted.py.)
@@ -52,25 +52,33 @@
 
   function handleError(err) {
     // Typed error directive from a 4xx body (reserved ``_error`` key).
-    const kind = err && err.kind;
-    if (kind === "reload") {
-      // A reload re-renders the page with a fresh HMAC sig + CSRF token,
-      // healing the stale-token 403 the user would otherwise dead-end on.
-      // Loop-guard : if we already reloaded < 3s ago and hit ANOTHER
-      // reload-error, the reload isn't fixing it — surface a toast instead
-      // of looping forever.
-      let last = 0;
-      try { last = parseInt(sessionStorage.getItem("bzReloadAt") || "0", 10); } catch (e) {}
-      const now = Date.now();
-      if (now - last < 3000) {
-        $bz.notify({ variant: "error", message: (err && err.message) || "Request failed — please reload." });
-        return;
-      }
-      try { sessionStorage.setItem("bzReloadAt", String(now)); } catch (e) {}
+    // A reload re-renders the page with a fresh HMAC sig + CSRF token,
+    // healing the stale-token 403 the user would otherwise dead-end on.
+    if (err && err.kind === "reload" && !reloadedRecently()) {
       window.location.reload();
       return;
     }
-    $bz.notify({ variant: "error", message: (err && err.message) || "Request failed." });
+    refused(err);
+  }
+
+  /* Loop-guard: a reload-error within 3 s of a reload means the reload is
+   * not fixing it — the toast says so instead of looping forever. Stamps
+   * the reload about to happen otherwise. */
+  function reloadedRecently() {
+    let last = 0;
+    try { last = parseInt(sessionStorage.getItem("bzReloadAt") || "0", 10); } catch (e) {}
+    const now = Date.now();
+    if (now - last < 3000) return true;
+    try { sessionStorage.setItem("bzReloadAt", String(now)); } catch (e) {}
+    return false;
+  }
+
+  /* The server's words are for the developer, in its language (a stale
+   * signature, a page idle too long): the console keeps them, the user
+   * reads the framework's text, in the page's. */
+  function refused(err) {
+    if (err && err.message) console.warn("bz: " + err.message);
+    $bz.notify({ variant: "error", message: $bz._text("request.refused") });
   }
 
   function applyPayload(payload) {
@@ -834,9 +842,21 @@
         return;
       }
       if (carrier) {
-        const taken = stampsTaken(e.detail.triggeringEvent, e.detail.elt) || stampsOf(carrier);
-        e.detail.headers["X-Bz-Sig"] = taken.sig;
-        if (taken.ts) e.detail.headers["X-Bz-Ts"] = taken.ts;
+        // A request sends the action its gesture aimed at, or nothing.
+        // htmx queues a click on an element whose request is in flight
+        // and sends it once the first response is swapped in: if that
+        // response redrew the element into ANOTHER action (« Dismiss »
+        // now on the next item), the gesture's signature would leave with
+        // the new ``hx-vals``: a 403, and the reload above. Obsolete,
+        // like a detached one, and dropped the same way.
+        const taken = stampsTaken(e.detail.triggeringEvent, elt);
+        if (taken && taken.action !== actionOf(elt)) {
+          e.preventDefault();
+          return;
+        }
+        const stamps = taken || stampsOf(carrier);
+        e.detail.headers["X-Bz-Sig"] = stamps.sig;
+        if (stamps.ts) e.detail.headers["X-Bz-Ts"] = stamps.ts;
       }
     });
 
@@ -1054,6 +1074,26 @@
         // A node a library writes (``ui.editor``'s surface): left whole.
         if (old.nodeType === 1 && fresh.nodeType === 1 && old.hasAttribute("__CLIENT_DOM_ATTR__")
             && fresh.hasAttribute("__CLIENT_DOM_ATTR__")) return false;
+        // A node whose children a module writes (``AnyWidget``'s ``el``): the
+        // attributes the server rendered are synced, a change of value only —
+        // an attribute or class the module set stays until the server
+        // changes its own — and the children are never visited.
+        if (old.nodeType === 1 && fresh.nodeType === 1 && old.hasAttribute("__OWN_CHILDREN_ATTR__")
+            && fresh.hasAttribute("__OWN_CHILDREN_ATTR__") && old.tagName === fresh.tagName) {
+          const before = old._bzServerAttrs || {};
+          const now = {};
+          Array.from(fresh.attributes).forEach(function (a) { now[a.name] = a.value; });
+          Object.keys(before).forEach(function (name) {
+            if (!(name in now)) old.removeAttribute(name);
+          });
+          Object.keys(now).forEach(function (name) {
+            if (before[name] !== now[name] || !old.hasAttribute(name)) {
+              if (old.getAttribute(name) !== now[name]) old.setAttribute(name, now[name]);
+            }
+          });
+          old._bzServerAttrs = now;
+          return false;
+        }
         if (old.nodeType === 1 && fresh.nodeType === 1
             && old.hasAttribute("__REPLACE_ATTR__")) {
           if (old.outerHTML !== fresh.outerHTML) {
@@ -1111,20 +1151,19 @@
       document.body.addEventListener(eventName, afterSwap);
     }
 
-    /* A ``redirect()`` that keeps the layout answers ``HX-Location``:
-     * htmx fetches the new page into the outlet and returns BEFORE
-     * swapping this response. Its out-of-band zones include the
-     * layout's, which that navigation never redraws — left alone, they
-     * keep their old version while ``_adoptZoneHashes`` takes the
-     * fingerprint of the new one, and the next patch misses. Land them
-     * first (``swapStyle: "none"`` keeps only the out-of-band parts);
-     * the outlet's are replaced by the navigation anyway. */
+    /* ``redirect()`` answers ``HX-Location`` or ``HX-Redirect``, and htmx
+     * follows the header without swapping this body. The page that stays
+     * — the layout around a new outlet, or the page itself when the
+     * target is a downloaded file — must still show what the action did:
+     * land the body's out-of-band zones (``swapStyle: "none"`` keeps only
+     * those), then its ``<bz-patch>`` (client state, notifications). Gate:
+     * tests/runtime_js/test_a_redirect_lands_its_shell_zones.py. */
     document.body.addEventListener("htmx:beforeOnLoad", function (e) {
       const xhr = e.detail && e.detail.xhr;
-      if (!xhr || !xhr.getResponseHeader || !xhr.getResponseHeader("HX-Location")) return;
-      if (xhr.responseText && window.htmx) {
-        window.htmx.swap(document.body, xhr.responseText, { swapStyle: "none" });
-      }
+      if (!xhr || !(xhr.getResponseHeader("HX-Location") || xhr.getResponseHeader("HX-Redirect"))
+          || !xhr.responseText) return;
+      if (window.htmx) window.htmx.swap(document.body, xhr.responseText, { swapStyle: "none" });
+      applyPatchesOf(xhr);
     });
 
     /* The witness's life cycle. ``htmx:afterRequest`` is the ONLY
@@ -1143,13 +1182,24 @@
       if (!el || !sel || sel.isCollapsed || !sel.rangeCount) return false;
       return el.contains(sel.anchorNode) || el.contains(sel.focusNode);
     }
+    /* A control's own value (``data-bz-own-value``, the action that
+     * writes a value bound to a server state with no handler) waits in a
+     * form: the submit carries it, and a cancel leaves nothing written.
+     * Decided here, from where the element is on the page: a zone redrawn
+     * under a ``ui.form`` is built without the form around it. */
+    function waitsForItsForm(el) {
+      return !!el && el.hasAttribute("__OWN_VALUE_ATTR__")
+        && !!(el.form || el.closest("form"));
+    }
     document.body.addEventListener("htmx:confirm", function (e) {
       const ev = e.detail && e.detail.triggeringEvent;
-      if (ev && ev.type === "click" && selectedIn(e.detail.elt)) {
+      const elt = e.detail && e.detail.elt;
+      if ((ev && ev.type === "click" && (selectedIn(elt) || strayClicks.has(ev)))
+          || waitsForItsForm(elt)) {
         e.preventDefault();
         return;
       }
-      takeStamps(ev, e.detail && e.detail.elt);
+      takeStamps(ev, elt);
     });
 
     /* An action's identity is taken at the GESTURE, never read back after
@@ -1166,15 +1216,39 @@
     function stampsOf(carrier) {
       return { sig: carrier.getAttribute("data-bz-sig"), ts: carrier.getAttribute("data-bz-ts") };
     }
+    /* What an element asks the server: its route and its bound
+     * arguments, both written by ``action_attrs``. Two renders of one
+     * button for one item give the same string; the same button redrawn
+     * for the next item does not. */
+    function actionOf(elt) {
+      if (!elt) return null;
+      const route = elt.getAttribute("hx-post");
+      return route === null ? null : route + " " + (elt.getAttribute("hx-vals") || "");
+    }
     function takeStamps(ev, elt) {
       const carrier = ev && elt && elt.closest && elt.closest("[data-bz-sig]");
       const kept = carrier && gestureStamps.get(elt);
-      if (carrier && !(kept && kept.ev === ev)) gestureStamps.set(elt, { ev, ...stampsOf(carrier) });
+      if (carrier && !(kept && kept.ev === ev)) {
+        gestureStamps.set(elt, { ev, action: actionOf(elt), ...stampsOf(carrier) });
+      }
     }
+
     function stampsTaken(ev, elt) {
       const kept = ev && elt && gestureStamps.get(elt);
       return kept && kept.ev === ev ? kept : undefined;
     }
+    /* The clicks of one series (``detail`` 2, 3…) act on ONE action. A
+     * response back before the second click of a double click has drawn
+     * another action under the pointer — the next item's button, validly
+     * signed — and that click sends nothing. The same action clicked
+     * again goes: repeating is the user's, ``@idempotent`` makes it once. */
+    const strayClicks = new WeakSet();
+    let lastClicked = null;
+    document.addEventListener("click", function (e) {
+      const action = actionOf(e.target.closest && e.target.closest("[hx-post]"));
+      if (e.detail > 1 && action !== lastClicked) strayClicks.add(e);
+      lastClicked = action;
+    }, true);
 
     /* A table row that leads to a page (``row_href=``, ``data-bz-href``)
      * is followed like a link: Ctrl/⌘+click, Shift+click or a middle
@@ -1217,10 +1291,15 @@
       }
     }, true);
 
+    /* What a choice sent (``scope.js``, ``choiceSent``), per request:
+     * confirmed when the server answers it, put back when it fails. */
+    const choicesSent = new WeakMap();
     document.body.addEventListener("htmx:beforeRequest", function (e) {
       pendingKeys(e.detail.elt, e.detail).forEach(armPending);
       const busy = busyTarget(e.detail.elt, e.detail);
       if (busy) armBusy(busy);
+      const sent = e.detail.xhr && $bz._choiceSent(e.detail.elt);
+      if (sent) choicesSent.set(e.detail.xhr, sent);
     });
 
     /* The fingerprint of a zone lives ON its element (``data-bz-h``),
@@ -1273,6 +1352,7 @@
     document.body.addEventListener("htmx:afterRequest", function (e) {
       pendingKeys(e.detail.elt, e.detail).forEach(disarmPending);
       if (e.detail.elt && e.detail.elt.nodeType === 1) disarmBusy(e.detail.elt);
+      if (e.detail.successful && e.detail.xhr) $bz._confirmChoice(choicesSent.get(e.detail.xhr));
 
       /* The fingerprints of the zones this response has just shipped.
        * We KEEP them to present them again at the next request: the
@@ -1307,10 +1387,48 @@
       if (typeof title === "string") document.title = title;
     });
 
-    document.body.addEventListener("htmx:responseError", function (e) {
-      const text = e.detail.xhr ? e.detail.xhr.responseText || "" : "";
-      // 4xx/5xx bodies are not swapped by HTMX, so the patch tags never
-      // reach the DOM — extract them from the raw response text.
+    /* A request that failed: ONE owner for every exit. htmx ends a
+     * request that did not succeed in three ways, and each must say so —
+     * a click that looks as if it did nothing is taken for a save, and
+     * the user closes the tab:
+     *
+     *   responseError  the server answered 4xx/5xx. Its <bz-patch> first
+     *                  (a typed ``_error``, a form's field errors); else
+     *                  « Request failed (500) ».
+     *   sendError      no answer at all: connection refused while the app
+     *                  restarts, DNS, a Wi-Fi or VPN cut. No status to
+     *                  show, and nothing reached the server.
+     *   timeout        ``htmx.config.timeout`` passed: the server may
+     *                  still act on it, and the text says so.
+     *
+     * Not ``sendAbort``: an abort is the page's own (``hx-sync``
+     * replacing a request), not a failure. Nothing is swapped on any of
+     * the three, so what was typed stays on screen; a choice that sent
+     * the request (a toggle, a box, a select) goes back to the last
+     * value the server took (``scope.js``, ``undoChoice``), or the
+     * screen would show a filter the toast says was not applied. The witness and
+     * pending counters are NOT disarmed here (``htmx:afterRequest``
+     * above). The texts are the framework's, in the page's language
+     * (``protocol.RUNTIME_TEXTS``). */
+    const FAILURES = {
+      "htmx:responseError": "request.failed",
+      "htmx:sendError": "request.unreachable",
+      "htmx:timeout": "request.timeout",
+    };
+    function requestFailed(e) {
+      const xhr = e.detail && e.detail.xhr;
+      if (xhr) $bz._undoChoice(choicesSent.get(xhr));
+      if (e.type === "htmx:responseError" && applyPatchesOf(xhr)) return;
+      $bz.notify({
+        variant: "error",
+        message: $bz._text(FAILURES[e.type], { status: xhr ? xhr.status : "?" }),
+      });
+    }
+    // A body htmx does not swap — a 4xx/5xx, a redirecting action's —
+    // never brings its patch tags into the DOM: read them out of the raw
+    // response text.
+    function applyPatchesOf(xhr) {
+      const text = xhr ? xhr.responseText || "" : "";
       const re = new RegExp("<" + PATCH_TAG + ">([\\s\\S]*?)</" + PATCH_TAG + ">", "g");
       let handled = false;
       let m;
@@ -1319,15 +1437,13 @@
           applyPayload(JSON.parse(m[1]));
           handled = true;
         } catch (err) {
-          console.error("bz: malformed error <" + PATCH_TAG + ">", err);
+          console.error("bz: malformed <" + PATCH_TAG + ">", err);
         }
       }
-      if (!handled) {
-        $bz.notify({
-          variant: "error",
-          message: "Request failed (" + (e.detail.xhr ? e.detail.xhr.status : "?") + ")",
-        });
-      }
-    });
+      return handled;
+    }
+    for (const name of Object.keys(FAILURES)) {
+      document.body.addEventListener(name, requestFailed);
+    }
   };
 })();

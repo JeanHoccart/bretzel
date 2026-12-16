@@ -18,7 +18,7 @@ from examples.showcase.lib.studio import (
     FONTS,
     SHIPPED_DEFAULTS,
     STEP,
-    assign_expression,
+    assign_actions,
 )
 
 FONT = dict(FONTS)
@@ -48,9 +48,9 @@ class Identity:
             semantic_dark={k: str(v.get(f"d_{k}", v[k])) for k in SEMANTIC_COLOR_NAMES},
         ).get_palette()
 
-    def apply(self) -> str:
-        """The client expression that paints the app with this identity."""
-        return assign_expression(self.values)
+    def apply(self) -> list[str]:
+        """The client actions that paint the app with this identity."""
+        return assign_actions(self.values)
 
     def swatches(self) -> list[str]:
         """The four colours that say the identity at a glance."""

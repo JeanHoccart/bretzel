@@ -138,6 +138,7 @@
           if (this._selected && cur.indexOf(this._selected) >= 0) this._remove(this._selected);
           else this._selected = cur[cur.length - 1];
         } else if (k === "Escape") {
+          if (this.open || this._selected) e.preventDefault();
           this.open = false; this._selected = "";
         } else {
           this._selected = "";

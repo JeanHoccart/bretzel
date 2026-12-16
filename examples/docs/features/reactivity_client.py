@@ -4,7 +4,7 @@ The client side of reactivity: when a client state changes, the browser
 updates the display on its own, with no round trip. Reading a
 ClientState field in a render gives a ClientBinding; passing it to a
 reactive prop (`bz-text`, `bz-show`, `visible=`) wires the live update.
-The operators compose a ClientExpression.
+The operators and methods compose an expression the browser evaluates.
 """
 
 from __future__ import annotations
@@ -107,11 +107,11 @@ def reactivity_client_page() -> None:
 
             with ui.card():
                 with ui.vstack(gap="sm"):
-                    ui.heading('Demo — a ClientExpression drives visible=',
+                    ui.heading('Demo — an expression drives visible=',
                                level=2)
                     ui.text(
                         'The operators on a binding (`num.n > 3`) compose '
-                        'a `ClientExpression`, baked into a client-side '
+                        'an expression, baked into a client-side '
                         '`bz-show`. Zero round trips.',
                         color="muted", size="sm",
                     )

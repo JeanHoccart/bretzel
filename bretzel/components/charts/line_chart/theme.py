@@ -56,12 +56,9 @@ LINE_CHART_THEME: dict[str, Any] = {
         # area, so the two finish together. It was a dash reveal
         # (``bz-line-entry``, ``pathLength="1"``), which the stretched
         # frame breaks: cf. ``line_chart._stretched_frame``.
-        # ``drop-shadow-sm`` lifts the line off the gridlines —
-        # calibrated to disappear under dark themes.
         "line": (
             "stroke-(--bz-solid) fill-none "
             "motion-safe:transition-[d] duration-400 ease-out "
-            "drop-shadow-sm "
             "bz-area-entry"
         ),
         # ``transition-[d]`` morphs the silhouette on data refresh.
@@ -95,13 +92,13 @@ LINE_CHART_THEME: dict[str, Any] = {
         # active dots into a readable slice.
         "crosshair":    "stroke-line-strong",
         "hit":          "fill-transparent",
-        "axis":         "stroke-line-strong",
+        "axis":         "stroke-line",
         "axis_label":   "fill-muted",
         # The axis titles, level: the vertical axis's above the plot at
         # its left, the horizontal axis's below it at its right.
         "title_top":    "self-start text-muted",
         "title_bottom": "self-end text-muted",
-        "gridline":     "stroke-line",
+        "gridline":     "stroke-tint",
         # Reference lines (thresholds / goal markers). ``stroke-`` and
         # ``fill-`` substitute with the ref's colour so a goal can pop
         # in ``success`` green while a baseline sits in muted grey.

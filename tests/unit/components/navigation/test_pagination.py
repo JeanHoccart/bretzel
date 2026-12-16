@@ -20,7 +20,7 @@ from bretzel.components.navigation.pagination import (
     compute_range,
 )
 from bretzel.core.serialize import serialize
-from bretzel.state.scopes.client import ClientBinding
+from bretzel.state.scopes.client import ClientAction, ClientBinding
 
 
 # Module-level handler — components route ``on_<event>`` through
@@ -302,9 +302,8 @@ class TestReactiveTotalPages:
             field_name="total",
             value=42,
         )
-        with render_isolated():
-            with pytest.raises(ComponentUsageError):
-                Pagination(total_pages=binding, value=1)
+        with render_isolated(), pytest.raises(ComponentUsageError):
+            Pagination(total_pages=binding, value=1)
 
 
 class TestDisabledFlag:
@@ -361,7 +360,7 @@ class TestEvents:
             comp = Pagination(
                 total_pages=10,
                 value=binding,
-                on_change="console.log('page changed')",
+                on_change=ClientAction("console.log('page changed')"),
             )
             out = serialize(comp.render())
         opening = out[out.index("<input"):out.index(">", out.index("<input"))]

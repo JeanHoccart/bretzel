@@ -65,7 +65,7 @@ DIALOG_THEME: dict[str, Any] = {
         # ``interface`` a control.
         "panel": (
             "pointer-events-auto w-full bg-surface text-text "
-            "rounded-box border-(length:--bz-stroke) border-line shadow-xl "
+            "rounded-box border-(length:--bz-stroke) border-line shadow-lg "
             "flex flex-col max-h-[calc(100vh-2rem)] overflow-hidden "
             "data-[open=true]:transition-[opacity,scale,visibility] data-[open=true]:duration-200 data-[open=true]:ease-out "
             "data-[open=false]:transition-[opacity,scale,visibility] data-[open=false]:duration-150 "

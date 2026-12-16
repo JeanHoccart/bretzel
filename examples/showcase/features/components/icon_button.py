@@ -95,7 +95,7 @@ def row_actions() -> None:
                 ui.icon_button("user-minus", variant="ghost", color="error",
                                size="sm", tooltip=f"Remove {name}",
                                aria_label=f"Remove {name}",
-                               on_click=removed.push(name))
+                               on_click=removed.append(name))
         ui.text("Nobody left on the project.", color="muted",
                 classes="self-center", visible=removed.length() == len(TEAM))
         ui.button("Restore team", icon_left="rotate-ccw", variant="ghost",

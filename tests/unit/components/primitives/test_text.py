@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from bretzel.components.base.testing import render_isolated
@@ -41,16 +43,118 @@ class TestContent:
 
 
 # ───────────────────────────────────────────────────────────────────────────
-# IS_CONTAINER=False — leaf semantics
+# Children — a line composed of inline runs
 # ───────────────────────────────────────────────────────────────────────────
 
 
-class TestLeaf:
-    def test_with_block_raises(self) -> None:
+class TestChildren:
+    def test_children_render_inline_in_the_span(self) -> None:
+        from bretzel.components.primitives.mark import Mark
+
+        with render_isolated(), Text(size="sm") as t:
+            Text("Invoice for ")
+            Mark("Dupont")
+        out = serialize(t.render())
+        assert out.startswith('<span class="leading-normal text-sm">')
+        assert '<span class="leading-normal">Invoice for </span><mark' in out
+        assert ">Dupont</mark></span>" in out
+        assert "<div" not in out
+
+    def test_modifiers_apply_to_the_whole_line(self) -> None:
+        with render_isolated(), Text(color="muted", weight="semibold") as t:
+            Text("a")
+        root = t.render()
+        assert "font-semibold" in root.attrs["class"]
+        assert "text-(--bz-text)" in root.attrs["class"]
+
+    def test_text_and_a_with_block_is_refused(self) -> None:
+        from bretzel.components.base import ComponentUsageError
+
         with render_isolated():
             t = Text("Hi")
-            with pytest.raises(TypeError, match="leaf"), t:
+            with pytest.raises(ComponentUsageError, match="one or the other"), t:
                 pass
+
+    def test_an_empty_text_and_a_with_block_is_refused(self) -> None:
+        from bretzel.components.base import ComponentUsageError
+
+        with render_isolated():
+            t = Text("")
+            with pytest.raises(ComponentUsageError, match="one or the other"), t:
+                pass
+
+    def test_a_block_child_is_refused(self) -> None:
+        from bretzel.components.base import ComponentUsageError
+        from bretzel.components.layout.stack import VStack
+
+        with render_isolated(), Text() as t:
+            VStack()
+        with pytest.raises(ComponentUsageError, match=r"ui\.vstack\(\) renders a <div>"):
+            t.render()
+
+    def test_a_paragraph_child_is_refused(self) -> None:
+        from bretzel.components.base import ComponentUsageError
+
+        with render_isolated(), Text(tag="p") as t:
+            Text("inner", tag="p")
+        with pytest.raises(ComponentUsageError, match="renders a <p>"):
+            t.render()
+
+    def test_inline_children_pass(self) -> None:
+        from bretzel.components.actions.link import Link
+        from bretzel.components.feedback.badge import Badge
+        from bretzel.components.primitives.icon import Icon
+
+        with render_isolated(), Text(tag="p") as t:
+            Icon("star")
+            Text("word", tooltip="its anchor is not the word")
+            Link("docs", href="/docs")
+            Badge("New")
+        out = serialize(t.render())
+        assert "iconify-icon" in out and "<a " in out
+        # The word's tooltip anchor is inline: a <div> would break the <p>.
+        assert "<div" not in out
+        assert re.search(r"<span [^>]*data-bz-tip-root", out)
+
+    def test_a_hidden_child_adds_nothing_to_judge(self) -> None:
+        from bretzel.components.layout.stack import VStack
+
+        with render_isolated(), Text() as t:
+            VStack(visible=False)
+            Text("shown")
+        assert ">shown<" in serialize(t.render())
+
+    def test_a_composed_line_is_a_button_label(self) -> None:
+        from bretzel.components.actions.button import Button
+        from bretzel.components.layout.stack import VStack
+        from bretzel.components.primitives.mark import Mark
+
+        with render_isolated():
+            with VStack() as stack:
+                with Text() as label:
+                    Text("Open ")
+                    Mark("INV-2041")
+                Button(label)
+            assert len(stack._children) == 1
+        out = serialize(stack.render())
+        assert "<button" in out and "<mark" in out
+        assert out.count("INV-2041") == 1
+
+    def test_a_composed_line_is_a_table_cell(self) -> None:
+        from bretzel.components.data.table import Table, column
+        from bretzel.components.primitives.mark import Mark
+
+        def cell(value, row):
+            with Text() as line:
+                Text("Client ")
+                Mark(value)
+            return line
+
+        with render_isolated():
+            table = Table(columns=[column("name", render=cell)],
+                          rows=[{"name": "Dupont"}])
+            out = serialize(table.render())
+        assert "<td" in out and ">Dupont</mark>" in out
 
 
 class TestComponentContent:

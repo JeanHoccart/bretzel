@@ -17,6 +17,13 @@ is a **structural** choice and belongs to ``if Screen().is_mobile:`` in
 the dev's own layout, not to a prop. That boundary is why Bretzel has no
 ``visible_from=`` : it would be a second way to say what ``Screen``
 already says.
+
+What ``Screen`` cannot say is the room a component ends up with — a list
+narrows when a panel opens beside it. A part that no longer fits where it
+stands gives way by a container query, in the browser
+(``base/container.py``: a table column's ``hide_below=``, a chart's
+labels). Choosing it from ``Screen`` or from the open panel would make the
+zone read a state for a width, and redraw on each of its changes.
 """
 
 from __future__ import annotations

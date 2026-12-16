@@ -48,12 +48,6 @@ class StackPlayground(PageState):
     tooltip:     str = field(default="")
 
 
-def server_changed(state: StackPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -98,47 +92,36 @@ def server_panel() -> None:
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("shortcut"):
             ui.select(value=state.shortcut,
-                      options=[(s, s) for s in SHORTCUTS],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SHORTCUTS])
         with control("gap"):
             ui.select(value=state.gap,
-                      options=[(g, g) for g in GAPS],
-                      on_change=server_changed)
+                      options=[(g, g) for g in GAPS])
         with control("align"):
             ui.select(value=state.align,
-                      options=[(a, a) for a in valid_aligns],
-                      on_change=server_changed)
+                      options=[(a, a) for a in valid_aligns])
         with control("item_count (preview only)"):
-            ui.number_input(value=state.item_count,
-                     on_change=server_changed)
+            ui.number_input(value=state.item_count)
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!min-h-32",
-                     on_change=server_changed)
+                     placeholder="!min-h-32")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-stack",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-stack")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Item list",
-                     on_change=server_changed)
+                     placeholder="Item list")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="min-height: 80px",
-                     on_change=server_changed)
+                     placeholder="min-height: 80px")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=stack",
-                        on_change=server_changed)
+                        placeholder="data-test=stack")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Item list",
-                     on_change=server_changed)
+                     placeholder="Item list")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 

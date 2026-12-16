@@ -73,6 +73,7 @@ from bretzel.components.inputs.date_range_picker.theme import (
 )
 from bretzel.core.tree import Element
 from bretzel.render import text
+from bretzel.state.scopes.client import ClientAction
 
 
 def _date_to_iso(value: Any) -> str:
@@ -485,7 +486,7 @@ class DateRangePicker(ValueCommands, FocusCommands, Component):
         ]
         if self._close_on_pick:
             on_change_parts.append("open = false")
-        cal_kwargs["on_change"] = "; ".join(on_change_parts)
+        cal_kwargs["on_change"] = ClientAction("; ".join(on_change_parts))
 
         # Drop the calendar's static ``value`` attr — sync lives on the
         # wrapper's ``bz-effect`` (cf. ``root_attrs[bz-effect]`` above)

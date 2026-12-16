@@ -22,9 +22,11 @@ Optional ``status=`` overlays a small dot in the bottom-right corner
 
 ``shape=`` picks ``circle`` (default) or ``square``.
 
-``variant=`` picks the fill: ``solid`` (default, the full colour, which
-holds on a dark surface) or ``soft`` (a tint, for a disc that must stay
-in the background — a « nobody » placeholder beside assigned people).
+``variant=`` picks the fill: ``soft`` (default, a tint of its colour) or
+``solid`` (the full colour, which holds on a dark surface). By default
+the disc is a soft grey (``color="muted"``): a face in a list stays in
+the background; ``color="primary"`` or ``variant="solid"`` brings it
+forward.
 """
 
 from __future__ import annotations
@@ -89,9 +91,9 @@ class Avatar(Component):
     name: str | None = reactive_prop(default=None, emit_attr=False)
     initials: str | Component | None = reactive_prop(default=None, emit_attr=False)
     size: str = reactive_prop(default="md", emit_attr=False)
-    variant: str = reactive_prop(default="solid", emit_attr=False)
+    variant: str = reactive_prop(default="soft", emit_attr=False)
     shape: str = reactive_prop(default="circle", emit_attr=False)
-    color: str = reactive_prop(default="primary", emit_attr=False)
+    color: str = reactive_prop(default="muted", emit_attr=False)
     status: str | None = reactive_prop(default=None, emit_attr=False)
 
     def __init__(

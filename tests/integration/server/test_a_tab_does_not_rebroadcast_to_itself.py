@@ -10,18 +10,21 @@ Mesuré sur ``examples/kanban`` avant l'exclusion : cocher une sous-tâche
 coûtait **cinq requêtes et 354 Ko** — l'action à 177 Ko, plus quatre
 re-lectures qui renvoyaient la même chose. Après : **une requête**.
 
-Le commentaire de ``_publish_broadcast`` annonçait la chose comme
-différée — « needs a per-tab id threaded through the action ». C'est
-l'identité que le navigateur tire par chargement de page, portée dans
-l'URL du flux (``EventSource`` ne sait pas poser d'en-tête) et dans un
-en-tête sur chaque action.
+Depuis le 2026-12-07, les onglets d'un navigateur partagent UN flux
+(``index.js``, ``ensureSse`` : six onglets tenaient les six connexions
+HTTP/1.1 d'un hôte, et plus rien ne passait). Le courtier ne peut donc
+plus sauter la connexion de l'émetteur : il MARQUE le signal de l'id de
+l'onglet, ``"<état> <onglet>"``, et c'est l'onglet qui jette son écho
+(``tests/runtime_js/test_tabs_share_one_live_stream.py``).
 
-Les DEUX bras comptent
------------------------
-Exclure trop large supprime la fonctionnalité : c'est la SESSION qu'il ne
-faut pas exclure — deux onglets d'une même personne doivent continuer à
-se voir, et c'est le geste même qu'on recommande pour observer le
-partage. Le troisième test tient ce versant.
+Les versants
+-------------
+- le flux de la session émettrice porte la marque ;
+- le flux d'une AUTRE session ne la porte pas : un id d'onglet lu
+  ailleurs se forgerait dans un ``X-Bretzel-Tab``, et les onglets de la
+  victime jetteraient les changements du faussaire comme leur écho ;
+- un émetteur muet (sans onglet) laisse le signal nu : tout le monde
+  relit, c'est plus cher et c'est correct.
 
 ⚠️ Ce dépôt n'a **aucun** test ``async def`` et pas de ``pytest-asyncio``
 (cf. ``pyproject.toml``). Chaque scénario tourne donc dans son propre
@@ -40,100 +43,48 @@ from bretzel.server.sse import MemoryBroker
 _ETAT = "app.features.donnees::Tableau"
 
 
-async def _ouvrir(broker: MemoryBroker, session: str, tab: str) -> Any:
-    """Ouvre un flux, consomme le bonjour, et rend le générateur vivant."""
-    flux = broker.connect(session, tab)
-    bonjour = await flux.__anext__()
-    assert bonjour.startswith(":"), bonjour
-    return flux
+def _recus(**publie: str) -> dict[str, list[str]]:
+    """Deux navigateurs, s1 et s2, abonnés ; publie ; rend les données
+    reçues par session."""
 
-
-def _en_attente(broker: MemoryBroker) -> dict[str, int]:
-    """Combien de chunks attendent, par identité d'onglet."""
-    return {
-        broker._conn_tabs.get(conn_id, ""): queue.qsize()
-        for conn_id, queue in broker._queues.items()
-    }
-
-
-def _joue(scenario: Any) -> dict[str, int]:
-    """Monte un courtier neuf, joue le scénario, rend les files."""
-    broker = MemoryBroker()
-    broker.reset()
-
-    async def tour() -> dict[str, int]:
-        flux = await scenario(broker)
-        mesure = _en_attente(broker)
-        for f in flux:
+    async def tour() -> dict[str, list[str]]:
+        broker = MemoryBroker()
+        flux = {s: broker.connect(s) for s in ("s1", "s2")}
+        for f in flux.values():
+            assert (await f.__anext__()).startswith(":")  # le bonjour
+        broker.subscribe("s1", _ETAT)
+        broker.subscribe("s2", _ETAT)
+        broker.publish(_ETAT, **publie)
+        recus: dict[str, list[str]] = {}
+        for session, f in flux.items():
+            try:
+                chunk: Any = await asyncio.wait_for(f.__anext__(), timeout=0.05)
+            except TimeoutError:
+                chunk = ""
+            recus[session] = [line[len("data: "):] for line in chunk.split("\n")
+                              if line.startswith("data: ")]
             await f.aclose()
-        return mesure
+        return recus
 
     return asyncio.run(tour())
 
 
-def test_the_bench_really_delivers_without_exclusion() -> None:
-    """Plancher : sans livraison, les deux bras ne mesurent rien."""
-
-    async def scenario(broker: MemoryBroker) -> Any:
-        flux = [await _ouvrir(broker, "s1", "onglet-a")]
-        broker.subscribe("s1", _ETAT)
-        broker.publish(_ETAT)
-        return flux
-
-    assert _joue(scenario) == {"onglet-a": 1}, (
-        "le courtier ne livre rien du tout — le reste du fichier ne "
-        "prouverait qu'une absence de mécanisme")
+def test_the_bench_really_delivers() -> None:
+    """Plancher : sans livraison, les versants ne mesurent rien."""
+    assert _recus() == {"s1": [_ETAT], "s2": [_ETAT]}
 
 
-def test_the_writing_tab_is_skipped() -> None:
-    """Le versant INTERDIT : l'onglet nommé ne reçoit pas le signal."""
-
-    async def scenario(broker: MemoryBroker) -> Any:
-        flux = [await _ouvrir(broker, "s1", "onglet-a"),
-                await _ouvrir(broker, "s2", "onglet-b")]
-        broker.subscribe("s1", _ETAT)
-        broker.subscribe("s2", _ETAT)
-        broker.publish(_ETAT, except_tab="onglet-a")
-        return flux
-
-    mesure = _joue(scenario)
-    assert mesure == {"onglet-a": 0, "onglet-b": 1}, (
-        f"l'onglet émetteur a reçu sa propre diffusion : {mesure}")
+def test_the_writers_session_gets_the_marked_signal() -> None:
+    recus = _recus(except_tab="onglet-a", writer_session="s1")
+    assert recus["s1"] == [f"{_ETAT} onglet-a"], recus
 
 
-def test_a_sibling_tab_of_the_same_session_still_hears_it() -> None:
-    """Le versant LICITE, et c'est lui qui coûte cher à casser.
-
-    Exclure la SESSION au lieu de l'onglet ferait passer le test
-    ci-dessus et supprimerait le temps réel pour qui ouvre son tableau
-    deux fois — le geste même qu'on recommande pour le voir.
-    """
-
-    async def scenario(broker: MemoryBroker) -> Any:
-        flux = [await _ouvrir(broker, "s1", "onglet-a"),
-                await _ouvrir(broker, "s1", "onglet-a-bis")]
-        broker.subscribe("s1", _ETAT)
-        broker.publish(_ETAT, except_tab="onglet-a")
-        return flux
-
-    mesure = _joue(scenario)
-    assert mesure.get("onglet-a-bis") == 1, (
-        f"le second onglet de la MÊME session n'a rien reçu : {mesure}. "
-        f"L'exclusion porte sur la session au lieu de l'onglet.")
-    assert mesure.get("onglet-a") == 0, mesure
+def test_another_session_never_reads_the_writers_tab() -> None:
+    """Le versant de sécurité : l'id ne sort pas de la session."""
+    recus = _recus(except_tab="onglet-a", writer_session="s1")
+    assert recus["s2"] == [_ETAT], recus
 
 
-def test_a_silent_client_keeps_the_old_behaviour() -> None:
-    """Un runtime plus ancien n'annonce pas d'onglet : il reçoit tout.
-
-    C'est plus cher, et c'est correct — le taire par défaut supprimerait
-    le temps réel pour un client qu'on ne sait pas identifier.
-    """
-
-    async def scenario(broker: MemoryBroker) -> Any:
-        flux = [await _ouvrir(broker, "s1", "")]
-        broker.subscribe("s1", _ETAT)
-        broker.publish(_ETAT, except_tab="onglet-a")
-        return flux
-
-    assert _joue(scenario) == {"": 1}, "un client muet a été exclu"
+def test_a_silent_writer_leaves_the_signal_bare() -> None:
+    """Sans session émettrice, rien à marquer : tout le monde relit."""
+    assert _recus(except_tab="onglet-a") == {"s1": [_ETAT], "s2": [_ETAT]}

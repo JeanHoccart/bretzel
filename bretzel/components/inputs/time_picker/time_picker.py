@@ -153,6 +153,7 @@ class TimePicker(ValueCommands, FocusCommands, Component):
     # Where ``autofocus=`` / ``.focus()`` land. NOT ``"input"``: the first
     # ``<input>`` is the HIDDEN carrier, where ``.focus()`` does nothing.
     FOCUS_TARGET: ClassVar[tuple[str, ...] | None] = ("input:not([type=hidden])",)
+    OWN_NAME: ClassVar[str] = "time_picker.label"
     _command_value = staticmethod(time_to_hhmm)
     EVENTS: ClassVar[tuple[str, ...]] = ("change", "focus", "blur")
 
@@ -329,7 +330,7 @@ class TimePicker(ValueCommands, FocusCommands, Component):
             "autocomplete": "off",
             "inputmode": "numeric",
             "spellcheck": "false",
-            "aria-label": text("time_picker.label"),
+            "aria-label": text(self.OWN_NAME),
         }
         if disabled:
             field_attrs["disabled"] = True

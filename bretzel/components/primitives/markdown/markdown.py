@@ -21,6 +21,9 @@ Security :
 - ``safe_url`` (mistune built-in) rewrites ``javascript:``,
   ``vbscript:``, ``file:`` and non-image ``data:`` URLs in links and
   images to ``#harmful-link``.
+- the HTML mistune writes then goes through the cleaner ``ui.html`` uses
+  (:func:`~bretzel.core.sanitize.clean_html`): one guard for every piece
+  of markup the framework did not build, whatever the parser lets by.
 
 The ``bz-markdown`` marker class on the wrapper is the hook for user
 CSS overrides if the baked typography isn't enough for a specific
@@ -44,6 +47,7 @@ from bretzel.components.primitives.code import CODE_THEME, highlight_code
 from bretzel.components.primitives.heading.heading import heading_classes
 from bretzel.components.primitives.heading.theme import HEADING_THEME
 from bretzel.components.primitives.markdown.theme import MARKDOWN_THEME
+from bretzel.core.sanitize import clean_html
 from bretzel.core.tree import Element, HtmlNode
 from bretzel.runtime.protocol import DATA_BZ_REPLACE
 from bretzel.state.scopes.client import ClientBinding
@@ -227,7 +231,7 @@ class Markdown(Component):
             renderer=renderer,
             plugins=["table", "strikethrough"],
         )
-        html = md(self._text)
+        html = clean_html(md(self._text))
         # A document is a blob with no ids: replaced whole by a swap,
         # never morphed node by node — cf. ``DATA_BZ_REPLACE``.
         attrs = {**attrs, DATA_BZ_REPLACE: ""}

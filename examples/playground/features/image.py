@@ -82,12 +82,6 @@ SOURCES = {
 }
 
 
-def server_changed(state: ImagePlayground) -> None:
-    # A typed param → the dispatcher hydrates the changed control's
-    # value into state. server_panel reads it, so it re-renders.
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -135,44 +129,33 @@ def server_panel() -> None:
                       options=[("wide", "source 480×160"),
                                ("tall", "source 160×480"),
                                ("square", "source 320×320"),
-                               ("broken", 'Broken URL')],
-                      on_change=server_changed)
+                               ("broken", 'Broken URL')])
         with control("alt (obligatoire)"):
-            ui.input(value=state.alt, placeholder='Describe the image',
-                     on_change=server_changed)
+            ui.input(value=state.alt, placeholder='Describe the image')
         with control('ratio — IT is what decides the shape'):
             ui.select(value=state.ratio,
                       options=[("", "aucun (taille naturelle)")]
-                      + [(r, r) for r in RATIOS],
-                      on_change=server_changed)
+                      + [(r, r) for r in RATIOS])
         with control("fit"):
             ui.select(value=state.fit,
-                      options=[(f, f) for f in FITS],
-                      on_change=server_changed)
+                      options=[(f, f) for f in FITS])
         with control("classes"):
-            ui.input(value=state.classes, placeholder="rounded-lg",
-                     on_change=server_changed)
+            ui.input(value=state.classes, placeholder="rounded-lg")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-image",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-image")
         with control("aria-label"):
-            ui.input(value=state.aria_label, placeholder="Visuel produit",
-                     on_change=server_changed)
+            ui.input(value=state.aria_label, placeholder="Visuel produit")
         with control("style"):
-            ui.input(value=state.style, placeholder="opacity: 0.5",
-                     on_change=server_changed)
+            ui.input(value=state.style, placeholder="opacity: 0.5")
         with control('extra_attrs (one per line, key=value)'):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="loading=eager\ndata-test=image",
-                        on_change=server_changed)
+                        placeholder="loading=eager\ndata-test=image")
         with control("tooltip"):
-            ui.input(value=state.tooltip, placeholder='Product photo',
-                     on_change=server_changed)
+            ui.input(value=state.tooltip, placeholder='Product photo')
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", 'True (default)'),
-                               ("off", 'False (nothing rendered)')],
-                      on_change=server_changed)
+                               ("off", 'False (nothing rendered)')])
 
     ui.divider()
 

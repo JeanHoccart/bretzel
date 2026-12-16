@@ -15,7 +15,7 @@ from bretzel.components.base.testing import render_isolated
 from bretzel.components.inputs.combobox import Combobox
 from bretzel.components.inputs.combobox.combobox import _normalise_text
 from bretzel.core.serialize import serialize
-from bretzel.state.scopes.client import ClientBinding
+from bretzel.state.scopes.client import ClientAction, ClientBinding
 from bretzel.state.scopes.server import _BoundStr
 
 
@@ -742,7 +742,7 @@ class TestEvents:
         with render_isolated():
             cb = Combobox(
                 options=["a"], name="fruit", value="a",
-                on_change="state.x = 1",
+                on_change=ClientAction("state.x = 1"),
             )
             out = serialize(cb.render())
         op = _hidden_input_attrs(out)
@@ -791,7 +791,7 @@ class TestEvents:
         with render_isolated():
             cb = Combobox(
                 options=[("a", "A")],
-                on_search="state.q = 1",
+                on_search=ClientAction("state.q = 1"),
             )
             out = serialize(cb.render())
         # String search handler rides bz-on:input (native keystroke).
@@ -808,7 +808,7 @@ class TestEvents:
         dispatched a SECOND, redundant change (a double server event) and
         must leave no trace."""
         with render_isolated():
-            cb = _build_basic(name="x", value="a", on_change="y = 1")
+            cb = _build_basic(name="x", value="a", on_change=ClientAction("y = 1"))
             attrs = _root_attrs(cb)
             out = serialize(cb.render())
         assert "$bz.combobox.common" in attrs["bz-data"]
@@ -824,7 +824,7 @@ class TestEvents:
         # gated to server-backed values so an unbound combobox keeps its
         # client pick (no value loss + no phantom change(value='')).
         with render_isolated():
-            unbound = serialize(_build_basic(on_change="x=1").render())
+            unbound = serialize(_build_basic(on_change=ClientAction("x=1")).render())
             literal = serialize(_build_basic(value="a").render())
             backed = serialize(
                 _build_basic(value=_BoundStr("a", "fruit")).render()
@@ -853,7 +853,7 @@ class TestUserHandlerDoesNotClobberInternalWiring:
     def test_on_focus_preserves_open_panel_wiring(self) -> None:
         with render_isolated():
             out = serialize(
-                Combobox(options=["a"], on_focus="console.log(2)").render()
+                Combobox(options=["a"], on_focus=ClientAction("console.log(2)")).render()
             )
         marker = "open = true; query = ''"
         i = out.index("bz-on:focus=")
@@ -1002,9 +1002,9 @@ class TestKeyboardNav:
     def test_escape_closes(self) -> None:
         with render_isolated():
             out = serialize(_build_basic().render())
-        # Escape handled both in the fused keydown guard and via the
-        # root dismiss init.
-        assert "Escape" in out
+        # Escape is the root dismiss init's (``escapeKey``), as for every
+        # overlay: the deepest open layer closes, alone.
+        assert "escapeKey" in out
 
 
 # ───────────────────────────────────────────────────────────────────────────

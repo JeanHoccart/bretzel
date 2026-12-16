@@ -22,6 +22,7 @@ import inspect
 from functools import cache
 from types import MappingProxyType
 
+from bretzel.components.base import Component
 from bretzel.introspect._signature import describe_callable
 from bretzel.introspect.algebra import describe_client_algebra
 from bretzel.introspect.methods import describe_method_surface, describe_namespace_surface
@@ -186,7 +187,10 @@ def _surface(value: object) -> tuple[MethodInfo, ...]:
             return ()
         # A state class is used through what it inherits: ``lock`` and
         # ``load`` are defined on ``ServerState``, not on ``SessionState``.
-        return describe_method_surface(value, inherited=_state(value) is not None)
+        # A component's ``render`` is the framework's call, not the app's:
+        # ``AnyWidget`` is subclassed, and its card lists what one calls.
+        skip = frozenset({"render"}) if issubclass(value, Component) else frozenset()
+        return describe_method_surface(value, inherited=_state(value) is not None, skip=skip)
     if not inspect.ismodule(value):
         return ()
     return describe_namespace_surface(value, getattr(value, "__all__", ()) or ())

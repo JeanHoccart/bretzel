@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from bretzel.components.base.testing import render_isolated
 from bretzel.components.layout.card.card import Card
+from bretzel.state.scopes.client import ClientAction
 
 
 def _act() -> None:
@@ -31,7 +32,7 @@ def test_a_card_with_a_server_action_is_a_keyboard_button() -> None:
 
 
 def test_a_card_with_a_client_action_is_one_too() -> None:
-    attrs = _attrs(on_click="console.log('x')")
+    attrs = _attrs(on_click=ClientAction("console.log('x')"))
     assert attrs["role"] == "button" and attrs["tabindex"] == "0"
 
 

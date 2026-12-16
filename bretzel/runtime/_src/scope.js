@@ -46,6 +46,9 @@
     // The last value the SERVER rendered for each signal, as JSON — what
     // ``resyncScopes`` compares a fresh render against.
     const seeds = new Map();
+    // The ``_serverSync`` keys: the control's value, whose seed is also
+    // what a failed request puts back (``undoChoice``).
+    const synced = new Set();
     const refs = parent && parent.refs ? Object.create(parent.refs) : {};
 
     const proxy = new Proxy(
@@ -86,6 +89,10 @@
       signals: signals,
       helpers: helpers,
       seeds: seeds,
+      synced: synced,
+      // Bumped by each render of the scope: a request answered after one
+      // does not overwrite what the server drew (``confirmChoice``).
+      rendered: 0,
       refs: refs,
       proxy: proxy,
       parentScope() {
@@ -116,6 +123,7 @@
         );
       },
       absorb(decl) {
+        if (Array.isArray(decl._serverSync)) decl._serverSync.forEach((k) => synced.add(k));
         for (const key of Object.keys(decl)) {
           if (key === "_serverSync") continue; // swap-resync marker, not a signal
           const v = decl[key];
@@ -228,10 +236,14 @@
    * the value it renders has CHANGED since its last render.** A key the
    * server keeps rendering the same (``isOpen: false``, ``_query: ''``)
    * leaves the client's value alone; a key it renders differently is
-   * adopted — the server changed it on purpose. One exception: inside a
-   * component whose text field has the focus, nothing moves under the
-   * user's fingers. ``_serverSync`` keys are adopted on every swap,
-   * whatever the comparison says.
+   * adopted — the server changed it on purpose. ``_serverSync`` keys are
+   * adopted on every swap, whatever the comparison says — except inside a
+   * component whose text field has the focus: there a draft not sent yet
+   * gives way only to a server value that MOVED (another tab renamed the
+   * field), never to the same value redrawn around it. A field bound to a
+   * server state carries its own action, hence a scope with
+   * ``_serverSync``: without this, a zone another tab redraws erased what
+   * the user was typing.
    *
    * Adopting only ``_serverSync`` keys would not do: only a value stamped
    * as a state field earns the marker, so a value the app COMPUTES
@@ -266,6 +278,7 @@
       }
       if (!decl) continue;
       const forced = Array.isArray(decl._serverSync) ? decl._serverSync : [];
+      if (forced.length) scope.rendered++;
       const typing = typingIn && el.contains(typingIn);
       for (const key of Object.keys(decl)) {
         const v = decl[key];
@@ -275,10 +288,64 @@
         const fresh = seedOf(v);
         const moved = scope.seeds.get(key) !== fresh;
         scope.seeds.set(key, fresh);
-        if (forced.includes(key) || (moved && !typing)) {
+        if (typing ? moved : moved || forced.includes(key)) {
           $bz._writeAsServer(() => sig.set(v));
         }
       }
+    }
+  }
+
+  /* A choice — a toggle, a box, a select — shows at the click, before
+   * the server has it. When the request fails, the toast says nothing
+   * was saved, and the control must agree: it goes back to the last
+   * value the server took — its seed, rendered by the server or
+   * confirmed by a request it answered.
+   *
+   * Only the control that SENT the request: its own scope when the
+   * request leaves from the control (a checkbox) or from its hidden
+   * carrier (a toggle group, a select); a button inside a dialog is
+   * neither, and the dialog is not its control — undoing it would close
+   * the dialog on the form being saved. Never a text field: what was
+   * typed stays on screen, to be sent again. */
+  function choiceScopeOf(el) {
+    if (!el || el.nodeType !== 1 || isTextEntry(el)) return null;
+    let scope = null;
+    if (el.hasAttribute("bz-data")) scope = scopeFor(el);
+    else if (el.tagName === "INPUT" && el.type === "hidden" && el.hasAttribute("bz-ref")) {
+      scope = parentScopeOf(el);
+    }
+    return scope && scope.synced && scope.synced.size ? scope : null;
+  }
+
+  /* What a request from ``el`` carries, taken as it leaves: the seeds
+   * of its control if the server answers (``confirmChoice``), the
+   * control to put back if it fails (``undoChoice``). */
+  function choiceSent(el) {
+    const scope = choiceScopeOf(el);
+    if (!scope) return null;
+    const values = new Map();
+    for (const key of scope.synced) {
+      const sig = scope.signals.get(key);
+      if (sig) values.set(key, seedOf(sig.get()));
+    }
+    return { scope: scope, values: values, rendered: scope.rendered };
+  }
+
+  function confirmChoice(sent) {
+    // A render since the request left already wrote what the server took.
+    if (!sent || sent.scope.rendered !== sent.rendered) return;
+    for (const [key, seed] of sent.values) sent.scope.seeds.set(key, seed);
+  }
+
+  function undoChoice(sent) {
+    if (!sent) return;
+    const scope = sent.scope;
+    for (const key of scope.synced) {
+      const sig = scope.signals.get(key);
+      const seed = scope.seeds.get(key);
+      if (!sig || seed === undefined || seedOf(sig.get()) === seed) continue;
+      // Written as the server's: the control does not post it back.
+      $bz._writeAsServer(() => sig.set(JSON.parse(seed)));
     }
   }
 
@@ -295,10 +362,15 @@
    * user is typing even when the server's value moved meanwhile. */
   function textEntryWithFocus() {
     const el = document.activeElement;
-    if (!el || el === document.body) return null;
-    if (el.isContentEditable || el.tagName === "TEXTAREA") return el;
-    if (el.tagName !== "INPUT") return null;
-    return /^(text|search|email|url|tel|password|number|)$/i.test(el.type || "") ? el : null;
+    return el && el !== document.body && isTextEntry(el) ? el : null;
+  }
+
+  /* A field one types a draft in. Not ``helpers.writable``: that one
+   * counts a select and a hidden carrier, which are choices here. */
+  function isTextEntry(el) {
+    if (el.isContentEditable || el.tagName === "TEXTAREA") return true;
+    return el.tagName === "INPUT"
+      && /^(text|search|email|url|tel|password|number|)$/i.test(el.type || "");
   }
 
   $bz._scopes = scopes;
@@ -307,4 +379,7 @@
   $bz._makeItemScope = makeItemScope;
   $bz._sweepScopes = sweepScopes;
   $bz._resyncScopes = resyncScopes;
+  $bz._choiceSent = choiceSent;
+  $bz._confirmChoice = confirmChoice;
+  $bz._undoChoice = undoChoice;
 })();

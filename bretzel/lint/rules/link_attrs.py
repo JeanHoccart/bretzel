@@ -2,22 +2,22 @@
 
 ``href`` / ``target`` / ``rel`` / ``download`` are admitted as raw kwargs
 because ``tag="a"`` makes them legitimate. On a component whose element
-is a ``<span>`` or a ``<div>`` they would do nothing, so the RENDER
-refuses them (``universals._refuse_stray_anchor_attrs``) — and the page
-answers 500. ``ui.badge("Voir", href="/offre/3")`` passed ``bretzel
-check`` that way and broke a Kairos page.
+is a ``<span>`` or a ``<div>`` they would do nothing, so the CONSTRUCTOR
+refuses them (``attrs.refuse_stray_anchor_attrs``) — and the page answers
+500.
 
-The rule says it at the call site, before anything runs: a component that
+The rule says it before anything runs, with the same judgement
+(``attrs.stray_anchor_attrs``) on what the source shows: a component that
 does not take ``href=`` as its OWN parameter, whose element is not an
 anchor (its declared tag, or a literal ``tag=``), given one of the four.
-A computed ``tag=`` is left to the render; ``href=None`` is no link.
+A computed ``tag=`` is left to the constructor; ``href=None`` is no link.
 """
 
 from __future__ import annotations
 
 import ast
 
-from bretzel.components.base.attrs import ANCHOR_ATTRS, ANCHOR_TAGS
+from bretzel.components.base.attrs import ANCHOR_ATTRS, ANCHOR_REMEDY, stray_anchor_attrs
 from bretzel.lint.corpus import Module, catalogue
 from bretzel.lint.report import Finding
 from bretzel.lint.rules._app_calls import keyword, ui_name
@@ -52,24 +52,18 @@ def check(module: Module) -> list[Finding]:
         if "href" in own:
             continue
         # ``ui.stat(target=…)`` is the stat's goal, its OWN parameter.
-        stray = [kw for kw in node.keywords if kw.arg in ANCHOR_ATTRS - own
-                 and not (isinstance(kw.value, ast.Constant) and kw.value.value is None)]
-        if not stray:
-            continue
+        given = {kw.arg for kw in node.keywords if kw.arg in ANCHOR_ATTRS - own
+                 and not (isinstance(kw.value, ast.Constant) and kw.value.value is None)}
         tag = _rendered_tag(node, info.tag)
-        if tag is None or tag in ANCHOR_TAGS:
+        if tag is None or not (stray := stray_anchor_attrs(tag, given)):
             continue
-        attrs = ", ".join(f"`{kw.arg}=`" for kw in stray)
         findings.append(Finding(
             rule=RULE, path=module.path, line=node.lineno,
             message=(
-                f"`ui.{name}` renders a <{tag}>, where {attrs} does nothing — "
-                f"the render refuses it, and the page answers 500."
+                f"`ui.{name}` renders a <{tag}>, where "
+                f"{', '.join(f'`{a}=`' for a in stray)} does nothing — the "
+                f"constructor refuses it, and the page answers 500."
             ),
-            hint=(
-                "Use a component that takes `href=` (ui.link, ui.button, "
-                "ui.icon_button, ui.card…), or `tag=\"a\"` if an anchor is "
-                "really meant."
-            ),
+            hint=ANCHOR_REMEDY,
         ))
     return findings

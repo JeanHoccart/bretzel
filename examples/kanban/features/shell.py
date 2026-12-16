@@ -296,7 +296,7 @@ def filtres_du_bandeau() -> None:
             )
     ui.select(
         value=filtres.etiquette, on_change=filtrer, size="md",
-        classes="w-[9rem]",
+        classes="w-[9rem]", attrs={"aria-label": t("Labels")},
         options=[("toutes", t("All labels")),
                  *[(cle, lib) for cle, lib, _ in ETIQUETTES]],
     )
@@ -329,6 +329,11 @@ def shell() -> None:
                        classes="shrink-0 px-5 py-4 border-b "
                                "border-text/10"):
             with ui.hstack(align="center", gap="lg", wrap=True):
+                # The way back to the site this demo is shown from: a
+                # visitor who landed here from the Demos page, or straight
+                # from a link, gets home in one click.
+                ui.button(t("Bretzel demos"), href="https://bretzel-py.dev/demos/",
+                          icon_left="arrow-left", variant="ghost", size="sm")
                 with ui.hstack(align="center", gap="sm", classes="shrink-0"):
                     with ui.hstack(align="center", justify="center",
                                    classes="bz-c-primary h-10 w-10 "

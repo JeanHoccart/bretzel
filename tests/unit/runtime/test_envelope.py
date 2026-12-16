@@ -331,3 +331,40 @@ class TestErrorEnvelope:
     def test_message_defaults_empty(self) -> None:
         inner = error_envelope("reload")
         assert '"message":""' in inner
+
+
+# ───────────────────────────────────────────────────────────────────────────
+# texts — the words the runtime writes itself (a request that failed)
+# ───────────────────────────────────────────────────────────────────────────
+
+
+class TestRuntimeTexts:
+    """Three spellings of one key, held together.
+
+    ``protocol.RUNTIME_TEXTS`` says what the envelope ships,
+    ``DEFAULT_TEXTS`` gives each its words, ``bridge.js`` names it. A key
+    missing from the table raises at render (``template``); one the
+    bridge spells differently shows as the bare key in a toast — which
+    only a failed request would reveal.
+    """
+
+    def test_every_runtime_text_is_a_framework_text(self) -> None:
+        from bretzel.render.texts import DEFAULT_TEXTS
+
+        assert set(protocol.RUNTIME_TEXTS) <= set(DEFAULT_TEXTS)
+
+    def test_the_bridge_names_each_and_only_those(self) -> None:
+        import re
+        from pathlib import Path
+
+        bridge = (Path(protocol.__file__).parent / "_src" / "bridge.js").read_text(encoding="utf-8")
+        named = set(re.findall(r'"htmx:\w+":\s*"([\w.]+)"|_text\(\s*"([\w.]+)"', bridge))
+        named = {key for pair in named for key in pair if key}
+        assert named == set(protocol.RUNTIME_TEXTS), named
+
+    def test_the_envelope_carries_them(self) -> None:
+        texts = {"request.failed": "La requête a échoué ({status})"}
+        raw = serialize_envelope([], "csrf", texts=texts)
+        env = json.loads(_strip_tag(raw, protocol.ENVELOPE_TAG_NAME))
+        assert env["texts"] == texts
+        assert build_envelope([], "csrf")["texts"] == {}

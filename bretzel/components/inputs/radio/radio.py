@@ -202,6 +202,11 @@ class Radio(Component):
     reactive props at render time — explicit kwargs on the radio
     override per-item if needed."""
 
+    #: The element is not the caller's to choose (``tag=`` refused).
+    REFUSED_PROPS: ClassVar[dict[str, str]] = {
+        "tag": "the choice is an `<input>` in its `<label>`, and what you pass lands on the input. To place it in another element, open that element around it.",
+    }
+
     THEME: ClassVar[dict[str, Any]] = RADIO_THEME
     THEME_KEY: ClassVar[str] = "radio"
     DEFAULT_TAG: ClassVar[str] = "label"

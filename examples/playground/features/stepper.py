@@ -8,8 +8,12 @@ stay design-time. ``Stepper`` event : ``change``. Imperative API :
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
-from examples.playground.features.inspection import control, emitted_html_block
+from bretzel.state import ClientState, PageState, field
+from examples.playground.features.inspection import (
+    client_handler,
+    control,
+    emitted_html_block,
+)
 
 PATH = "/stepper"
 
@@ -73,17 +77,8 @@ def clear_log() -> None:
     state.log = []
 
 
-def server_changed(state: StepperPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 def playground_change_handler(step: str = "") -> None:
     log(f"playground-server-change(step={step!r})")
-
-
-_CLIENT_CHANGE_EXPR = "$el.classList.toggle('ring-4')"
 
 
 def parse_extra_attrs(blob: str) -> dict:
@@ -126,10 +121,10 @@ def build_preview(state: StepperPlayground) -> dict:
     if state.on_change_mode == "server":
         kwargs["on_change"] = playground_change_handler
     elif state.on_change_mode == "client":
-        kwargs["on_change"] = _CLIENT_CHANGE_EXPR
+        kwargs["on_change"] = client_handler()
     elif state.on_change_mode == "both":
         kwargs["on_change"] = [playground_change_handler,
-                               _CLIENT_CHANGE_EXPR]
+                               client_handler()]
     return kwargs
 
 
@@ -141,56 +136,43 @@ def server_panel() -> None:
         with control("value (current index, 0-based)"):
             ui.select(value=state.value,
                       options=[(0, "0 — Account"), (1, "1 — Address"),
-                               (2, "2 — Payment"), (3, "3 — done screen")],
-                      on_change=server_changed)
+                               (2, "2 — Payment"), (3, "3 — done screen")])
         with control("orientation"):
             ui.select(value=state.orientation,
-                      options=[(o, o) for o in ORIENTATIONS],
-                      on_change=server_changed)
+                      options=[(o, o) for o in ORIENTATIONS])
         with control("clickable"):
-            ui.switch(checked=state.clickable, on_change=server_changed)
+            ui.switch(checked=state.clickable)
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("name (overrides autoname)"):
-            ui.input(value=state.name, placeholder="step",
-                     on_change=server_changed)
+            ui.input(value=state.name, placeholder="step")
         with control("classes"):
-            ui.input(value=state.classes, placeholder="!gap-10",
-                     on_change=server_changed)
+            ui.input(value=state.classes, placeholder="!gap-10")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-stepper",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-stepper")
         with control("aria-label"):
-            ui.input(value=state.aria_label, placeholder="Checkout progress",
-                     on_change=server_changed)
+            ui.input(value=state.aria_label, placeholder="Checkout progress")
         with control("style"):
-            ui.input(value=state.style, placeholder="max-width: 520px",
-                     on_change=server_changed)
+            ui.input(value=state.style, placeholder="max-width: 520px")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=stepper",
-                        on_change=server_changed)
+                        placeholder="data-test=stepper")
         with control("tooltip"):
-            ui.input(value=state.tooltip, placeholder="Where you are",
-                     on_change=server_changed)
+            ui.input(value=state.tooltip, placeholder="Where you are")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
         with control("on_change mode"):
             ui.select(value=state.on_change_mode,
                       options=[("none", "None (no handler)"),
                                ("server", "Server callable"),
                                ("client", "Client string"),
-                               ("both", "Both (list)")],
-                      on_change=server_changed)
+                               ("both", "Both (list)")])
 
     ui.divider()
 
@@ -659,10 +641,7 @@ def page() -> None:
                 ui.step("Second")
                 ui.step("Third")
             ui.text(
-                ClientExpression(
-                    "'Current index : ' + "
-                    "($bz.state.StepperClient.binding_only.step ?? 0)"
-                ),
+                "Current index : " + (bound.step | 0),
                 color="muted", size="sm",
             )
 
@@ -689,10 +668,7 @@ def page() -> None:
                 ui.button("Jump to review", variant="ghost",
                           on_click=m3.set(1))
                 ui.text(
-                    ClientExpression(
-                        "'bound = ' + "
-                        "($bz.state.StepperClient.both.step ?? 0)"
-                    ),
+                    "bound = " + (both.step | 0),
                     color="muted", size="sm",
                     classes="font-mono",
                 )
@@ -719,9 +695,8 @@ def page() -> None:
                     "ClientState list. Zero network.",
                     color="muted", size="sm")
             cevents = StepperClientEvents()
-            _new_value = ClientExpression("$event.target.value")
             with ui.stepper(value=0, clickable=True,
-                            on_change=cevents.log.push(_new_value)):
+                            on_change=cevents.log.append("change")):
                 ui.step("A")
                 ui.step("B")
                 ui.step("C")
@@ -736,10 +711,7 @@ def page() -> None:
 
             ui.divider()
 
-            log_text = ClientExpression(
-                '($bz.state.StepperClientEvents.default.log'
-                ' || []).join("\\n") || "(no events yet)"'
-            )
+            log_text = cevents.log.join("\n", empty="(no events yet)")
             ui.text(log_text,
                     color="muted", size="sm",
                     classes="font-mono whitespace-pre")
@@ -748,7 +720,7 @@ def page() -> None:
 
             preview = ui.stepper(
                 value=0,
-                on_change=cevents.log.push(_new_value),
+                on_change=cevents.log.append("change"),
             )
             with preview:
                 ui.step("A")

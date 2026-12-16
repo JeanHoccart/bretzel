@@ -61,7 +61,7 @@ from bretzel.components.data.tree.theme import TREE_THEME
 from bretzel.components.primitives.icon import Icon
 from bretzel.core.tree import Element, Node
 from bretzel.core.tree import TextNode as TextNode
-from bretzel.state.scopes.client import ClientBinding
+from bretzel.state.scopes.client import ClientAction, ClientBinding
 
 # ───────────────────────────────────────────────────────────────────────────
 # Tree — root container
@@ -351,7 +351,7 @@ class Tree(Component):
         SSR paint already shows the right one (bz-show re-confirms it on
         hydration)."""
         def glyph(name: str, show: bool, expr: str) -> Node:
-            attrs: dict[str, Any] = {"bz-show": expr}
+            attrs: dict[str, Any] = {"bz-show": ClientAction(expr)}
             if not show:
                 attrs["style"] = "display:none"
             # render_detached: an Icon built during render() leaks to
@@ -447,6 +447,11 @@ class TreeNode(Component):
     page scope falls back to a plain ``<div>`` with its children so a
     stray one never blows up the renderer.
     """
+
+    #: The element is not the caller's to choose (``tag=`` refused).
+    REFUSED_PROPS: ClassVar[dict[str, str]] = {
+        "tag": "the tree draws each node as a row of its list.",
+    }
 
     THEME_KEY: ClassVar[str] = "tree_node"
     DEFAULT_TAG: ClassVar[str] = "li"

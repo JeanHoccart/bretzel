@@ -33,7 +33,7 @@ from __future__ import annotations
 import asyncio
 import re
 import typing
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from typing import Any, ClassVar, Final
 
 from bretzel.core.tracking import TRACKER
@@ -449,6 +449,45 @@ def _on_the_loop() -> bool:
     return True
 
 
+class FieldErrors(Mapping[str, str]):
+    """The validation messages of one state, read per key.
+
+    ``errors.get("email")`` is a read of the ``email`` field, not of the
+    state: a zone holding one field's message is redrawn when that field
+    changes, and a refused value is reported as a change of its field
+    (``StateRegistry.diff_and_notify``). A whole-state read here would
+    make a list holding one field bound to a view follow every field of
+    that view, and redraw all its rows for each change of another one.
+    Reading them all (iteration, ``len``, ``bool``, ``==``) and the
+    ``"_"`` whole-form key, which no field change reports, count for
+    every field.
+    """
+
+    __slots__ = ("_messages", "_state")
+
+    def __init__(self, state: State, messages: dict[str, str]) -> None:
+        self._state = state
+        self._messages = messages
+
+    def __getitem__(self, name: str) -> str:
+        if isinstance(name, str) and name and not name.startswith("_"):
+            TRACKER.track_access(self._state, name)
+        else:
+            TRACKER.note_whole(type(self._state))
+        return self._messages[name]
+
+    def __iter__(self) -> Iterator[str]:
+        TRACKER.note_whole(type(self._state))
+        return iter(self._messages)
+
+    def __len__(self) -> int:
+        TRACKER.note_whole(type(self._state))
+        return len(self._messages)
+
+    def __repr__(self) -> str:
+        return repr(self._messages)
+
+
 class State(metaclass=_StateMeta):
     """Abstract parent of all typed-state classes.
 
@@ -522,7 +561,7 @@ class State(metaclass=_StateMeta):
     # ── Form-validation errors ───────────────────────────────────────────
 
     @property
-    def errors(self) -> dict[str, str]:
+    def errors(self) -> FieldErrors:
         """Field-name → message map of validation errors.
 
         Populated when this state is hydrated from a form submission by
@@ -533,23 +572,23 @@ class State(metaclass=_StateMeta):
         wasn't form-hydrated.
 
         The handler checks it and decides what to do ; the form zone
-        reads ``MyForm``, so it re-renders automatically once a
-        validator writes here — no manual call ::
+        re-renders automatically once a validator writes here — no
+        manual call ::
 
             def save(form: MyForm) -> None:
                 if form.errors:
                     return               # zone re-renders : form_fields show messages
                 ...                      # valid : proceed
 
-        A ``form_field`` displays a field's message via
-        ``error=form.errors.get("<field>")``. ``"_"``-prefixed key holds
-        whole-form (cross-field) errors.
+        A ``form_field`` finds its control's message by itself; an
+        explicit ``error=form.errors.get("<field>")`` stays possible. The
+        ``"_"`` key holds whole-form (cross-field) errors.
 
-        The messages of every field at once: a zone that reads them
-        follows the whole state.
+        Read per key (:class:`FieldErrors`): a zone that asks for one
+        field's message follows that field; one that reads them all
+        (``if form.errors``, a loop) follows the whole state.
         """
-        TRACKER.note_whole(type(self))
-        return self.__dict__.get("_bz_errors", {})
+        return FieldErrors(self, self.__dict__.get("_bz_errors", {}))
 
     # ── Serialisation ────────────────────────────────────────────────────
 

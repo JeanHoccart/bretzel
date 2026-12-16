@@ -12,9 +12,14 @@ from __future__ import annotations
 import inspect
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from bretzel.core.errors import BretzelError
+from bretzel.core.tree import Element, TextNode
+
+#: The sheets a page can print on — the names CSS ``@page { size }`` knows.
+Paper = Literal["A3", "A4", "A5", "letter", "legal"]
+PAPERS: tuple[str, ...] = ("A3", "A4", "A5", "letter", "legal")
 
 
 class PageAlreadyMarkedError(BretzelError):
@@ -38,6 +43,22 @@ class PageMeta:
     shell: Callable[..., Any] | None
     methods: tuple[str, ...]
     signature: inspect.Signature
+    paper: Paper | None = None
+
+
+def paper_style(paper: Paper) -> Element:
+    """The ``<style>`` a ``paper=`` page adds to its head.
+
+    ``margin: 0`` removes the margins the browser adds around the page: a
+    page that declares its paper draws its own (a CV, an invoice, a label
+    sheet), and the browser's centimetre on each side is what pushed a
+    sheet measured to fit onto a second page. ``print-color-adjust``
+    keeps its backgrounds, which the browser drops by default.
+    """
+    return Element("style", {}, (TextNode(
+        f"@page{{size:{paper};margin:0}}"
+        "@media print{html{-webkit-print-color-adjust:exact;print-color-adjust:exact}}"
+    ),))
 
 
 def page(
@@ -48,6 +69,7 @@ def page(
     description: str | None = None,
     shell: Callable[..., Any] | None = None,
     methods: tuple[str, ...] = ("GET",),
+    paper: Paper | None = None,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Mark ``fn`` as the handler for ``GET path`` (or other methods).
 
@@ -64,7 +86,17 @@ def page(
 
     Static title / description bake into the document head ; for
     dynamic meta drop ``ui.title(...)`` inside the page function.
+
+    ``paper="A4"`` makes the page a printable document: it prints on that
+    sheet with no browser margin, backgrounds kept — the page draws its
+    own margins. ::
+
+        @page("/invoices/{number}/print", paper="A4")
     """
+    if paper is not None and paper not in PAPERS:
+        raise ValueError(
+            f"@page(paper=...) expects one of {', '.join(PAPERS)} — got {paper!r}."
+        )
 
     def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
         # Capture inspection now — at decoration time we still have
@@ -77,6 +109,7 @@ def page(
             shell=shell,
             methods=tuple(m.upper() for m in methods),
             signature=inspect.signature(fn),
+            paper=paper,
         )
         # ⚠️ The mark lives ON THE FUNCTION OBJECT, so a second
         # decoration of the SAME function overwrites the first — and the

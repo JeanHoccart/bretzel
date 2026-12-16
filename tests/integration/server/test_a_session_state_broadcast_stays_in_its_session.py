@@ -39,27 +39,27 @@ class AnnonceCommune(AppState):
     texte: str = field(default="")
 
 
-async def _ouvrir(broker: Any, session: str, tab: str) -> Any:
-    """Ouvre un flux, consomme le bonjour, et rend le générateur vivant."""
-    flux = broker.connect(session, tab)
+async def _ouvrir(broker: Any, session: str) -> Any:
+    """Ouvre le flux d'un navigateur, consomme le bonjour, et rend le
+    générateur vivant. Les onglets d'un navigateur partagent ce flux."""
+    flux = broker.connect(session)
     bonjour = await flux.__anext__()
     assert bonjour.startswith(":"), bonjour
     return flux
 
 
 def _livraisons(only_session: str) -> dict[str, int]:
-    """Deux onglets en session s1, un en s2 ; s1/onglet-a publie."""
+    """Un navigateur en session s1, un en s2 ; s1/onglet-a publie."""
 
     async def tour() -> dict[str, int]:
         broker = MemoryBroker()
-        flux = [await _ouvrir(broker, "s1", "onglet-a"),
-                await _ouvrir(broker, "s1", "onglet-a-bis"),
-                await _ouvrir(broker, "s2", "onglet-b")]
+        flux = [await _ouvrir(broker, "s1"), await _ouvrir(broker, "s2")]
         broker.subscribe("s1", _ETAT)
         broker.subscribe("s2", _ETAT)
-        broker.publish(_ETAT, except_tab="onglet-a", only_session=only_session)
-        mesure = {broker._conn_tabs.get(conn): q.qsize()
-                  for conn, q in broker._queues.items()}
+        broker.publish(_ETAT, except_tab="onglet-a", writer_session="s1",
+                       only_session=only_session)
+        mesure = {session: sum(broker._queues[conn].qsize() for conn in conns)
+                  for session, conns in broker._session_conns.items()}
         for f in flux:
             await f.aclose()
         return mesure
@@ -69,14 +69,14 @@ def _livraisons(only_session: str) -> dict[str, int]:
 
 def test_a_session_scoped_signal_reaches_only_its_session() -> None:
     mesure = _livraisons(only_session="s1")
-    assert mesure == {"onglet-a": 0, "onglet-a-bis": 1, "onglet-b": 0}, (
+    assert mesure == {"s1": 1, "s2": 0}, (
         f"le signal d'une session a atteint une autre session : {mesure}")
 
 
 def test_an_unscoped_signal_still_reaches_every_session() -> None:
     """Versant licite : sans portée, l'autre session reçoit (``AppState``)."""
     mesure = _livraisons(only_session="")
-    assert mesure == {"onglet-a": 0, "onglet-a-bis": 1, "onglet-b": 1}, mesure
+    assert mesure == {"s1": 1, "s2": 1}, mesure
 
 
 class _Courtier:
@@ -85,7 +85,7 @@ class _Courtier:
     def __init__(self) -> None:
         self.publie: list[tuple[str, str, str]] = []
 
-    def publish(self, qualname: str, *, except_tab: str = "",
+    def publish(self, qualname: str, *, except_tab: str = "", writer_session: str = "",
                 only_session: str = "") -> None:
         self.publie.append((qualname, except_tab, only_session))
 
@@ -124,8 +124,8 @@ def test_the_scope_crosses_redis_workers() -> None:
         await b.start()
         b.subscribe("s1", _ETAT)
         b.subscribe("s2", _ETAT)
-        f1 = await _ouvrir(b, "s1", "onglet-a-bis")
-        f2 = await _ouvrir(b, "s2", "onglet-b")
+        f1 = await _ouvrir(b, "s1")
+        f2 = await _ouvrir(b, "s2")
         a.publish(_ETAT, except_tab="onglet-a", only_session="s1")
         recu = await asyncio.wait_for(f1.__anext__(), timeout=2.0)
         assert _ETAT in recu

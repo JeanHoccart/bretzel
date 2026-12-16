@@ -14,7 +14,7 @@ keeps it and shows it back through ``files=``.
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
+from bretzel.state import ClientState, PageState, field
 from examples.playground.features.inspection import control, emitted_html_block
 
 PATH = "/attachments"
@@ -125,10 +125,6 @@ def clear_log() -> None:
     AttachmentsEvents().log = []
 
 
-def server_changed(state: AttachmentsPlayground) -> None:
-    pass
-
-
 def join_at_once(pieces=None) -> None:
     """Outside any form: the file arrives the moment it is chosen. The
     server keeps what it needs (here its name and size) and the list shows
@@ -220,59 +216,51 @@ def server_panel() -> None:
     state = AttachmentsPlayground()
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("display"):
-            ui.select(value=state.display, options=[(d, d) for d in DISPLAYS],
-                      on_change=server_changed)
+            ui.select(value=state.display, options=[(d, d) for d in DISPLAYS])
         with control("drop (empty: none)"):
             ui.select(value=state.drop, options=[("", "None"), ("self", "self"),
-                                                 ("form", "form")],
-                      on_change=server_changed)
+                                                 ("form", "form")])
         with control("files= (three held by the server)"):
-            ui.switch(checked=state.held, on_change=server_changed)
+            ui.switch(checked=state.held)
         with control("name (default 'files')"):
-            ui.input(value=state.name, placeholder="files", on_change=server_changed)
+            ui.input(value=state.name, placeholder="files")
         with control("accept"):
-            ui.input(value=state.accept, placeholder="image/*,.pdf", on_change=server_changed)
+            ui.input(value=state.accept, placeholder="image/*,.pdf")
         with control("max_size_mb (0 = none)"):
-            ui.number_input(value=state.max_size_mb, on_change=server_changed)
+            ui.number_input(value=state.max_size_mb)
         with control("max_files (0 = none)"):
-            ui.number_input(value=state.max_files, on_change=server_changed)
+            ui.number_input(value=state.max_files)
         with control("upload_url (async mode)"):
-            ui.input(value=state.upload_url, placeholder="/api/upload",
-                     on_change=server_changed)
+            ui.input(value=state.upload_url, placeholder="/api/upload")
         with control("color"):
-            ui.select(value=state.color, options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+            ui.select(value=state.color, options=[(c, c) for c in COLORS])
         with control("size (the ×)"):
-            ui.select(value=state.size, options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+            ui.select(value=state.size, options=[(s, s) for s in SIZES])
         with control("multiple"):
-            ui.switch(checked=state.multiple, on_change=server_changed)
+            ui.switch(checked=state.multiple)
         with control("paste"):
-            ui.switch(checked=state.paste, on_change=server_changed)
+            ui.switch(checked=state.paste)
         with control("show_previews (pictures, in strip / grid)"):
-            ui.switch(checked=state.show_previews, on_change=server_changed)
+            ui.switch(checked=state.show_previews)
         with control("disabled"):
-            ui.switch(checked=state.disabled, on_change=server_changed)
+            ui.switch(checked=state.disabled)
         with control("required"):
-            ui.switch(checked=state.required, on_change=server_changed)
+            ui.switch(checked=state.required)
         with control("classes"):
-            ui.input(value=state.classes, placeholder="p-2", on_change=server_changed)
+            ui.input(value=state.classes, placeholder="p-2")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-pieces", on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-pieces")
         with control("aria-label"):
-            ui.input(value=state.aria_label, on_change=server_changed)
+            ui.input(value=state.aria_label)
         with control("style"):
-            ui.input(value=state.style, placeholder="max-width: 30rem",
-                     on_change=server_changed)
+            ui.input(value=state.style, placeholder="max-width: 30rem")
         with control("extra_attrs (one per line, key=value)"):
-            ui.textarea(value=state.extra_attrs, rows=2, placeholder="data-test=pieces",
-                        on_change=server_changed)
+            ui.textarea(value=state.extra_attrs, rows=2, placeholder="data-test=pieces")
         with control("tooltip"):
-            ui.input(value=state.tooltip, on_change=server_changed)
+            ui.input(value=state.tooltip)
         with control("visible"):
             ui.select(value=state.visible,
-                      options=[("on", "True (default)"), ("off", "False (skip render)")],
-                      on_change=server_changed)
+                      options=[("on", "True (default)"), ("off", "False (skip render)")])
 
     ui.divider()
     pieces = build_preview(state)
@@ -545,19 +533,17 @@ def page() -> None:
                     ui.heading("Client events", level=2)
                     listened = ui.attachments(
                         multiple=True, upload_url="/_demo/upload",
-                        on_change=client.client_log.push("change"),
-                        on_upload_start=client.client_log.push("upload_start"),
-                        on_upload_complete=client.client_log.push("upload_complete"),
-                        on_upload_error=client.client_log.push("upload_error"),
+                        on_change=client.client_log.append("change"),
+                        on_upload_start=client.client_log.append("upload_start"),
+                        on_upload_complete=client.client_log.append("upload_complete"),
+                        on_upload_error=client.client_log.append("upload_error"),
                     )
                     with ui.hstack():
                         ui.button("Join a file", icon_left="paperclip", size="sm",
                                   variant="soft", on_click=listened.pick())
                     ui.attachments(files=RECEIVED[:1],
-                                   on_remove=client.client_log.push("remove"))
+                                   on_remove=client.client_log.append("remove"))
                     with ui.hstack():
                         ui.button("Clear the log", variant="ghost", size="xs",
                                   on_click=client.client_log.clear())
-                    ui.text(ClientExpression(
-                        f"({client.client_log.binding_path()} || []).join(' · ') "
-                        "|| '(empty)'"), color="muted", size="sm", classes="font-mono")
+                    ui.text(client.client_log.join(" · ", empty="(empty)"), color="muted", size="sm", classes="font-mono")

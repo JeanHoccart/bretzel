@@ -159,7 +159,7 @@ def test_a_shared_zone_sends_the_plain_signal(client) -> None:
     published: list[tuple[str, str]] = []
 
     class Broker:
-        def publish(self, qualname, *, except_tab="", only_session=""):
+        def publish(self, qualname, *, except_tab="", writer_session="", only_session=""):
             published.append((qualname, only_session))
 
         def subscribe(self, session_id, qualname):

@@ -9,11 +9,6 @@ from examples.playground.features.date_range_picker.state import (
 )
 
 
-def server_changed(state: DateRangePickerPlayground) -> None:
-    # Typed param: the dispatcher hydrates the changed control into state.
-    pass
-
-
 def log(name: str) -> None:
     state = DateRangePickerPlayground()
     state.log = (state.log + [name])[-12:]

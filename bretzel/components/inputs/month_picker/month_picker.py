@@ -41,6 +41,7 @@ from bretzel.components.inputs._picker_field import render_calendar_field, value
 from bretzel.components.inputs.month_picker.theme import MONTH_PICKER_THEME
 from bretzel.core.tree import Element
 from bretzel.render import text
+from bretzel.state.scopes.client import ClientAction
 
 
 def month_to_ym(value: Any, *, owner: str = "MonthPicker") -> str:
@@ -97,6 +98,7 @@ class MonthPicker(ValueCommands, FocusCommands, Component):
     # Where ``autofocus=`` / ``.focus()`` land. NOT ``"input"``: the first
     # ``<input>`` is the HIDDEN carrier, where ``.focus()`` does nothing.
     FOCUS_TARGET: ClassVar[tuple[str, ...] | None] = ("input:not([type=hidden])",)
+    OWN_NAME: ClassVar[str] = "month_picker.label"
     _command_value = staticmethod(month_to_ym)
     EVENTS: ClassVar[tuple[str, ...]] = ("change", "focus", "blur")
 
@@ -173,7 +175,7 @@ class MonthPicker(ValueCommands, FocusCommands, Component):
         picked = [f"{val} = $event.detail.value"]
         if self._close_on_pick:
             picked.append("open = false")
-        cal_kwargs["on_change"] = "; ".join(picked)
+        cal_kwargs["on_change"] = ClientAction("; ".join(picked))
 
         return render_calendar_field(
             self,
@@ -186,7 +188,7 @@ class MonthPicker(ValueCommands, FocusCommands, Component):
             clear_label=text("month_picker.clear"),
             trigger_icon="calendar",
             trigger_label=text("month_picker.open"),
-            field_label=text("month_picker.label"),
+            field_label=text(self.OWN_NAME),
             month_hint=True,
             calendar_kwargs=cal_kwargs,
             root_css=self.compose_class(

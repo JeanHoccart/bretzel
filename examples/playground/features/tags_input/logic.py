@@ -42,7 +42,3 @@ def log_search(query: str = "") -> None:
 
 def clear_log() -> None:
     TagsInputEvents().log = []
-
-
-def server_changed(state: TagsInputPlayground) -> None:
-    pass

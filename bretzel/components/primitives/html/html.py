@@ -1,4 +1,4 @@
-"""``Html`` — the way out: injecting verbatim markup.
+"""``Html`` — the way out: markup no component writes.
 
 The escape node has existed from the start —
 :class:`bretzel.core.tree.Html`, whose docstring says it is "the only
@@ -16,12 +16,19 @@ person, once, at the moment they write it. What warns at every addition,
 for ever, is the ``tests/consistency/test_ui_html_call_sites_are_listed.py``
 gate, which freezes the repository's calls: adding one makes it go red.
 
-⚠️ **It is an XSS sink.** Everything that goes in comes out verbatim in
-the page. The rule is simple: the content must be **either a literal you
-wrote**, or a value passed through a sanitiser (bleach, nh3, …) just
-before. Never a string from the user as is. If you hesitate, it is
-``ui.markdown`` you want: it escapes embedded HTML and rewrites
-dangerous URLs.
+**Nothing in it runs.** The markup is cleaned at construction
+(:func:`~bretzel.core.sanitize.clean_html`, a whitelist): an element the
+cleaner does not know loses its tag, a ``<script>`` or an ``<object>``
+goes whole, every ``on…`` handler, ``bz-*`` and ``hx-*`` attribute goes,
+and so does a ``javascript:`` or ``data:text/html`` URL. Markup from data
+— a CMS, a comment, a pasted document — therefore comes out inert, with
+the strict CSP off as well as on. Markup written in the app's code that
+the cleaning would cut is reported before, by ``bretzel check``
+(``handler-script``). A script that draws or listens is an ``AnyWidget``.
+
+If you hesitate, it is ``ui.markdown`` you want. A highlighted word or a
+bold run inside a line is not markup to write either: compose it,
+``with ui.text(): ui.text("Invoice for "); ui.mark(name)``.
 """
 
 from __future__ import annotations
@@ -34,12 +41,13 @@ from bretzel.components.base import (
     reject_component,
 )
 from bretzel.components.primitives.html.theme import HTML_THEME
+from bretzel.core.sanitize import clean_html
 from bretzel.core.tree import Element, HtmlNode
 from bretzel.state.scopes.client import ClientBinding
 
 
 class Html(Component):
-    """Inject trusted HTML verbatim without escaping it."""
+    """Inject markup, cleaned of anything that would run."""
 
     THEME: ClassVar[dict[str, Any]] = HTML_THEME
     THEME_KEY: ClassVar[str] = "html"
@@ -79,7 +87,7 @@ class Html(Component):
             ),
         )
         super().__init__(**kwargs)
-        self._text = "" if text is None else str(text)
+        self._text = "" if text is None else clean_html(str(text))
 
     def render(self) -> Element:
         cls = self.compose_class("root", apply_variant_size_modifiers=False)

@@ -38,7 +38,7 @@ Three canonical modes :
 from __future__ import annotations
 
 from bretzel.state import field
-from bretzel.state.scopes.client import ClientState
+from bretzel.state.scopes.client import ClientAction, ClientState
 
 
 class ColorScheme(ClientState, persist="local"):
@@ -64,13 +64,13 @@ class ColorScheme(ClientState, persist="local"):
     # sense as the value of a component event prop.
 
     @classmethod
-    def set(cls, value: str) -> str:
+    def set(cls, value: str) -> ClientAction:
         """Set ``mode`` to ``"light"`` / ``"dark"`` / ``"system"`` (or any
         custom string an app effect understands)."""
         return cls().mode.set(value)
 
     @classmethod
-    def toggle(cls) -> str:
+    def toggle(cls) -> ClientAction:
         """Flip the page between light and dark — against WHAT IS SEEN.
 
         The toggle reads the RESOLVED state (``$bz._isDark()``, the
@@ -90,4 +90,4 @@ class ColorScheme(ClientState, persist="local"):
         ``examples/playground`` and ``examples/docs`` do.
         """
         path = cls().mode.binding_path()
-        return f"{path} = $bz._isDark() ? 'light' : 'dark'"
+        return ClientAction(f"{path} = $bz._isDark() ? 'light' : 'dark'")

@@ -120,7 +120,7 @@ DATATABLE_THEME: dict[str, Any] = {
         # which the two tokens would act on nothing.
         "head_button": (
             "justify-start h-auto px-1 py-0.5 "
-            "rounded text-sm font-semibold normal-case tracking-normal "
+            "rounded text-sm font-medium normal-case tracking-normal "
             "not-disabled:hover:text-text gap-1"
         ),
         # Non-sortable headers keep the same box so a sortable and a
@@ -178,7 +178,7 @@ DATATABLE_THEME: dict[str, Any] = {
         "sticky": (
             "overflow-y-auto "
             "[&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10 "
-            "[&_thead]:bg-interface"
+            "[&_thead]:bg-surface"
         ),
     },
     # The sort arrow's three positions. Kept as icon NAMES (not classes)

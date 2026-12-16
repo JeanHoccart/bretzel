@@ -30,7 +30,10 @@ There is deliberately **no resize listener** : the layout never re-arranges
 under the user's fingers as the window moves. The correction is load-time —
 whenever the cookie disagrees with the viewport (a brand-new visitor, or a
 window resized between two loads) the boot script spends one pre-paint reload
-and the next render is right.
+and the next render is right. A phone's Chromium browser says it is one on
+its first request (``Sec-CH-UA-Mobile``): the cookie it lacks is filled in
+before the render, and that first page costs no reload
+(``server/middleware/screen_hint.py``).
 
 That correction is available on *every* load, not once per tab : the anti-loop
 flag is consumed by the load it guards (cf.
@@ -50,6 +53,7 @@ Cookie wire format : ``bz_screen = "{mobile},{touch}"`` where each flag is
 
 from __future__ import annotations
 
+from bretzel.core import TRACKER
 from bretzel.runtime.protocol import SCREEN_COOKIE
 
 
@@ -87,6 +91,7 @@ class Screen:
         raw = ""
         try:
             request = current_context().request
+            TRACKER.note_session()
             cookies = getattr(request, "cookies", None) or {}
             raw = cookies.get(SCREEN_COOKIE, "")
         except RuntimeError:

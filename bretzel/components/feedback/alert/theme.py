@@ -51,7 +51,7 @@ ALERT_THEME: dict[str, Any] = {
         # centered when the icon + dismiss button drive the alert's
         # natural height.
         "content": "flex-1 flex flex-col gap-0.5 min-w-0 justify-center",
-        "title": "font-semibold text-sm leading-tight text-(--bz-text)",
+        "title": "font-medium text-sm leading-tight text-(--bz-text)",
         # ``text-text/80`` keeps the message readable in any color context ;
         # the title (not the body) carries the colour cue.
         "message": "text-sm leading-snug text-muted",
@@ -80,5 +80,5 @@ ALERT_THEME: dict[str, Any] = {
     },
     # Fixed icon size — keeps the icon proportional to the body copy
     # without exposing another prop.
-    "icon_size": "lg",
+    "icon_size": "md",
 }

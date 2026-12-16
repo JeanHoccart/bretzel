@@ -9,9 +9,18 @@ No per-instance ``striped`` / ``hover`` / ``bordered`` / ``compact``
 props : rules + hover are the baked-in look, vertical rules go through
 a ``classes=`` override, and density uses the standard ``size=`` scale.
 
-The header is neutral (``bg-interface``), not tinted by ``color=``: a
-tinted band drew the eye before the data it names. Zebra stripes are
-gone too: with a rule under every row, they separated the rows twice.
+The table sits on a panel (``bg-surface``) and its header is no band:
+the same panel, its names in the text colour at a medium weight, the
+rule under them. A grey band under grey labels, side by side with grey
+fields, is what made a Bretzel screen read heavy (measured against the
+hub and NiceGUI). Not tinted by ``color=`` either: a tinted
+band drew the eye before the data it names.
+
+Every other row takes the PAGE colour (``bg-background``), two percent
+off the panel: enough for the eye to follow a wide row, too faint to
+compete with the rule under it. It was once removed for separating the
+rows twice; on a white table the rule alone left long rows hard to
+follow, and the user asked for the stripes back.
 
 Slots :
 - ``root``     : the scroll container ``<div>`` wrapping the table — the
@@ -64,21 +73,22 @@ TABLE_THEME: dict[str, Any] = {
         "root": (
             "bz-table "  # audit marker — cf. tests/audit/checklist.py
             "max-w-full overflow-x-auto "
-            "border-(length:--bz-stroke) border-line rounded-box"
+            "border-(length:--bz-stroke) border-line rounded-box bg-surface"
         ),
         # The ``<table>``. ``border-separate`` + zero spacing keeps the
         # rounded corners clean. Hover is baked in; the rows are told apart
-        # by the rule under each cell, not by stripes. ``w-full`` fills the
+        # by the rule under each cell and a faint stripe. ``w-full`` fills the
         # wrapper when narrow ; the intrinsic width takes over (→ scroll)
         # when wide.
         "table": (
             "w-full text-sm text-text "
             "border-separate border-spacing-0 "
+            "[&>tbody>tr:nth-child(even):not(:hover)]:bg-background "
             "[&>tbody>tr:hover]:bg-hover"
         ),
-        # A neutral band: the header names the columns, it does not compete
-        # with them.
-        "head": "bg-interface",
+        # No band: the header names the columns, it does not compete with
+        # them. Opaque all the same, for the sticky header of a datatable.
+        "head": "bg-surface",
         # Padding comes from the size row (see ``sizes``).
         # ⚠️ NORMAL case: at 12 px, spaced capitals read markedly slower
         # than an ordinary word. What
@@ -95,8 +105,8 @@ TABLE_THEME: dict[str, Any] = {
         # set ``align="right"`` would keep a left-aligned header over
         # right-aligned figures.
         "head_cell": (
-            "text-sm font-semibold "
-            "text-muted border-b-(length:--bz-stroke) border-line whitespace-nowrap"
+            "text-sm font-medium "
+            "text-text border-b-(length:--bz-stroke) border-line whitespace-nowrap"
         ),
         "body": "",
         # No fade on a row: sliding down a table, the previous row would

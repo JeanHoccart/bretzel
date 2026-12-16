@@ -13,6 +13,7 @@ from bretzel.components.base.testing import render_isolated
 from bretzel.components.data.scheduler import SCHEDULER_THEME, Scheduler
 from bretzel.components.data.scheduler.scheduler import ALL_DAY_ROW, GAP, PX_PER_MINUTE
 from bretzel.core.tree import Element
+from bretzel.state.scopes.client import ClientAction
 
 MONDAY = dt.date(2026, 11, 9)
 
@@ -254,7 +255,7 @@ def test_on_move_makes_cards_movable_and_posts_from_a_named_carrier() -> None:
 
 def test_a_client_handler_leaves_the_carrier_unnamed() -> None:
     root = _render(events=[_event("a", 0, "09:00", 55)], date=MONDAY,
-                   on_move="console.log($event.target.value)")
+                   on_move=ClientAction("console.log($event.target.value)"))
     carrier = next(e for e in _walk(root) if "data-bz-scheduler-carrier" in e.attrs)
     assert "name" not in carrier.attrs and "hx-post" not in carrier.attrs
     assert carrier.attrs["bz-on:move"] == "console.log($event.target.value)"
@@ -478,12 +479,12 @@ def _grid_end(root: Element) -> int:
 
 def test_a_grown_grid_keeps_an_hour_to_pull_when_cards_move() -> None:
     late = [_event("meeting", 3, "17:00", 180)]
-    assert _grid_end(_render(events=late, date=MONDAY, on_resize="noop()")) == 21 * 60
+    assert _grid_end(_render(events=late, date=MONDAY, on_resize=ClientAction("noop()"))) == 21 * 60
 
 
 def test_a_card_ending_at_the_default_end_can_still_grow() -> None:
     lesson = [_event("4e2", 0, "17:05", 55)]
-    assert _grid_end(_render(events=lesson, date=MONDAY, on_resize="noop()")) == 19 * 60
+    assert _grid_end(_render(events=lesson, date=MONDAY, on_resize=ClientAction("noop()"))) == 19 * 60
 
 
 # ── Hours in the page's language (« 8h », not « 8:00 », in French) ──
@@ -501,7 +502,7 @@ def test_a_french_page_gets_french_hours_and_tells_the_runtime() -> None:
     with render_isolated() as ctx:
         ctx.lang = "fr"
         root = Scheduler(events=[_event("4e2", 0, "08:05", 55)], date=MONDAY,
-                         on_move="noop()").render()
+                         on_move=ClientAction("noop()")).render()
     texts = [c.content for e in _walk(root) for c in e.children if hasattr(c, "content")]
     assert "8h" in texts and "8:00" not in texts
     # The browser rewrites each hour with THE clock, the time picker's.
@@ -521,7 +522,7 @@ def _carriers(root: Element) -> list[str]:
 
 
 def test_on_create_alone_wires_the_grid_a_carrier_and_a_draft() -> None:
-    root = _render(events=[], date=MONDAY, on_create="noop()")
+    root = _render(events=[], date=MONDAY, on_create=ClientAction("noop()"))
     assert _carriers(root) == ["create"]
     assert "data-bz-scheduler" in root.attrs and "data-bz-grid-start" in root.attrs
     drafts = [e for e in _walk(root) if "data-bz-scheduler-draft" in e.attrs]
@@ -529,6 +530,72 @@ def test_on_create_alone_wires_the_grid_a_carrier_and_a_draft() -> None:
 
 
 def test_the_month_view_creates_nothing() -> None:
-    root = _render(events=[], date=MONDAY, view="month", on_create="noop()")
+    root = _render(events=[], date=MONDAY, view="month", on_create=ClientAction("noop()"))
     assert _carriers(root) == []
     assert not [e for e in _walk(root) if "data-bz-scheduler-draft" in e.attrs]
+
+
+# ── Resources: the day view, one column per person ─────────────────────
+
+CREW = [("karim", "Karim Haddad"), ("emma", "Emma Clarke")]
+
+
+def test_resources_give_the_day_one_column_each_holding_its_own_cards() -> None:
+    root = _render(view="day", date=MONDAY, resources=CREW, events=[
+        _event("v1", 0, "08:00", 60, resource="karim"),
+        _event("v2", 0, "08:00", 60, resource="emma"),
+    ])
+    columns = [e for e in _walk(root) if "data-bz-resource" in e.attrs]
+    assert [c.attrs["data-bz-resource"] for c in columns] == ["karim", "emma"]
+    assert {c.attrs["data-bz-day"] for c in columns} == {MONDAY.isoformat()}
+    for column, key in zip(columns, ["v1", "v2"], strict=True):
+        assert list(_cards(column)) == [key]
+        # alone in its column: the same hour elsewhere does not share lanes
+        assert _style(_cards(column)[key], "inset-inline-start").startswith("calc(0 *")
+    heads = [e for e in _walk(root)
+             if e.attrs.get("class") == SCHEDULER_THEME["slots"]["resource_name"]]
+    assert [h.children[0].content for h in heads] == ["Karim Haddad", "Emma Clarke"]
+
+
+def test_a_card_in_a_resource_column_says_whose_it_is() -> None:
+    root = _render(view="day", date=MONDAY, resources=CREW,
+                   events=[_event("v1", 0, "08:00", 60, resource="emma")])
+    assert "Emma Clarke" in _cards(root)["v1"].attrs["aria-label"]
+
+
+def test_an_all_day_item_stays_in_its_resource_column() -> None:
+    root = _render(view="day", date=MONDAY, resources=CREW, events=[
+        {"id": "off", "title": "Training", "all_day": True, "start": MONDAY,
+         "resource": "emma"}])
+    bar = next(e for e in _walk(root) if e.attrs.get("data-bz-event") == "off")
+    assert _style(bar, "inset-inline-start").startswith("calc(1 * 100% / 2")
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"view": "week", "resources": CREW},
+    {"view": "day", "resources": []},
+    {"view": "day", "resources": [("a", "A"), ("a", "B")]},
+    {"view": "day", "resources": ["karim"]},
+])
+def test_refuses_resources_it_cannot_draw(kwargs: dict) -> None:
+    with render_isolated(), pytest.raises(ComponentUsageError):
+        Scheduler(date=MONDAY, **kwargs)
+
+
+@pytest.mark.parametrize(("resources", "resource"), [
+    (CREW, None), (CREW, "nobody"), (None, "karim"),
+])
+def test_an_item_lands_in_a_column_that_exists(resources, resource) -> None:
+    extra = {} if resource is None else {"resource": resource}
+    with pytest.raises(ComponentUsageError, match="resource"):
+        _render(view="day", date=MONDAY, resources=resources,
+                events=[_event("v1", 0, "08:00", 60, **extra)])
+
+
+def test_reschedule_carries_the_column_it_was_dropped_in() -> None:
+    from bretzel.components import Reschedule
+
+    r = Reschedule.from_wire('{"event_id": "v1", "start": "2026-11-09T08:00", '
+                             '"end": "2026-11-09T09:00", "resource": "emma"}')
+    assert r.resource == "emma"
+    assert Reschedule.from_wire('{"event_id": "v1"}').resource == ""

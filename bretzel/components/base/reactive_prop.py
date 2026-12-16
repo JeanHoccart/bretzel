@@ -78,6 +78,7 @@ class ReactivePropDescriptor:
         "name",
         "names_field",
         "scope_keys",
+        "sends_itself",
         "steps",
         "writes",
     )
@@ -92,6 +93,7 @@ class ReactivePropDescriptor:
         scope_keys: tuple[str, ...] | None = None,
         steps: tuple[str, ...] | None = None,
         names_field: bool = False,
+        sends_itself: bool = True,
     ) -> None:
         if default is not MISSING and default_factory is not None:
             raise ComponentDefinitionError(
@@ -204,6 +206,18 @@ class ReactivePropDescriptor:
         # whose value the client does not write has no ``name=`` to
         # derive. The metaclass checks it.
         self.names_field = names_field
+        # ``sends_itself``: the ``names_field`` prop, bound to a server
+        # state, is posted on its component's ``change`` with no handler
+        # (``components/base/sent_value.py``). ``False`` only on a
+        # ``names_field`` prop whose ``change`` is not a committed value,
+        # with the reason beside it: it would post at every keystroke.
+        if not sends_itself and not names_field:
+            raise ComponentDefinitionError(
+                "reactive_prop(sends_itself=False) concerns the prop that "
+                "names the field (``names_field=True``): no other prop is "
+                "ever sent on its own."
+            )
+        self.sends_itself = sends_itself
         # Populated by ``_ComponentMeta.__new__`` once it can read the
         # owner class's ``__annotations__``. ``None`` means "unannotated"
         # — discipline checks fall back to permissive behaviour.
@@ -257,6 +271,7 @@ def reactive_prop(
     scope_keys: tuple[str, ...] | None = None,
     steps: tuple[str, ...] | None = None,
     names_field: bool = False,
+    sends_itself: bool = True,
 ) -> Any:
     """Declare a reactive prop on a :class:`Component` subclass.
 
@@ -278,7 +293,10 @@ def reactive_prop(
     Pass ``names_field=True`` on the prop that gives the component its
     HTML ``name=`` — the metaclass derives ``AUTONAME_FROM`` from it. It
     implies ``writes=True`` (checked): a form field whose value the
-    client does not write has no ``name=`` to derive.
+    client does not write has no ``name=`` to derive. Bound to a server
+    state, that prop is posted on the component's ``change`` with no
+    handler; ``sends_itself=False`` keeps it for the form's submit or an
+    ``on_change=`` (a ``change`` that fires at every keystroke).
 
     Return type is ``Any`` so static checkers see the field's
     annotated type on the class (``color: str = reactive_prop(...)``
@@ -292,6 +310,7 @@ def reactive_prop(
         scope_keys=scope_keys,
         steps=steps,
         names_field=names_field,
+        sends_itself=sends_itself,
     )
 
 

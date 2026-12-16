@@ -61,11 +61,6 @@ def register_api_docs(fastapi: FastAPI, bretzel_app: BretzelApp) -> None:
     config = bretzel_app.config
     if not config.api_docs:
         return
-    # The same app can start twice (a test opening two clients on it)
-    # and ``_register_routes`` runs on each start: once is enough here,
-    # and a second ``/docs`` would read as a collision.
-    if any(getattr(r, "name", None) == _DOCS_NAME for r in fastapi.routes):
-        return
 
     build_schema = fastapi.openapi
 

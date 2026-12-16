@@ -30,7 +30,7 @@ it on every card on every page — sticky session-wide preference.
 from __future__ import annotations
 
 from bretzel import reload, ui
-from bretzel.state import SessionState, field
+from bretzel.state import ClientState, SessionState, field
 
 
 class PlaygroundInspector(SessionState):
@@ -82,3 +82,18 @@ def control(label: str):
     control's label: a click on it reaches the control, and the control is
     announced by it (a bare ``ui.text`` above did neither)."""
     return ui.form_field(label=label)
+
+
+class ClientHandlerRuns(ClientState, persist="memory"):
+    """How many times a bench's client handler ran."""
+
+    count: int = field(default=0)
+
+
+def client_handler():
+    """The client half of a bench's ``on_*`` (its ``client`` / ``both``
+    modes): a client action, counted in the browser, no round trip. It
+    used to be a raw ``classList.toggle('ring-4')`` string; an ``on_*``
+    takes Python functions and client actions only (2026-12-05), and the
+    emitted HTML shows the directive it lands as."""
+    return ClientHandlerRuns().count.increment()

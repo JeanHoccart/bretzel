@@ -14,7 +14,7 @@ Props : ``text`` (first) / ``side`` (``"start"`` | ``"end"``) /
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
+from bretzel.state import ClientState, PageState, field
 
 from examples.playground.features.inspection import control, emitted_html_block
 
@@ -82,10 +82,6 @@ def clear_log() -> None:
     MessageEvents().log = []
 
 
-def server_changed(state: MessagePlayground) -> None:
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -133,52 +129,44 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("text"):
-            ui.input(value=state.text, on_change=server_changed)
+            ui.input(value=state.text)
         with control("side"):
-            ui.select(value=state.side, options=[(s, s) for s in SIDES],
-                      on_change=server_changed)
+            ui.select(value=state.side, options=[(s, s) for s in SIDES])
         with control("variant"):
-            ui.select(value=state.variant, options=[(v, v) for v in VARIANTS],
-                      on_change=server_changed)
+            ui.select(value=state.variant, options=[(v, v) for v in VARIANTS])
         with control("author"):
-            ui.input(value=state.author, placeholder="Marie", on_change=server_changed)
+            ui.input(value=state.author, placeholder="Marie")
         with control("avatar (initials)"):
-            ui.input(value=state.avatar, placeholder="MA", on_change=server_changed)
+            ui.input(value=state.avatar, placeholder="MA")
         with control("files (names, comma separated)"):
-            ui.input(value=state.files, placeholder="q3-report.pdf, chart.png",
-                     on_change=server_changed)
+            ui.input(value=state.files, placeholder="q3-report.pdf, chart.png")
         with control("time"):
-            ui.input(value=state.time, placeholder="14:02", on_change=server_changed)
+            ui.input(value=state.time, placeholder="14:02")
         with control("status"):
-            ui.select(value=state.status, options=[(s, s or "(none)") for s in STATUSES],
-                      on_change=server_changed)
+            ui.select(value=state.status, options=[(s, s or "(none)") for s in STATUSES])
         with control("markdown"):
-            ui.switch(checked=state.markdown, on_change=server_changed)
+            ui.switch(checked=state.markdown)
         with control("writing"):
-            ui.switch(checked=state.writing, on_change=server_changed)
+            ui.switch(checked=state.writing)
         with control("copyable"):
-            ui.switch(checked=state.copyable, on_change=server_changed)
+            ui.switch(checked=state.copyable)
         with control("on_retry"):
-            ui.switch(checked=state.retry, on_change=server_changed)
+            ui.switch(checked=state.retry)
         with control("classes"):
-            ui.input(value=state.classes, placeholder="max-w-md", on_change=server_changed)
+            ui.input(value=state.classes, placeholder="max-w-md")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="answer-1", on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="answer-1")
         with control("aria-label"):
-            ui.input(value=state.aria_label, placeholder="Answer of the assistant",
-                     on_change=server_changed)
+            ui.input(value=state.aria_label, placeholder="Answer of the assistant")
         with control("style"):
-            ui.input(value=state.style, placeholder="opacity: .8", on_change=server_changed)
+            ui.input(value=state.style, placeholder="opacity: .8")
         with control("extra_attrs (one per line, key=value)"):
-            ui.textarea(value=state.extra_attrs, rows=2, placeholder="data-test=msg",
-                        on_change=server_changed)
+            ui.textarea(value=state.extra_attrs, rows=2, placeholder="data-test=msg")
         with control("tooltip"):
-            ui.input(value=state.tooltip, placeholder="Sent at 14:02",
-                     on_change=server_changed)
+            ui.input(value=state.tooltip, placeholder="Sent at 14:02")
         with control("visible"):
             ui.select(value=state.visible,
-                      options=[("on", "True (default)"), ("off", "False (skip render)")],
-                      on_change=server_changed)
+                      options=[("on", "True (default)"), ("off", "False (skip render)")])
 
     ui.divider()
     with ui.vstack(classes="w-full max-w-xl mx-auto"):
@@ -396,18 +384,16 @@ def page() -> None:
                     cevents = MessageClientEvents()
                     with ui.vstack(classes="w-full max-w-xl"):
                         ui.message("Retry pushes a line", side="end", status="error",
-                                   on_retry=cevents.log.push("retry"))
+                                   on_retry=cevents.log.append("retry"))
                     with ui.hstack(justify="between", align="center"):
                         ui.text("Live log (client-reactive — no refresh)",
                                 color="muted", size="sm")
                         ui.button("Clear", variant="ghost", size="xs",
                                   on_click=cevents.log.clear())
-                    ui.text(ClientExpression(
-                        '($bz.state.MessageClientEvents.default.log || []).join("\\n")'
-                        ' || "(no events yet)"'), color="muted", size="sm",
+                    ui.text(cevents.log.join("\n", empty="(no events yet)"), color="muted", size="sm",
                         classes="font-mono whitespace-pre")
                     emitted_html_block(
                         "Emitted HTML (representative)",
                         serialize_html(ui.message("x", status="error",
-                                                  on_retry=cevents.log.push("retry"))),
+                                                  on_retry=cevents.log.append("retry"))),
                     )

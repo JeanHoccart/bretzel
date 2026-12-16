@@ -72,8 +72,7 @@ TREE_THEME: dict[str, Any] = {
             "focus-visible:ring-(--bz-focus) "
             "hover:bg-hover "
             "data-[selected=true]:bg-(--bz-bg) "
-            "data-[selected=true]:text-(--bz-text) "
-            "data-[selected=true]:font-medium"
+            "data-[selected=true]:text-(--bz-text)"
         ),
         # Disabled row — dimmed, not-allowed cursor, no hover tint. A
         # ``role=treeitem`` div has no native ``disabled`` attribute, so we

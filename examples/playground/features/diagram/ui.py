@@ -17,14 +17,12 @@ written, not against the one just written.
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression
 
 from examples.playground.features.diagram.logic import (
     clear_log,
     log_item_click,
     pick,
     playground_click_handler,
-    server_changed,
 )
 from examples.playground.features.diagram.state import (
     COLORS,
@@ -139,71 +137,53 @@ def server_panel() -> None:
         with control('focus (the centred node)'):
             ui.select(value=state.focus,
                       options=[("", 'None (the whole graph)'),
-                               *[(n.key, n.key) for n in NODES]],
-                      on_change=server_changed)
+                               *[(n.key, n.key) for n in NODES]])
         with control("depth (sauts de voisinage)"):
-            ui.number_input(value=state.depth, min=1, max=4,
-                            on_change=server_changed)
+            ui.number_input(value=state.depth, min=1, max=4)
         with control("direction"):
             ui.select(value=state.direction,
-                      options=[(d, d) for d in DIRECTIONS],
-                      on_change=server_changed)
+                      options=[(d, d) for d in DIRECTIONS])
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("render (a node's content)"):
             ui.select(value=state.render_mode,
                       options=[("default", 'Default (icon + label)'),
-                               ("custom", "card_node (rappel)")],
-                      on_change=server_changed)
+                               ("custom", "card_node (rappel)")])
         with control("on_item_click"):
             ui.select(value=state.click_mode,
                       options=[("none", "None (aucun handler)"),
-                               ("server", "Server callable")],
-                      on_change=server_changed)
+                               ("server", "Server callable")])
         with control('edges (empty → the empty state)'):
-            ui.switch(checked=state.empty, label="graphe vide",
-                      on_change=server_changed)
+            ui.switch(checked=state.empty, label="graphe vide")
         with control("empty_text"):
-            ui.input(value=state.empty_text, placeholder="No graph.",
-                     on_change=server_changed)
+            ui.input(value=state.empty_text, placeholder="No graph.")
         with control("empty_icon"):
-            ui.input(value=state.empty_icon, placeholder="workflow",
-                     on_change=server_changed)
+            ui.input(value=state.empty_icon, placeholder="workflow")
         with control("empty_description"):
             ui.input(value=state.empty_desc,
-                     placeholder='No feature consumes another.',
-                     on_change=server_changed)
+                     placeholder='No feature consumes another.')
         with control("classes"):
-            ui.input(value=state.classes, placeholder="!max-h-64",
-                     on_change=server_changed)
+            ui.input(value=state.classes, placeholder="!max-h-64")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-diagram",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-diagram")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder='Dependencies between features',
-                     on_change=server_changed)
+                     placeholder='Dependencies between features')
         with control("style"):
-            ui.input(value=state.style, placeholder="max-width: 480px",
-                     on_change=server_changed)
+            ui.input(value=state.style, placeholder="max-width: 480px")
         with control('extra_attrs (one per line, key=value)'):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=diagram",
-                        on_change=server_changed)
+                        placeholder="data-test=diagram")
         with control("tooltip"):
-            ui.input(value=state.tooltip, placeholder='The dependency axis',
-                     on_change=server_changed)
+            ui.input(value=state.tooltip, placeholder='The dependency axis')
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", 'True (default)'),
-                               ("off", "False (aucun rendu)")],
-                      on_change=server_changed)
+                               ("off", "False (aucun rendu)")])
 
     ui.divider()
 
@@ -271,10 +251,8 @@ def client_events_panel() -> None:
     # ``$event.detail.key`` is the node's key — the same value a server
     # handler receives (2026-10-29: the click is a ``CustomEvent``
     # ``item_click``; before, this read ``dataset.bzNode`` by hand).
-    clicked = ClientExpression(
-        "new Date().toLocaleTimeString() + ' — ' + $event.detail.key")
     ui.diagram(nodes=NODES, edges=EDGES,
-               on_item_click=events.log.push(clicked))
+               on_item_click=events.log.append("item_click"))
 
     ui.divider()
 
@@ -291,10 +269,7 @@ def client_events_panel() -> None:
     # the WHOLE runtime stops starting, `html.bz-ready` never arrives,
     # and not a single directive on the page works any more. A malformed
     # client expression does not degrade: it switches off.
-    log_text = ClientExpression(
-        "($bz.state.DiagramClientEvents.default.log || []).join('\\n') || "
-            "'(no events yet — click a node above)'"
-    )
+    log_text = events.log.join("\n", empty="(no events yet — click a node above)")
     ui.text(log_text, color="muted", size="sm",
             classes="font-mono whitespace-pre")
 
@@ -303,7 +278,7 @@ def client_events_panel() -> None:
     emitted_html_block(
         "Emitted HTML (item_click client)",
         serialize_html(ui.diagram(edges=[("a", "b")],
-                                  on_item_click=events.log.push(clicked))),
+                                  on_item_click=events.log.append("item_click"))),
     )
 
 

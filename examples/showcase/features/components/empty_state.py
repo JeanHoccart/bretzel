@@ -67,7 +67,7 @@ def live_list() -> None:
                            visible=~done.contains(task)):
                 ui.text(task)
                 ui.button("Done", size="xs", variant="soft", icon_left="check",
-                          on_click=done.push(task))
+                          on_click=done.append(task))
         with ui.empty_state("Nothing left for today", icon="party-popper",
                             size="sm", color="success",
                             description="Enjoy the quiet.",

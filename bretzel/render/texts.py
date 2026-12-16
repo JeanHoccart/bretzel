@@ -151,6 +151,11 @@ DEFAULT_TEXTS: Mapping[str, str] = {
     "message_input.stop": "Stop",
     "message_input.attach": "Attach a file",
     "message_input.voice": "Dictate",
+    "message_input.voice_starting": "One moment…",
+    "message_input.voice_listening": "Listening…",
+    "message_input.voice_refused": "Microphone blocked: allow it in the browser.",
+    "message_input.voice_silent": "Nothing heard.",
+    "message_input.voice_failed": "Dictation unavailable right now.",
     "file_upload.accepted": "Accepted: {types}",
     "file_upload.max_size": "Max size: {size}",
     "file_upload.multiple": "Multiple files allowed",
@@ -190,6 +195,21 @@ DEFAULT_TEXTS: Mapping[str, str] = {
     "datatable.export_csv": "Export CSV",
     "notification.dismiss": "Dismiss notification",
     "notification.undo": "Undo",
+    # A request that failed, said by the runtime (``bridge.js``), which
+    # receives them in the envelope (``protocol.RUNTIME_TEXTS``). ``{status}``
+    # is the HTTP status, filled in the browser. ``unreachable``: no answer
+    # at all (connection refused, network cut), so nothing reached the
+    # server; ``timeout``: the server may still act on it.
+    "request.failed": "Request failed ({status})",
+    "request.unreachable": "Server unreachable: nothing was saved.",
+    "request.timeout": "The server did not answer in time: the change may not be saved.",
+    # A refusal the server explains to the developer (a stale signature,
+    # a page idle too long): the runtime says this one to the user, and
+    # writes the server's own words in the console.
+    "request.refused": "The server refused the request: please reload the page.",
+    # The shell's indicator (``render/shell.offline_html``): the page has
+    # lost its server.
+    "connection.offline": "Offline",
     "datatable.search": "Search…",
     "table.empty": "No data.",
     "diagram.empty": "No graph.",

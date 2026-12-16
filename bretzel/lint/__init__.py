@@ -39,6 +39,7 @@ from bretzel.lint.mode import notes as mode_notes
 from bretzel.lint.redrawn import notes as redrawn_notes
 from bretzel.lint.report import Finding, Report
 from bretzel.lint.rules import STATIC
+from bretzel.lint.shared_view import notes as shared_view_notes
 from bretzel.lint.structure import notes as structure_notes
 
 __all__ = (
@@ -130,10 +131,12 @@ def run(
         for module in found:
             raised = [f for check in selected.values() for f in check(module)]
             report.findings.extend(apply_allowances(module, raised, selected))
+        # Read here, where the corpus's symbols are already resolved.
+        personal = shared_view_notes(found) if rules is None else []
     report.findings.sort(key=lambda f: (f.path.as_posix(), f.line, f.rule))
     # The notes read the corpus as a whole, and belong to a full pass: a
     # gate narrowed to its own rule has no use for them.
     if rules is None:
         report.notes = [*redrawn_notes(found), *structure_notes(found),
-                        *mode_notes(found), *hidden_notes(found)]
+                        *mode_notes(found), *hidden_notes(found), *personal]
     return report

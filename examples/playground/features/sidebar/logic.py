@@ -36,13 +36,6 @@ def clear_log() -> None:
     SidebarEvents().log = []
 
 
-def server_changed(state: SidebarPlayground) -> None:
-    # A typed param → the dispatcher hydrates the changed control's
-    # value into ``state`` (coerced + persisted). The panel reads that
-    # state, so it re-renders on its own.
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():

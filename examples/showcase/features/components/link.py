@@ -25,11 +25,12 @@ def colors() -> None:
 
 
 def in_a_sentence() -> None:
-    with ui.hstack(gap="xs", wrap=True, justify="center"):
-        ui.text("By creating an account you agree to our", color="muted")
+    with ui.text(tag="p", color="muted", align="center"):
+        ui.text("By creating an account you agree to our ")
         ui.link("Terms of Service", href="#", variant="underline")
-        ui.text("and", color="muted")
+        ui.text(" and ")
         ui.link("Privacy Policy", href="#", variant="underline")
+        ui.text(".")
 
 
 def external_and_disabled() -> None:

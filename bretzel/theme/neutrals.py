@@ -55,7 +55,7 @@ NEUTRAL_STEPS: Final[tuple[tuple[str, str, int, str, float], ...]] = (
 )
 #: Not measured: they let through what is beneath, by design.
 FIXED_STEPS: Final[dict[str, str]] = {
-    "backdrop": "color-mix(in srgb, rgb(0 0 0) 50%, transparent)",
+    "backdrop": "color-mix(in srgb, rgb(0 0 0) 30%, transparent)",
     "glass": "color-mix(in srgb, var(--color-surface) 95%, transparent)",
 }
 

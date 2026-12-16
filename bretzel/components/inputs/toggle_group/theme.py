@@ -1,8 +1,9 @@
 """Default themes for :class:`ToggleGroup` and :class:`ToggleButton`.
 
 One visual contract — a segmented bar. A framed rail holds the items
-slightly apart; each selected item is a filled pill in ``color``'s
-solid fill, as every selection of the framework. Natural shape for
+slightly apart; each selected item is a pill laid on the rail, its
+label in ``color`` (a solid pill in ``color``'s fill on the bare
+``ghost``). Natural shape for
 filters, formatting toolbars, multi-select pills: several selected items
 stay separate pills, never one block.
 
@@ -29,8 +30,12 @@ icon-only item is a SQUARE of the height a horizontal item has
 ``variant`` — the frame around the items, named as on ``ui.button``:
 ``surface`` (the default: ``bg-interface``, the neutral border, a
 ``p-0.5`` inset) and ``ghost`` (no background, no border, no inset — a
-rail sitting on its column). The chosen item's filled pill is the same in
-both. Without the frame, an item fills the step's whole height, so a
+rail sitting on its column). On the ``surface`` rail the chosen item is a
+panel-coloured pill LAID on it (``bg-surface`` + a short shadow), the
+way a segmented control reads in current kits; a solid pill in a row of
+filters weighed more than the page's main action. Without the rail
+there is nothing for a pill to lie on, so ``ghost`` keeps the colour's
+solid fill. Without the frame, an item fills the step's whole height, so a
 vertical ``ghost`` item is a square of the step (``*_v_ghost``).
 """
 
@@ -80,21 +85,13 @@ TOGGLE_GROUP_THEME: dict[str, Any] = {
         # - base   : ``text-muted``
         # - hover  : ``text-(--bz-text)`` on an unselected item, a colour
         #   preview of the selection
-        # - active : the colour's solid fill, its label in the colour
-        #   written on it — as a sidebar's active row, a checked box, a
-        #   picked day
+        # - active : the variant's (``selected`` below): a pill laid
+        #   on the rail, or the colour's solid fill without a rail
         "item": (
             "inline-flex shrink-0 items-center justify-center gap-1.5 "
             "rounded-selector font-medium text-muted cursor-pointer "
             "transition-colors duration-200 ease-out "
             "not-disabled:not-data-[selected=true]:hover:text-(--bz-text) "
-            # The fill is ``--bz-solid``, the colour itself — every
-            # selection of the framework says "chosen" the same way. The
-            # palette gives each colour a dark value that reads on the dark
-            # rail (``palette.py``). A faint tint would not read there.
-            # Gate: ``tests/runtime_js/test_a_selection_is_visible.py``.
-            "data-[selected=true]:bg-(--bz-solid) "
-            "data-[selected=true]:text-(--bz-on-solid) "
             "focus-visible:outline-none focus-visible:ring-2 "
             "focus-visible:ring-(--bz-focus) "
             "focus-visible:ring-inset "
@@ -102,9 +99,33 @@ TOGGLE_GROUP_THEME: dict[str, Any] = {
         ),
     },
     "variants": {
-        # The same classes as ``ui.button(variant="surface")``'s box.
         "surface": "bg-interface border-(length:--bz-stroke) border-line p-0.5",
         "ghost": "",
+    },
+    # How an item reads once chosen, per variant — read by hand in
+    # ``ToggleGroup.render()`` and added to every item. On the rail, a
+    # panel-coloured pill LAID on it, edged and labelled in the colour: a
+    # solid pill in a row of filters weighed more than the page's main
+    # action. The edge is what carries the state: white on the grey rail
+    # is 1.14:1, under the 3:1 a state needs (WCAG 1.4.11) — and an item
+    # holding an avatar has no label to colour. Every item keeps a
+    # transparent edge, so choosing one moves nothing.
+    # Without a rail there is nothing to lie on, so ``ghost`` keeps the
+    # colour's solid fill (``--bz-solid``, with a dark value that reads on
+    # a dark column, ``palette.py``).
+    # Gate: ``tests/runtime_js/test_a_selection_is_visible.py``.
+    "selected": {
+        "surface": (
+            "border-(length:--bz-stroke) border-transparent "
+            "data-[selected=true]:border-(--bz-solid) "
+            "data-[selected=true]:bg-surface "
+            "data-[selected=true]:text-(--bz-text) "
+            "data-[selected=true]:shadow-sm"
+        ),
+        "ghost": (
+            "data-[selected=true]:bg-(--bz-solid) "
+            "data-[selected=true]:text-(--bz-on-solid)"
+        ),
     },
     # Sizes scale the root height and the item padding. ``root`` and
     # ``item`` keys per size — read by hand in ``ToggleGroup.render()``

@@ -19,6 +19,7 @@ from dataclasses import dataclass, field, fields
 from operator import attrgetter
 from typing import TYPE_CHECKING, Any
 
+from bretzel.core import TRACKER
 from bretzel.core.identity import IdGenerator
 from bretzel.core.tree import Element
 from bretzel.render.texts import DEFAULT_TEXTS
@@ -346,12 +347,16 @@ class RenderContext:
         component_id: str,
         event: str,
         field: str | None = None,
+        *,
+        messages: bool = False,
     ) -> tuple[str, str, str]:
         """Register a component event handler ; return its wire triplet.
 
         ``field`` is the control's own ``name``: signed into the blob, it
         is the one field its request may write into a state on its own
-        (:func:`bretzel.server.handlers.writable_fields`).
+        (:func:`bretzel.server.handlers.writable_fields`). ``messages``:
+        the handler receives a batch, one call per message
+        (:func:`bretzel.server.handlers.posted_messages`).
 
         Returns ``(action_id, args_blob, sig)`` — the component layer
         turns it into the V3 HTMX attribute set via
@@ -373,7 +378,7 @@ class RenderContext:
 
         # Bound args (from a ``partial``) and the control's own field →
         # base64-JSON blob. Empty string when there is neither.
-        args_blob = encode_args(handler, (field,) if field else ())
+        args_blob = encode_args(handler, (field,) if field else (), messages=messages)
 
         # Pre-sign the (id, args_blob) pair at render time, for this
         # session. No key available (test rigs, plain ``RenderContext``
@@ -428,6 +433,7 @@ class RenderContext:
         action_key = self._action_key()
         if not names or not action_key:
             return None
+        TRACKER.note_session()
         return Element("input", {
             "type": "hidden",
             "name": FIELDS_TOKEN,
@@ -469,13 +475,65 @@ class RenderContext:
 # ───────────────────────────────────────────────────────────────────────────
 
 
-#: The collections a render may add to: every field made empty per
-#: request, so the next one added is covered. Not the action registry, a
-#: record of the handlers met that no one reads on the way out.
-_TRACED = attrgetter(*(
+#: Every list, dict and set of the context: the collections a request
+#: starts empty and grows. Read by name, so the next one added is covered
+#: (``_TRACED``, :func:`forget_drawing`, ``parallel_zones.fork``).
+COLLECTIONS = tuple(
     f.name for f in fields(RenderContext)
-    if f.default_factory in (list, dict, set) and f.name != "action_registry"
-))
+    if f.default_factory in (list, dict, set)
+)
+
+#: The collections a render may add to. Not the action registry, a
+#: record of the handlers met that no one reads on the way out.
+_TRACED = attrgetter(*(name for name in COLLECTIONS if name != "action_registry"))
+
+
+#: What a page that raised still hands over to the page rendered after it
+#: in the same request (:func:`forget_drawing`). Every OTHER collection
+#: of the context is something a page draws, and starts empty again — so
+#: a collection added to the context later is dropped unless named here.
+_HANDED_OVER = frozenset({
+    # Read from the request: the error page answers the same request.
+    "client_state_payload", "form_data", "zone_hashes", "zone_reads",
+    # Owed to the response whatever page it carries. ``auth.login`` has
+    # already revoked, in the store, the session the browser came with:
+    # dropping the new session's cookies would leave the visitor with a
+    # dead one, logged out.
+    "new_cookies", "deleted_cookies",
+    # The middleware writes its own here before any page runs — the page
+    # id of a navigation, which the bridge adopts.
+    "response_headers",
+    "cleanup_callbacks",
+})
+#: The plain values a page sets while it draws, back to their default.
+#: The other plain values describe the request (who, which zones, which
+#: target) and stay.
+_DRAWN_VALUES: Mapping[str, Any] = {
+    "layout": None, "head_title": None, "is_rendering": False,
+}
+
+
+def forget_drawing(ctx: RenderContext) -> None:
+    """Take the request's context back to before a page drew in it: for an
+    error page rendered after a page that raised.
+
+    Reusing the raised page's context as it was drew the error page ON TOP
+    of the half-drawn one: under a layout, two navbars and two
+    ``id="outlet_<layout>"`` — refused in dev, served in prod. The tree,
+    the ids, the layout stack, the title, the head extras, the actions
+    met, the upload limits and the toasts are the raised page's; they go.
+    What it did to the request's identity stays (:data:`_HANDED_OVER`,
+    and the plain values: ``auth.login`` rotated ``session_id``). In
+    place, not on a copy: the middleware applies the cookies and headers
+    of the context it bound. The caller discards the half-written states
+    (``StateRegistry.discard``).
+    """
+    for name in COLLECTIONS:
+        if name not in _HANDED_OVER:
+            setattr(ctx, name, type(getattr(ctx, name))())
+    for name, value in _DRAWN_VALUES.items():
+        setattr(ctx, name, value)
+    ctx.id_generator = IdGenerator()
 
 
 _CURRENT: ContextVar[RenderContext | None] = ContextVar(

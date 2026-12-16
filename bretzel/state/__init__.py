@@ -41,7 +41,6 @@ from bretzel.state.registry import (
 )
 from bretzel.state.scopes.client import (
     ClientBinding,
-    ClientExpression,
     ClientState,
     ReactivityError,
 )
@@ -164,7 +163,6 @@ __all__ = [
     "writes",
     # Client reactivity types — what you annotate and what you compose
     "ClientBinding",
-    "ClientExpression",
     # Client state owned by the framework (the runtime writes it)
     "LiveConnection",
     # The errors a user may want to catch

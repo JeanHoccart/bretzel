@@ -7,7 +7,7 @@ capture the JS actually emitted — that is the anti-rust gain: the example
 shown **is** the real output, not a hand-copied string.
 
 ``ClientExpression`` inherits the whole surface — but it **redefines the
-six mutators to raise**, so reading ``ClientBinding`` alone does not cover
+mutators to raise**, so reading ``ClientBinding`` alone does not cover
 ITS surface: the reading is parameterised by the class, and the operations
 a class refuses do not appear in its card.
 """
@@ -47,7 +47,6 @@ _ALGEBRA_DISPLAY: dict[str, tuple[str, str]] = {
     "__neg__": ("arithmetic", "-x"),
     "__abs__": ("arithmetic", "abs(x)"),
     "__round__": ("arithmetic", "round(x, n)"),
-    "to_fixed": ("arithmetic", "x.to_fixed(n)"),
     "__invert__": ("logic", "~x"),
     "__and__": ("logic", "x & y"),
     "__or__": ("logic", "x | y"),
@@ -56,11 +55,21 @@ _ALGEBRA_DISPLAY: dict[str, tuple[str, str]] = {
     "length": ("list", "x.length()"),
     "contains": ("list", "x.contains(v)"),
     "join": ("list", "x.join(sep)"),
-    "toggle": ("mutation", "x.toggle()"),
+    "__getitem__": ("list", "x[i]  x[a:b]  x[\"key\"]"),
+    "strip": ("text", "x.strip()"),
+    "lower": ("text", "x.lower()"),
+    "upper": ("text", "x.upper()"),
+    "startswith": ("text", "x.startswith(s)"),
+    "endswith": ("text", "x.endswith(s)"),
+    "replace": ("text", "x.replace(a, b)"),
+    "format": ("text", "x.format(\",.2f\")"),
+    "lookup": ("logic", "x.lookup({…}, default)"),
+    "toggle": ("mutation", "x.toggle()  x.toggle(v)"),
     "increment": ("mutation", "x.increment(n)"),
     "decrement": ("mutation", "x.decrement(n)"),
     "set": ("mutation", "x.set(v)"),
-    "push": ("mutation", "x.push(v)"),
+    "append": ("mutation", "x.append(v)"),
+    "remove": ("mutation", "x.remove(v)"),
     "clear": ("mutation", "x.clear()"),
 }
 
@@ -70,20 +79,31 @@ _ALGEBRA_DUNDERS = frozenset(n for n in _ALGEBRA_DISPLAY if n.startswith("__"))
 # ``describe_method_surface`` already drops every dunder absent from
 # ``include_dunders``, so __init__ / __bool__ / __repr__ never reach
 # here.
-_ALGEBRA_SKIP = frozenset({"serialize_path", "binding_path"})
+_ALGEBRA_SKIP = frozenset({"serialize_path", "binding_path", "truth_path"})
 
 _CATEGORY_ORDER = {
     "comparison": 0,
     "arithmetic": 1,
     "logic": 2,
-    "list": 3,
-    "mutation": 4,
-    CATEGORY_UNCLASSIFIED: 5,
+    "text": 3,
+    "list": 4,
+    "mutation": 5,
+    CATEGORY_UNCLASSIFIED: 6,
 }
 
 # The two binary operators whose right-hand side must be a BINDING and
 # not a literal — ``x & 3`` makes no sense, ``x & y`` does.
 _BINARY_ON_BINDINGS = frozenset({"__and__", "__or__"})
+
+#: The operations whose arguments are not a number: the probe's ``3``
+#: would be refused, and a refused operation leaves the card.
+_EXAMPLE_ARGS: dict[str, tuple[object, ...]] = {
+    "startswith": ("Re:",),
+    "endswith": ("?",),
+    "replace": ("-", " "),
+    "lookup": ({"open": "Open", "done": "Closed"}, "?"),
+    "format": (",.2f",),
+}
 
 
 def describe_client_algebra(cls: type | None = None) -> tuple[AlgebraOp, ...]:
@@ -93,8 +113,8 @@ def describe_client_algebra(cls: type | None = None) -> tuple[AlgebraOp, ...]:
     the living documentation displays.
 
     **Passing a subclass returns ITS effective surface, and that is
-    load-bearing.** ``ClientExpression`` inherits the thirty-four
-    operators and **redefines the six mutators to RAISE**
+    load-bearing.** ``ClientExpression`` inherits the
+    operators and **redefines the mutators to RAISE**
     (``ReactivityError``: an expression has no field to write to). A card
     built on the base class therefore announced ``x.toggle()`` with its
     JS, on the one class that refuses it.
@@ -152,8 +172,8 @@ def _probes(cls: type) -> tuple[object, object]:
     """
     try:
         return (
-            cls(class_name="State", instance_key="default", field_name="x", value=0),
-            cls(class_name="State", instance_key="default", field_name="y", value=0),
+            cls(class_name="State", instance_key="default", field_name="x", value=None),
+            cls(class_name="State", instance_key="default", field_name="y", value=None),
         )
     except TypeError:
         return cls("$bz.state.State.default.x"), cls("$bz.state.State.default.y")
@@ -188,7 +208,9 @@ def _probe_js(probe: object, other: object, name: str) -> tuple[str | None, bool
                 inspect.Parameter.POSITIONAL_OR_KEYWORD,
             )
         ]
-        if not required:
+        if name in _EXAMPLE_ARGS:
+            result = method(*_EXAMPLE_ARGS[name])
+        elif not required:
             result = method()
         elif len(required) == 1:
             result = method(other if name in _BINARY_ON_BINDINGS else 3)

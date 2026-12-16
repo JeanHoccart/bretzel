@@ -48,7 +48,7 @@ def accueil() -> None:
     # un champ que le jeton du formulaire déclare.
     with ui.form(on_submit=deposer):
         ui.file_upload(name="pieces", multiple=True)
-        ui.input(name="note")
+        ui.input(name="note", attrs={"aria-label": "Note"})
 
 
 _app.include(accueil)

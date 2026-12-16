@@ -45,3 +45,7 @@ class Reschedule(EventPayload):
     #: base reads them, so the handler receives ``datetime`` objects.
     start: datetime | None = None
     end: datetime | None = None
+    #: The id of the column it was dropped in, with ``resources=`` — a
+    #: card moved to another person's column is reassigned. ``""``
+    #: without resources.
+    resource: str = ""

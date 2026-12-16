@@ -67,6 +67,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, ClassVar
 
 from bretzel.components.base import (
@@ -77,6 +78,7 @@ from bretzel.components.base import (
     reactive_prop,
     reject_component,
 )
+from bretzel.components.base.container import HIDDEN_BELOW
 from bretzel.components.base.events import item_action_attrs
 from bretzel.components.base.field_wiring import activate_keydown
 from bretzel.components.data.table.theme import TABLE_THEME
@@ -139,6 +141,12 @@ class Column:
     - ``render`` is an optional callback ``(value, row) -> Any`` that
       returns a Component / Node / string to render in the cell. When
       omitted the raw value is shown via ``str()``.
+    - ``hide_below`` hides the column — header and cells — when the
+      table has less room than that many px: a column that gives way when
+      a panel opens beside the list, or on a phone. Decided in the browser
+      (a container query on the table), so no state is read for it and no
+      request redraws the table. One of the widths of
+      ``base/container.HIDDEN_BELOW`` (240 … 1536).
     - ``sortable`` turns the header into a sort control.
     - ``filter`` adds a per-value narrowing popover : ``True`` derives
       the tick-list from the rows (list tier only — with a ``rows=``
@@ -162,8 +170,14 @@ class Column:
     render: Callable[[Any, Any], Any] | None = field(default=None)
     sortable: bool = False
     filter: bool | tuple[str, ...] = False
+    hide_below: int | None = None
 
     def __post_init__(self) -> None:
+        if self.hide_below is not None and self.hide_below not in HIDDEN_BELOW:
+            raise ComponentUsageError(
+                f"ui.column({self.key!r}, hide_below={self.hide_below!r}): not a width "
+                f"Bretzel hides at. Known widths (px): {', '.join(map(str, HIDDEN_BELOW))}."
+            )
         reject_component(
             self.label,
             owner="ui.column",
@@ -180,6 +194,8 @@ class Column:
         )
 
 
+
+
 # Convenience factory exposed as ``ui.column(...)`` so user code
 # doesn't need a separate import.
 def column(
@@ -191,6 +207,7 @@ def column(
     render: Callable[[Any, Any], Any] | None = None,
     sortable: bool = False,
     filter: bool | Sequence[str] = False,
+    hide_below: int | None = None,
 ) -> Column:
     """Build a :class:`Column` — sugar so users can do ``ui.column(...)``
     instead of importing the dataclass.
@@ -205,6 +222,7 @@ def column(
         sortable=sortable,
         # Frozen + slots : the domain has to be hashable like the rest.
         filter=tuple(filter) if isinstance(filter, (list, tuple)) else filter,
+        hide_below=hide_below,
     )
 
 
@@ -432,6 +450,8 @@ class Table(Component):
             col_attrs: dict[str, Any] = {}
             if col.width:
                 col_attrs["style"] = f"width: {col.width}"
+            if col.hide_below is not None:
+                col_attrs["class"] = HIDDEN_BELOW[col.hide_below]
             col_nodes.append(
                 Element(tag="col", attrs=col_attrs, children=())
             )
@@ -455,6 +475,16 @@ class Table(Component):
         head_cls = _slot_classes("head_cell")
         body_cls = _slot_classes("cell")
 
+        # Each column's classes, its ``hide_below`` with them, composed
+        # once for all its cells.
+        def _per_column(by_align: dict[str, str]) -> dict[int, str]:
+            return {id(col): by_align[col.align] if col.hide_below is None
+                    else f"{by_align[col.align]} {HIDDEN_BELOW[col.hide_below]}"
+                    for col in self._columns}
+
+        head_of = _per_column(head_cls)
+        cell_of = _per_column(body_cls)
+
         # ── Head row ────────────────────────────────────────────────
         head_cells: list[Node] = []
         for col in self._columns:
@@ -470,7 +500,7 @@ class Table(Component):
             head_cells.append(
                 Element(
                     tag="th",
-                    attrs={"class": head_cls[col.align], "scope": "col"},
+                    attrs={"class": head_of[id(col)], "scope": "col"},
                     children=children,
                 )
             )
@@ -498,14 +528,18 @@ class Table(Component):
             row_iter = (
                 each(self._rows, key=self._row_key) if keyed else self._rows
             )
-            # A keyed row whose inputs did not move is taken back as its
-            # last render in this session gave it (``render/row_memo.py``):
-            # what the row depends on beyond itself and the state it reads.
+            # A cell of a keyed row whose inputs did not move is taken back
+            # as its last render in this session gave it
+            # (``render/row_memo.py``), kept by the print of its column and
+            # class: a table that shows other columns takes back the cells
+            # of those it still shows.
             ctx = current_context()
-            memo_base = (
-                (columns_print(self._columns), tuple(sorted(body_cls.items())), ctx.lang)
-                if keyed and self.id else None
-            )
+            memo_on = keyed and bool(self.id)
+            cell_prints = [
+                None if (shown := columns_print([col])) is None
+                else f"{shown}\0{cell_of[id(col)]}"
+                for col in self._columns
+            ] if memo_on else []
             # …and the table pushes ITS own identity above the rows'.
             # Without that segment, a component born in a cell's
             # ``render=`` has NO parent on the stack (it is built during
@@ -520,6 +554,14 @@ class Table(Component):
             # instead of merged. Guarded by ``test_no_duplicate_bz_id.py``.
             # The state values the rows read, read once for the table.
             memo_values: dict[tuple[type, str], str] = {}
+
+            def build(row: Any, col: Column) -> Node:
+                return Element(
+                    tag="td",
+                    attrs={"class": cell_of[id(col)]},
+                    children=self._render_cell(self._resolve_cell(row, col), row, col),
+                )
+
             with key_segment(self.id):
                 for index, row in enumerate(row_iter):
                     # A row is named by ITS key, so only a keyed table
@@ -530,21 +572,14 @@ class Table(Component):
                     rkey = current_iteration_key() if keyed else None
                     row_id = f"{self.id}__row_{rkey}" if self.id and rkey is not None else None
 
-                    def build(row: Any = row) -> tuple[Node, ...]:
-                        return tuple(
-                            Element(
-                                tag="td",
-                                attrs={"class": body_cls[col.align]},
-                                children=self._render_cell(self._resolve_cell(row, col), row, col),
-                            )
-                            for col in self._columns
-                        )
-
-                    cells = (
-                        row_cells(ctx, row_id, (print_of(row), *memo_base), build,
-                                  memo_values)
-                        if memo_base is not None and row_id is not None else build()
-                    )
+                    if row_id is not None:
+                        cells = row_cells(
+                            ctx, row_id, (print_of(row), ctx.lang),
+                            [(shown, partial(build, row, col))
+                             for shown, col in zip(cell_prints, self._columns, strict=True)],
+                            memo_values)
+                    else:
+                        cells = tuple(build(row, col) for col in self._columns)
                     row_attrs: dict[str, Any] = {
                         "class": slots.get("row", "")
                     }
@@ -598,6 +633,9 @@ class Table(Component):
         # the slot ONLY (a manual append would double the user classes).
         attrs = self.emit_attrs()
         attrs["class"] = slots.get("root", "")
+        if any(col.hide_below is not None for col in self._columns):
+            # What the columns' ``hide_below`` measure.
+            attrs["class"] = f"{attrs['class']} @container".strip()
 
         return Element(tag=self._tag, attrs=attrs, children=(table_el,))
 

@@ -8,10 +8,12 @@ visual identity — a joined-button bar (no variant axis).
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
-
-from examples.playground.features.inspection import control, emitted_html_block
-
+from bretzel.state import ClientState, PageState, field
+from examples.playground.features.inspection import (
+    client_handler,
+    control,
+    emitted_html_block,
+)
 
 PATH = "/toggle_group"
 
@@ -97,17 +99,8 @@ def clear_log() -> None:
     state.log = []
 
 
-def server_changed(state: ToggleGroupPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 def playground_change_handler(value: str = "") -> None:
     log(f"playground-server-change(value={value!r})")
-
-
-_CLIENT_CHANGE_EXPR = "$el.classList.toggle('ring-4')"
 
 
 # ── Helpers ─────────────────────────────────────────────────────────────
@@ -151,10 +144,10 @@ def build_preview(state: ToggleGroupPlayground):
     if state.on_change_mode == "server":
         kwargs["on_change"] = playground_change_handler
     elif state.on_change_mode == "client":
-        kwargs["on_change"] = _CLIENT_CHANGE_EXPR
+        kwargs["on_change"] = client_handler()
     elif state.on_change_mode == "both":
         kwargs["on_change"] = [playground_change_handler,
-                               _CLIENT_CHANGE_EXPR]
+                               client_handler()]
     if state.type == "multiple" and isinstance(kwargs.get("value"), str):
         kwargs["value"] = [kwargs["value"]] if kwargs["value"] else []
     kwargs["name"] = state.name or "preview"
@@ -175,60 +168,47 @@ def server_panel() -> None:
         with control("value"):
             ui.select(value=state.value,
                       options=[(v, v.title())
-                               for v in ("all", "active", "done")],
-                      on_change=server_changed)
+                               for v in ("all", "active", "done")])
         with control("type"):
             ui.select(value=state.type,
-                      options=[(t, t) for t in TYPES],
-                      on_change=server_changed)
+                      options=[(t, t) for t in TYPES])
         with control("name (hidden input key)"):
-            ui.input(value=state.name, placeholder="preview",
-                     on_change=server_changed)
+            ui.input(value=state.name, placeholder="preview")
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("disabled (whole group)"):
-            ui.switch(checked=state.disabled, on_change=server_changed)
+            ui.switch(checked=state.disabled)
         with control("classes"):
-            ui.input(value=state.classes, placeholder="!w-full",
-                     on_change=server_changed)
+            ui.input(value=state.classes, placeholder="!w-full")
         with control("id"):
             ui.input(value=state.custom_id,
-                     placeholder="filter-toggle",
-                     on_change=server_changed)
+                     placeholder="filter-toggle")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Filter status",
-                     on_change=server_changed)
+                     placeholder="Filter status")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="margin-top: 4px",
-                     on_change=server_changed)
+                     placeholder="margin-top: 4px")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=toggle-group",
-                        on_change=server_changed)
+                        placeholder="data-test=toggle-group")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Filter the table",
-                     on_change=server_changed)
+                     placeholder="Filter the table")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
         with control("on_change mode"):
             ui.select(value=state.on_change_mode,
                       options=[("none",   "None (no handler)"),
                                ("server", "Server callable"),
                                ("client", "Client string"),
-                               ("both",   "Both (list)")],
-                      on_change=server_changed)
+                               ("both",   "Both (list)")])
 
     ui.divider()
 
@@ -824,11 +804,7 @@ def page() -> None:
                                    gap="md"):
                         ui.text("Current picks (live) :",
                                 color="muted", size="sm")
-                        live = ClientExpression(
-                            "JSON.stringify("
-                            "$bz.state.ToggleGroupMultiClient.default.picks"
-                            " || [])"
-                        )
+                        live = multi.picks.join(", ")
                         ui.text(live, classes="font-mono")
                     gm = ui.toggle_group(
                         value=multi.picks,
@@ -884,16 +860,15 @@ def page() -> None:
                     # ``change`` bubbles from the hidden input ; the
                     # bound value is its ``.value`` property at that
                     # moment.
-                    _new_value = ClientExpression("$event.target.value")
                     cstate = ToggleGroupClient(key="client_events")
                     ui.toggle_group(
                         value=cstate.value,
                         options=[("a", "Option A"),
                                  ("b", "Option B"),
                                  ("c", "Option C")],
-                        on_change=cevents.log.push(_new_value),
-                        on_focus=cevents.log.push("focus"),
-                        on_blur=cevents.log.push("blur"),
+                        on_change=cevents.log.append("change"),
+                        on_focus=cevents.log.append("focus"),
+                        on_blur=cevents.log.append("blur"),
                     )
 
                     ui.divider()
@@ -906,10 +881,7 @@ def page() -> None:
 
                     ui.divider()
 
-                    log_text = ClientExpression(
-                        '($bz.state.ToggleGroupClientEvents.default.log'
-                        ' || []).join("\\n") || "(no events yet)"'
-                    )
+                    log_text = cevents.log.join("\n", empty="(no events yet)")
                     ui.text(log_text,
                             color="muted", size="sm",
                             classes="font-mono whitespace-pre")
@@ -920,7 +892,7 @@ def page() -> None:
                         name="client_events_preview",
                         value="a",
                         options=[("a", "A"), ("b", "B")],
-                        on_change=cevents.log.push(_new_value),
+                        on_change=cevents.log.append("change"),
                     )
                     emitted_html_block(
                         "Emitted HTML — the ``change`` handler on the hidden input ; "

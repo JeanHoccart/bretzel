@@ -14,7 +14,7 @@ import pytest
 
 from bretzel.components.base import ComponentUsageError
 from bretzel.components.base.testing import render_isolated
-from bretzel.components.navigation.sidebar import Sidebar, SidebarTrigger
+from bretzel.components.navigation.sidebar import Sidebar, SidebarTitle, SidebarTrigger
 from bretzel.core.serialize import serialize
 
 
@@ -41,6 +41,28 @@ class TestRender:
             sidebar = Sidebar(collapsible="overlay")
             html = serialize(SidebarTrigger(sidebar).render())
         assert 'aria-label="Toggle sidebar"' in html
+
+    def test_its_label_names_it_and_not_the_rail_toggle(self) -> None:
+        """``label=`` renomme CE bouton ; la bascule du rail garde le texte de l'app."""
+        with render_isolated():
+            sidebar = Sidebar(collapsible="rail")
+            with sidebar:
+                SidebarTitle("Desk")
+            trigger = SidebarTrigger(sidebar, label="Menu")
+            mine = serialize(trigger.render())
+            rail = serialize(sidebar.render())
+        assert 'aria-label="Menu"' in mine
+        assert "Toggle sidebar" not in mine
+        assert 'aria-label="Toggle sidebar"' in rail
+        assert 'aria-label="Menu"' not in rail
+
+    @pytest.mark.parametrize("label", ["", "   "])
+    def test_a_blank_label_is_refused(self, label: str) -> None:
+        """Un bouton-icône sans nom : le lecteur d'écran dirait « bouton »."""
+        with render_isolated():
+            sidebar = Sidebar(collapsible="overlay")
+            with pytest.raises(ComponentUsageError, match="label="):
+                SidebarTrigger(sidebar, label=label)
 
     def test_the_glyph_says_what_it_opens(self) -> None:
         """``panel-left`` par défaut — le glyphe « barre latérale »."""

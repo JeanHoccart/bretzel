@@ -241,7 +241,7 @@ class BretzelConfig:
 
     # What the APP adds — Bretzel already computes what it owes itself
     # (its inline script fingerprints, ``'unsafe-eval'``, the icon API
-    # hosts, its assets' origins depending on whether vendoring has
+    # hosts, its assets' origins depending on whether fetching has
     # happened or not).
     #
     #     Bretzel(csp=True, csp_sources={
@@ -331,6 +331,11 @@ class BretzelConfig:
     # Turning it off is a legitimate aesthetic choice: an app with its
     # own loading chrome would have two.
     nav_progress: bool = True
+
+    # The OFFLINE indicator (``LiveConnection.offline``), on by default for
+    # the same reason: no placement to decide. An app with its own sign
+    # turns this one off and binds ``visible=LiveConnection().offline``.
+    offline_indicator: bool = True
 
     # ── PWA ───────────────────────────────────────────────────────────
     #: The installability declaration. ``None`` → no manifest route, no

@@ -57,6 +57,7 @@ from typing import Any, ClassVar
 
 from bretzel.components.base import Component, ComponentUsageError, reactive_prop
 from bretzel.components.base.arguments import reject_sealed
+from bretzel.components.base.class_composition import merge_app_classes
 from bretzel.components.base.composition import unwrap_transparent
 from bretzel.components.base.field_wiring import hidden_carrier_attrs, relocate_handlers
 from bretzel.components.base.focus import FocusCommands
@@ -260,18 +261,25 @@ class ToggleGroup(ChoiceCommands, FocusCommands, Component):
         buttons: list[Element] = []
         item_values: list[str] = []
         vertical = self._reactive_values.get("orientation") == "vertical"
-        item_class = self.compose_class("item")
+        variant = self._reactive_values.get("variant") or "surface"
+        selected_class = self._resolved_theme().get("selected", {}).get(variant, "")
+        # The chosen look goes in BEFORE the app's ``slots={"item": …}``,
+        # which stays last and wins.
+        item_class = self.slot_class("item", selected_class)
         if vertical:
             # The row's ``h-full px-*`` would stretch a column item to the
             # whole group: the item carries its own size instead
             # (``square_v`` / ``row_v``, theme docstring).
             bare_item = self.compose_class("item", apply_variant_size_modifiers=False)
+            addition = self._slot_addition("item")
             size_row = self._size_row() or {}
             # Without the frame, an item fills the whole step.
-            suffix = "_ghost" if self._reactive_values.get("variant") == "ghost" else ""
+            suffix = "_ghost" if variant == "ghost" else ""
+
             vertical_class = {
-                True: f"{bare_item} {size_row.get('square_v' + suffix, '')}".strip(),
-                False: f"{bare_item} {size_row.get('row_v' + suffix, '')}".strip(),
+                square: merge_app_classes(" ".join(filter(None, (
+                    bare_item, selected_class, size_row.get(shape + suffix, "")))), addition)
+                for square, shape in ((True, "square_v"), (False, "row_v"))
             }
 
         # Group-level ``disabled`` resolution — same dual-stream as
@@ -427,7 +435,7 @@ class ToggleGroup(ChoiceCommands, FocusCommands, Component):
             root_class = self.slot_class(
                 "vertical",
                 self.compose_class("root", apply_variant_size_modifiers=False),
-                variants.get(self._reactive_values.get("variant") or "surface", ""),
+                variants.get(variant, ""),
             )
         else:
             root_class = self.slot_class("horizontal", self.compose_class("root"))
@@ -449,6 +457,11 @@ class ToggleGroup(ChoiceCommands, FocusCommands, Component):
 
 class ToggleButton(Component):
     """One item inside a :class:`ToggleGroup`."""
+
+    #: The element is not the caller's to choose (``tag=`` refused).
+    REFUSED_PROPS: ClassVar[dict[str, str]] = {
+        "tag": "the group draws each item as one of its buttons.",
+    }
 
     THEME_KEY: ClassVar[str] = "toggle_button"
     DEFAULT_TAG: ClassVar[str] = "button"

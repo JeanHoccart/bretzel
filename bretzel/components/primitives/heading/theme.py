@@ -40,11 +40,11 @@ HEADING_THEME: dict[str, Any] = {
     # large by default, level 6 reads inline-paragraph size. Override
     # by passing ``size=`` explicitly.
     "level_sizes": {
-        1: "4xl",
-        2: "3xl",
-        3: "2xl",
-        4: "xl",
-        5: "lg",
-        6: "md",
+        1: "2xl",
+        2: "xl",
+        3: "lg",
+        4: "md",
+        5: "md",
+        6: "sm",
     },
 }

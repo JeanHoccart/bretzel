@@ -191,7 +191,10 @@
                     if (points[at]) points[at].dispatchEvent(new MouseEvent('click', { bubbles: true }));
                     if (k === ' ') event.preventDefault();
                     return;
-                } else if (k === 'Escape') { this.unkey(event); return; }
+                } else if (k === 'Escape') {
+                    if (this.kbd >= 0) event.preventDefault();
+                    this.unkey(event); return;
+                }
                 else return;
                 event.preventDefault();
                 if (points[this.kbd]) points[this.kbd].dispatchEvent(new MouseEvent('mouseleave'));

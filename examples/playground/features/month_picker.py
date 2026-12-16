@@ -9,8 +9,12 @@ import datetime as dt
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
-from examples.playground.features.inspection import control, emitted_html_block
+from bretzel.state import ClientState, PageState, field
+from examples.playground.features.inspection import (
+    client_handler,
+    control,
+    emitted_html_block,
+)
 
 PATH = "/month_picker"
 
@@ -83,16 +87,8 @@ def clear_log() -> None:
     state.log = []
 
 
-def server_changed(state: MonthPickerPlayground) -> None:
-    # A typed param -> the dispatcher hydrates the changed control's value.
-    pass
-
-
 def playground_change_handler(value: str = "") -> None:
     log(f"playground-server-change(value={value!r})")
-
-
-_CLIENT_CHANGE_EXPR = "$el.classList.toggle('ring-4')"
 
 
 def parse_extra_attrs(blob: str) -> dict:
@@ -142,10 +138,10 @@ def build_preview(state: MonthPickerPlayground) -> dict:
     if state.on_change_mode == "server":
         kwargs["on_change"] = playground_change_handler
     elif state.on_change_mode == "client":
-        kwargs["on_change"] = _CLIENT_CHANGE_EXPR
+        kwargs["on_change"] = client_handler()
     elif state.on_change_mode == "both":
         kwargs["on_change"] = [playground_change_handler,
-                               _CLIENT_CHANGE_EXPR]
+                               client_handler()]
     return kwargs
 
 
@@ -154,61 +150,49 @@ def server_panel() -> None:
     state = MonthPickerPlayground()
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("value"):
-            ui.input(value=state.value, placeholder=SEED,
-                     on_change=server_changed)
+            ui.input(value=state.value, placeholder=SEED)
         with control("min"):
-            ui.input(value=state.minimum, placeholder="2026-03",
-                     on_change=server_changed)
+            ui.input(value=state.minimum, placeholder="2026-03")
         with control("max"):
-            ui.input(value=state.maximum, placeholder="2026-12",
-                     on_change=server_changed)
+            ui.input(value=state.maximum, placeholder="2026-12")
         with control("placeholder"):
-            ui.input(value=state.placeholder, on_change=server_changed)
+            ui.input(value=state.placeholder)
         with control("color"):
-            ui.select(value=state.color, options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+            ui.select(value=state.color, options=[(c, c) for c in COLORS])
         with control("size"):
-            ui.select(value=state.size, options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+            ui.select(value=state.size, options=[(s, s) for s in SIZES])
         with control("disabled"):
-            ui.switch(checked=state.disabled, on_change=server_changed)
+            ui.switch(checked=state.disabled)
         with control("required"):
-            ui.switch(checked=state.required, on_change=server_changed)
+            ui.switch(checked=state.required)
         with control("clearable"):
-            ui.switch(checked=state.clearable, on_change=server_changed)
+            ui.switch(checked=state.clearable)
         with control("close_on_pick"):
-            ui.switch(checked=state.close_on_pick, on_change=server_changed)
+            ui.switch(checked=state.close_on_pick)
         with control("name (overrides autoname)"):
-            ui.input(value=state.name, placeholder="periode",
-                     on_change=server_changed)
+            ui.input(value=state.name, placeholder="periode")
         with control("classes"):
-            ui.input(value=state.classes, placeholder="!max-w-xs",
-                     on_change=server_changed)
+            ui.input(value=state.classes, placeholder="!max-w-xs")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-picker",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-picker")
         with control("aria-label"):
-            ui.input(value=state.aria_label, on_change=server_changed)
+            ui.input(value=state.aria_label)
         with control("style"):
-            ui.input(value=state.style, placeholder="max-width: 220px",
-                     on_change=server_changed)
+            ui.input(value=state.style, placeholder="max-width: 220px")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=picker",
-                        on_change=server_changed)
+                        placeholder="data-test=picker")
         with control("tooltip"):
-            ui.input(value=state.tooltip, on_change=server_changed)
+            ui.input(value=state.tooltip)
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
         with control("on_change mode"):
             ui.select(value=state.on_change_mode,
                       options=[("none", "None"), ("server", "Server callable"),
                                ("client", "Client string"),
-                               ("both", "Both (list)")],
-                      on_change=server_changed)
+                               ("both", "Both (list)")])
 
     ui.divider()
     kwargs = build_preview(state)
@@ -396,11 +380,7 @@ def page() -> None:
                                disabled=client.locked)
                 with control("miroir"):
                     ui.text(
-                        ClientExpression(
-                            "'value: ' + "
-                            "($bz.state.MonthPickerClient.default.picked "
-                            "|| '(empty)')"
-                        ),
+                        "value: " + (client.picked | "(empty)"),
                         color="muted", size="sm",
                         classes="font-mono",
                     )
@@ -469,10 +449,7 @@ def page() -> None:
                     with ui.hstack(gap="md", align="center"):
                         ui.month_picker(value=lie.picked)
                         ui.text(
-                            ClientExpression(
-                                "'Valeur : ' + ($bz.state.MonthPickerClient"
-                                ".ext_binding.picked || '(aucune)')"
-                            ),
+                            "Valeur : " + (lie.picked | "(aucune)"),
                             color="muted", size="sm", classes="font-mono",
                         )
 
@@ -497,19 +474,15 @@ def page() -> None:
                         ui.button("Clear", size="xs", variant="ghost",
                                   on_click=m3.clear())
                         ui.text(
-                            ClientExpression(
-                                "'Store : ' + ($bz.state.MonthPickerClient"
-                                ".ext_both.picked || '(empty)')"
-                            ),
+                            "Store : " + (deux.picked | "(empty)"),
                             color="muted", size="sm", classes="font-mono",
                         )
 
             ui.heading("Client events", level=2)
             ui.text('change wired to a client expression. Zero network.', color="muted", size="sm")
             cevents = MonthPickerClientEvents()
-            _new = ClientExpression("$event.target.value")
             with ui.flex(classes="max-w-xs"):
-                ui.month_picker(value=SEED, on_change=cevents.log.push(_new))
+                ui.month_picker(value=SEED, on_change=cevents.log.append("change"))
             ui.divider()
             with ui.hstack(justify="between", align="center"):
                 ui.text("Live log (client-reactive)",
@@ -518,10 +491,7 @@ def page() -> None:
                           on_click=cevents.log.clear())
             ui.divider()
             ui.text(
-                ClientExpression(
-                    "($bz.state.MonthPickerClientEvents.default.log"
-                    " || []).join(String.fromCharCode(10)) || '(no events yet)'"
-                ),
+                cevents.log.join("\n", empty="(no events yet)"),
                 color="muted", size="sm",
                 classes="font-mono whitespace-pre",
             )
@@ -530,6 +500,6 @@ def page() -> None:
                 'Emitted HTML - the bz-on:change handler lives on the '
                     'hidden input, the only carrier with a name and a value.',
                 serialize_html(
-                    ui.month_picker(value=SEED, on_change=cevents.log.push(_new))
+                    ui.month_picker(value=SEED, on_change=cevents.log.append("change"))
                 ),
             )

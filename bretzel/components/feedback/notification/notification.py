@@ -152,17 +152,18 @@ def notification(
 def _handlers(on_action: Any) -> list[Any]:
     """``on_action`` as any ``on_*`` takes it: one server handler at most
     (the button posts once), client expressions around it."""
-    from bretzel.components.base.events import HandlerError
+    from bretzel.components.base.events import HandlerError, refuse_raw_script
 
     if on_action is None:
         return []
     handlers = list(on_action) if isinstance(on_action, (list, tuple)) else [on_action]
     for one in handlers:
+        refuse_raw_script("ui.notification", "on_action", one)
         if not (isinstance(one, str) or callable(one)):
             raise HandlerError(
                 f"ui.notification(on_action=) received {type(one).__name__}. Expected: "
-                "a module-level callable (server action), a string (client "
-                "expression), or a list of both."
+                "a module-level callable (server action), a client action, "
+                "or a list of both."
             )
     if sum(1 for one in handlers if not isinstance(one, str)) > 1:
         raise HandlerError(
@@ -207,6 +208,26 @@ def _js_object_literal(obj: dict[str, str]) -> str:
     return "{" + ",".join(parts) + "}"
 
 
+#: The icon set of the toasts: the variant icons (``icons`` of the theme)
+#: and the close button are names in it.
+_ICON_SET = "lucide"
+_DISMISS_ICON = f"{_ICON_SET}:x"
+
+
+def _runtime_glyphs(theme: dict) -> tuple[str, ...]:
+    return (f"{_ICON_SET}:{theme['icons']['error']}", _DISMISS_ICON)
+
+
+#: The glyphs of a toast the RUNTIME shows on its own — an action that
+#: failed, the server cut off (``bridge.js``, ``requestFailed``): its
+#: variant's icon and the close button. Every full page carries their data
+#: (``render/icons.py``), so the toast draws them with no request: at that
+#: moment there is no network to fetch them from. The module's theme, as
+#: :func:`skeleton_html` reads it: the toaster is built outside any
+#: component, so no app theme resolves for it.
+RUNTIME_GLYPHS: tuple[str, ...] = _runtime_glyphs(NOTIFICATION_THEME)
+
+
 def skeleton_html() -> str:
     """Build the empty toaster skeleton injected into ``<body>`` once
     per page render.
@@ -246,7 +267,7 @@ def skeleton_html() -> str:
         },
         children=(Element(
             tag="iconify-icon",
-            attrs={"icon": "lucide:x", "style": "font-size: 1rem"},
+            attrs={"icon": _DISMISS_ICON, "style": "font-size: 1rem"},
             children=(),
         ),),
     ))
@@ -276,7 +297,7 @@ def skeleton_html() -> str:
             f'<iconify-icon class="{slots["icon"]}" '
             f'bz-show="t.icon" '
             f'bz-class="({accent_map})[t.variant]" '
-            f"bz-attr:icon=\"'lucide:' + t.icon\" "
+            f"bz-attr:icon=\"'{_ICON_SET}:' + t.icon\" "
             f'style="font-size: 1.25rem"></iconify-icon>'
             # Content : optional title + message
             f'<div class="{slots["content"]}">'

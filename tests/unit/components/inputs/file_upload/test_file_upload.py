@@ -419,12 +419,10 @@ class TestRemoveButtonStyling:
         assert "-right-2" in html
 
     def test_remove_button_solid_not_transparent(self) -> None:
-        # 2026 pattern : solid background (bg-text → opaque on any
-        # background colour). Transparent + shadow was illegible on
-        # photos.
+        # An opaque background: a transparent × over a photo was
+        # illegible. The panel's own colour, fully opaque, with its rim.
         html = _render()
-        # bg-text is fully opaque ; no /90 modifier.
-        assert "bg-text " in html or 'bg-text\"' in html
+        assert "rounded-full bg-surface text-muted" in html
 
 
 # ───────────────────────────────────────────────────────────────────

@@ -82,6 +82,7 @@ from bretzel.core.tree import TextNode as TextNode
 from bretzel.render import text
 from bretzel.render.context import maybe_current_context
 from bretzel.runtime.protocol import BZ_ATTR_PREFIX
+from bretzel.state.scopes.client import ClientAction
 
 
 def _icon_name(icon: Any) -> str | None:
@@ -613,6 +614,11 @@ class SidebarTrigger(Component):
     #: The density of the bar it sits in — a compact top bar wants
     #: ``sm``. It is the only axis that varies WITHIN one app.
     size: str = reactive_prop(default="md", emit_attr=False)
+    #: Its accessible name. By default the app's ``texts["sidebar.toggle"]``,
+    #: the one the rail's own toggle says too; a trigger that says
+    #: something else — « Menu » in a phone's top bar — names itself here
+    #: without renaming the rail's toggle.
+    label: str | None = reactive_prop(default=None, emit_attr=False)
 
     # Two axes cut on the opinionation rule's decisive test: "would we
     # have this component in two shapes in the SAME app?". No — an app
@@ -621,6 +627,10 @@ class SidebarTrigger(Component):
     # real and measurable: apps write ``menu`` as often as
     # ``panel-left``.
     REFUSED_PROPS: ClassVar[dict[str, str]] = {
+        "tag": (
+            "it is the button that opens the side bar. Another element is "
+            "another control: `ui.icon_button(…, on_click=sb.toggle())`."
+        ),
         "variant": (
             "the button's look is decided once per app, along with the "
             "rest of its top bar: it is a theme decision."
@@ -638,11 +648,18 @@ class SidebarTrigger(Component):
         # where it was placed. Hence ``Sidebar`` and not ``Component``.
         sidebar: Sidebar | None = None,
         *,
+        label: str | None = None,
         icon: str | Component | None = None,
         size: str | None = None,
         **kwargs: Any,
     ) -> None:
-        super().__init__(icon=icon, size=size, **kwargs)
+        if label is not None and (not isinstance(label, str) or not label.strip()):
+            raise ComponentUsageError(
+                "ui.sidebar_trigger(label=…) is the button's accessible name: "
+                "a non-empty string, `label=\"Menu\"`. Leave it out to keep the "
+                "app's `texts[\"sidebar.toggle\"]`."
+            )
+        super().__init__(label=label, icon=icon, size=size, **kwargs)
         self._sidebar: Any = None
         #: The fallback: aim at the stable marker and resolve at CLICK
         #: time. Replaced by the command by id as soon as a bar is known.
@@ -679,7 +696,7 @@ class SidebarTrigger(Component):
             variant="ghost",
             size=self._reactive_values.get("size") or "md",
             color="muted",
-            aria_label=text("sidebar.toggle"),
+            aria_label=self._reactive_values.get("label") or text("sidebar.toggle"),
             on_click=self._command,
         )
         Component._detach_from_parent(button)
@@ -917,7 +934,7 @@ class SidebarTitle(Component):
             size="md",
             color="muted",
             aria_label=text("sidebar.toggle"),
-            on_click=(
+            on_click=ClientAction(
                 "$el.dispatchEvent(new CustomEvent("
                 "'bz-toggle', {bubbles: true}))"
             ),

@@ -21,10 +21,6 @@ Input-specific points :
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression
-
-from examples.playground.features.inspection import control, emitted_html_block
-
 from examples.playground.features.input.logic import (
     clear_log,
     log_blur,
@@ -34,7 +30,6 @@ from examples.playground.features.input.logic import (
     log_keydown,
     log_keyup,
     playground_change_handler,
-    server_changed,
 )
 from examples.playground.features.input.state import (
     AUTOCOMPLETES,
@@ -46,11 +41,11 @@ from examples.playground.features.input.state import (
     InputEvents,
     InputPlayground,
 )
-
-
-# client expression used when ``on_change_mode`` requests the client
-# branch — pushes a visible signal on the input itself.
-_CLIENT_CHANGE_EXPR = "this.classList.toggle('ring-4')"
+from examples.playground.features.inspection import (
+    client_handler,
+    control,
+    emitted_html_block,
+)
 
 
 def parse_extra_attrs(blob: str) -> dict:
@@ -123,9 +118,9 @@ def build_preview(state: InputPlayground):
     if state.on_change_mode == "server":
         kwargs["on_change"] = playground_change_handler
     elif state.on_change_mode == "client":
-        kwargs["on_change"] = _CLIENT_CHANGE_EXPR
+        kwargs["on_change"] = client_handler()
     elif state.on_change_mode == "both":
-        kwargs["on_change"] = [playground_change_handler, _CLIENT_CHANGE_EXPR]
+        kwargs["on_change"] = [playground_change_handler, client_handler()]
 
     return ui.input(**kwargs)
 
@@ -138,94 +133,72 @@ def server_panel() -> None:
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("type"):
             ui.select(value=state.type,
-                      options=[(t, t) for t in TYPES],
-                      on_change=server_changed)
+                      options=[(t, t) for t in TYPES])
         with control("placeholder"):
-            ui.input(value=state.placeholder, placeholder="Type here…",
-                     on_change=server_changed)
+            ui.input(value=state.placeholder, placeholder="Type here…")
         with control("value (literal)"):
-            ui.input(value=state.value, placeholder="",
-                     on_change=server_changed)
+            ui.input(value=state.value, placeholder="")
         with control("color (focus ring)"):
             ui.select(value=state.color,
-                      options=[(c, c.title()) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c.title()) for c in COLORS])
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("variant (surface / ghost)"):
             ui.select(value=state.variant,
-                      options=[("surface", "surface"), ("ghost", "ghost")],
-                      on_change=server_changed)
+                      options=[("surface", "surface"), ("ghost", "ghost")])
         with control("disabled"):
-            ui.switch(checked=state.disabled, on_change=server_changed)
+            ui.switch(checked=state.disabled)
         with control("readonly"):
-            ui.switch(checked=state.readonly, on_change=server_changed)
+            ui.switch(checked=state.readonly)
         with control("required"):
-            ui.switch(checked=state.required, on_change=server_changed)
+            ui.switch(checked=state.required)
         with control("pattern (regex)"):
-            ui.input(value=state.pattern, placeholder="[0-9]{4}",
-                     on_change=server_changed)
+            ui.input(value=state.pattern, placeholder="[0-9]{4}")
         with control("minlength"):
-            ui.input(value=state.minlength, placeholder="3",
-                     on_change=server_changed)
+            ui.input(value=state.minlength, placeholder="3")
         with control("maxlength"):
-            ui.input(value=state.maxlength, placeholder="20",
-                     on_change=server_changed)
+            ui.input(value=state.maxlength, placeholder="20")
         with control("autocomplete"):
             ui.select(value=state.autocomplete,
-                      options=[(a, a or "(none)") for a in AUTOCOMPLETES],
-                      on_change=server_changed)
+                      options=[(a, a or "(none)") for a in AUTOCOMPLETES])
         with control("prefix"):
-            ui.input(value=state.prefix, placeholder="$",
-                     on_change=server_changed)
+            ui.input(value=state.prefix, placeholder="$")
         with control("suffix"):
-            ui.input(value=state.suffix, placeholder=".com",
-                     on_change=server_changed)
+            ui.input(value=state.suffix, placeholder=".com")
         with control("icon_left"):
-            ui.input(value=state.icon_left, placeholder="ex: search",
-                     on_change=server_changed)
+            ui.input(value=state.icon_left, placeholder="ex: search")
         with control("icon_right"):
-            ui.input(value=state.icon_right, placeholder="ex: arrow-right",
-                     on_change=server_changed)
+            ui.input(value=state.icon_right, placeholder="ex: arrow-right")
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!rounded-none",
-                     on_change=server_changed)
+                     placeholder="!rounded-none")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-input",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-input")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Email address",
-                     on_change=server_changed)
+                     placeholder="Email address")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="border-color: rebeccapurple",
-                     on_change=server_changed)
+                     placeholder="border-color: rebeccapurple")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=email\nrole=textbox",
-                        on_change=server_changed)
+                        placeholder="data-test=email\nrole=textbox")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Enter your email address",
-                     on_change=server_changed)
+                     placeholder="Enter your email address")
         with control("autofocus — switch it on: the preview takes the cursor"):
-            ui.switch(checked=state.autofocus, on_change=server_changed)
+            ui.switch(checked=state.autofocus)
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
         with control("on_change mode"):
             ui.select(value=state.on_change_mode,
                       options=[("none", "None (no handler)"),
                                ("server", "Server callable"),
                                ("client", "Client string"),
-                               ("both", "Both (list)")],
-                      on_change=server_changed)
+                               ("both", "Both (list)")])
 
     ui.divider()
 
@@ -731,11 +704,7 @@ def page() -> None:
                         ui.input(value=bound.value,
                                  placeholder="Type here…")
                         ui.text(
-                            ClientExpression(
-                                "'Length: ' + ($bz.state.InputClient."
-                                "binding_only.value || '').length + "
-                                "' chars'"
-                            ),
+                            "Length: " + bound.value.length() + " chars",
                             color="muted", size="sm",
                             classes="font-mono",
                         )
@@ -763,10 +732,7 @@ def page() -> None:
                                   placeholder="Bound + imperative…")
                     with ui.hstack(gap="md", align="center"):
                         ui.text(
-                            ClientExpression(
-                                "'Length: ' + ($bz.state.InputClient."
-                                "both.value || '').length + ' chars'"
-                            ),
+                            "Length: " + both.value.length() + " chars",
                             color="muted", size="sm",
                             classes="font-mono",
                         )
@@ -806,12 +772,12 @@ def page() -> None:
                     cevents = InputClientEvents()
                     ui.input(
                         placeholder="Try typing…",
-                        on_change=cevents.log.push("change"),
-                        on_input=cevents.log.push("input"),
-                        on_focus=cevents.log.push("focus"),
-                        on_blur=cevents.log.push("blur"),
-                        on_keydown=cevents.log.push("keydown"),
-                        on_keyup=cevents.log.push("keyup"),
+                        on_change=cevents.log.append("change"),
+                        on_input=cevents.log.append("input"),
+                        on_focus=cevents.log.append("focus"),
+                        on_blur=cevents.log.append("blur"),
+                        on_keydown=cevents.log.append("keydown"),
+                        on_keyup=cevents.log.append("keyup"),
                     )
 
                     ui.divider()
@@ -824,10 +790,7 @@ def page() -> None:
                         ui.button("Clear", variant="ghost", size="xs",
                                   on_click=cevents.log.clear())
 
-                    log_text = ClientExpression(
-                        '($bz.state.InputClientEvents.default.log || [])'
-                        '.join("\\n") || "(no events yet)"'
-                    )
+                    log_text = cevents.log.join("\n", empty="(no events yet)")
                     ui.text(log_text,
                             color="muted", size="sm",
                             classes="font-mono whitespace-pre")
@@ -840,12 +803,12 @@ def page() -> None:
                         serialize_html(
                             ui.input(
                                 placeholder="Try typing…",
-                                on_change=cevents.log.push("change"),
-                                on_input=cevents.log.push("input"),
-                                on_focus=cevents.log.push("focus"),
-                                on_blur=cevents.log.push("blur"),
-                                on_keydown=cevents.log.push("keydown"),
-                                on_keyup=cevents.log.push("keyup"),
+                                on_change=cevents.log.append("change"),
+                                on_input=cevents.log.append("input"),
+                                on_focus=cevents.log.append("focus"),
+                                on_blur=cevents.log.append("blur"),
+                                on_keydown=cevents.log.append("keydown"),
+                                on_keyup=cevents.log.append("keyup"),
                             )
                         ),
                     )

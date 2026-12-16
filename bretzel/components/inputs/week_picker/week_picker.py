@@ -42,6 +42,7 @@ from bretzel.components.inputs._wiring import date_to_iso
 from bretzel.components.inputs.week_picker.theme import WEEK_PICKER_THEME
 from bretzel.core.tree import Element
 from bretzel.render import text
+from bretzel.state.scopes.client import ClientAction
 
 #: Free input → ISO date, THEN snapped to the start of the week.
 #:
@@ -94,6 +95,7 @@ class WeekPicker(ValueCommands, FocusCommands, Component):
     # Where ``autofocus=`` / ``.focus()`` land. NOT ``"input"``: the first
     # ``<input>`` is the HIDDEN carrier, where ``.focus()`` does nothing.
     FOCUS_TARGET: ClassVar[tuple[str, ...] | None] = ("input:not([type=hidden])",)
+    OWN_NAME: ClassVar[str] = "week_picker.label"
     _command_value = staticmethod(_week_to_iso)
     EVENTS: ClassVar[tuple[str, ...]] = ("change", "focus", "blur")
 
@@ -180,7 +182,7 @@ class WeekPicker(ValueCommands, FocusCommands, Component):
         picked = [f"{val} = $event.detail.value"]
         if self._close_on_pick:
             picked.append("open = false")
-        cal_kwargs["on_change"] = "; ".join(picked)
+        cal_kwargs["on_change"] = ClientAction("; ".join(picked))
 
         # A week's value is a scalar ISO date, so the mirror is EXACTLY
         # DatePicker's — default granularity, including its "only write
@@ -197,7 +199,7 @@ class WeekPicker(ValueCommands, FocusCommands, Component):
             clear_label=text("week_picker.clear"),
             trigger_icon="calendar-range",
             trigger_label=text("week_picker.open"),
-            field_label=text("week_picker.label"),
+            field_label=text(self.OWN_NAME),
             calendar_kwargs=cal_kwargs,
             root_css=self.compose_class(
                 "root", apply_variant_size_modifiers=False),

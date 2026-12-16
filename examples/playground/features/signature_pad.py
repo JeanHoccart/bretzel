@@ -10,8 +10,12 @@ from urllib.parse import quote
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
-from examples.playground.features.inspection import control, emitted_html_block
+from bretzel.state import ClientState, PageState, field
+from examples.playground.features.inspection import (
+    client_handler,
+    control,
+    emitted_html_block,
+)
 
 PATH = "/signature_pad"
 
@@ -113,12 +117,6 @@ def clear_log() -> None:
     state.log = []
 
 
-def server_changed(state: SignaturePadPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed control's value
-    # into ``state`` (coerced + persisted).
-    pass
-
-
 def playground_change_handler(value: str = "") -> None:
     log(f"playground-server-change(len={len(value)})")
 
@@ -133,9 +131,6 @@ def sign_contract(doc: Contract) -> None:
         f"submit(signed_by={doc.signed_by!r}, "
         f"signature_len={len(doc.signature)})"
     )
-
-
-_CLIENT_CHANGE_EXPR = "$el.classList.toggle('ring-4')"
 
 
 def parse_extra_attrs(blob: str) -> dict:
@@ -183,10 +178,10 @@ def build_preview(state: SignaturePadPlayground) -> dict:
     if state.on_change_mode == "server":
         kwargs["on_change"] = playground_change_handler
     elif state.on_change_mode == "client":
-        kwargs["on_change"] = _CLIENT_CHANGE_EXPR
+        kwargs["on_change"] = client_handler()
     elif state.on_change_mode == "both":
         kwargs["on_change"] = [playground_change_handler,
-                               _CLIENT_CHANGE_EXPR]
+                               client_handler()]
     return kwargs
 
 
@@ -196,55 +191,42 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control('placeholder (empty = no prompt)'):
-            ui.input(value=state.placeholder, placeholder="Sign here",
-                     on_change=server_changed)
+            ui.input(value=state.placeholder, placeholder="Sign here")
         with control('clear_label (empty = no button)'):
-            ui.input(value=state.clear_label, placeholder="Clear",
-                     on_change=server_changed)
+            ui.input(value=state.clear_label, placeholder="Clear")
         with control("disabled"):
-            ui.switch(checked=state.disabled, on_change=server_changed)
+            ui.switch(checked=state.disabled)
         with control('size (frame height)'):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("name (overrides autoname)"):
-            ui.input(value=state.name, placeholder="signature",
-                     on_change=server_changed)
+            ui.input(value=state.name, placeholder="signature")
         with control("classes"):
-            ui.input(value=state.classes, placeholder="!h-64",
-                     on_change=server_changed)
+            ui.input(value=state.classes, placeholder="!h-64")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-pad",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-pad")
         with control("aria-label"):
-            ui.input(value=state.aria_label, placeholder="Signature",
-                     on_change=server_changed)
+            ui.input(value=state.aria_label, placeholder="Signature")
         with control("style"):
-            ui.input(value=state.style, placeholder="max-width: 420px",
-                     on_change=server_changed)
+            ui.input(value=state.style, placeholder="max-width: 420px")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=pad",
-                        on_change=server_changed)
+                        placeholder="data-test=pad")
         with control("tooltip"):
-            ui.input(value=state.tooltip, placeholder='Sign here',
-                     on_change=server_changed)
+            ui.input(value=state.tooltip, placeholder='Sign here')
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
         with control("on_change mode"):
             ui.select(value=state.on_change_mode,
                       options=[("none", "None (no handler)"),
                                ("server", "Server callable"),
                                ("client", "Client string"),
-                               ("both", "Both (list)")],
-                      on_change=server_changed)
+                               ("both", "Both (list)")])
 
     ui.divider()
 
@@ -529,11 +511,7 @@ def page() -> None:
             ui.signature_pad(value=client.sig)
 
             ui.text(
-                ClientExpression(
-                    "'bytes in the store: ' + "
-                        '(($bz.state.SignaturePadClient.default.sig || '
-                        "'').length)"
-                ),
+                "bytes in the store: " + client.sig.length(),
                 color="muted", size="sm", classes="font-mono",
             )
 
@@ -568,10 +546,7 @@ def page() -> None:
             bound = SignaturePadClient(key="binding_only")
             ui.signature_pad(value=bound.sig)
             ui.text(
-                ClientExpression(
-                    '(($bz.state.SignaturePadClient.binding_only.sig || '
-                        "'').length ? 'signed' : 'empty')"
-                ),
+                bound.sig.length().then_else("signed", "empty"),
                 color="muted", size="sm",
             )
 
@@ -584,11 +559,7 @@ def page() -> None:
                 ui.button("Effacer", variant="outline",
                           on_click=m3.clear())
                 ui.text(
-                    ClientExpression(
-                        "'octets = ' + "
-                        "(($bz.state.SignaturePadClient.both.sig "
-                        "|| '').length)"
-                    ),
+                    "octets = " + both.sig.length(),
                     color="muted", size="sm", classes="font-mono",
                 )
 
@@ -609,8 +580,7 @@ def page() -> None:
                 'PNGs is unreadable.',
                     color="muted", size="sm")
             cevents = SignaturePadClientEvents()
-            _size = ClientExpression("($event.target.value || '').length")
-            ui.signature_pad(on_change=cevents.log.push(_size))
+            ui.signature_pad(on_change=cevents.log.append("change"))
 
             ui.divider()
 
@@ -622,10 +592,7 @@ def page() -> None:
 
             ui.divider()
 
-            log_text = ClientExpression(
-                '($bz.state.SignaturePadClientEvents.default.log'
-                ' || []).join("\\n") || "(no events yet)"'
-            )
+            log_text = cevents.log.join("\n", empty="(no events yet)")
             ui.text(log_text,
                     color="muted", size="sm",
                     classes="font-mono whitespace-pre")
@@ -637,6 +604,6 @@ def page() -> None:
                     'onto the hidden input, whose bz-effect re-fires a change'
                     ' on every pen lift.',
                 serialize_html(
-                    ui.signature_pad(on_change=cevents.log.push(_size))
+                    ui.signature_pad(on_change=cevents.log.append("change"))
                 ),
             )

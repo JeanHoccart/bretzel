@@ -10,7 +10,7 @@ design-time.
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
+from bretzel.state import ClientState, PageState, field
 
 from examples.playground.features.inspection import control, emitted_html_block
 
@@ -81,13 +81,6 @@ def log_blur()  -> None: log("blur")
 
 def clear_log() -> None:
     NumberInputEvents().log = []
-
-
-def server_changed(state: NumberInputPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    # server_panel reads the state, so it re-renders automatically.
-    pass
 
 
 # ── Helpers ───────────────────────────────────────────────────────────
@@ -179,53 +172,44 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("initial value"):
-            ui.input(value=state.initial, on_change=server_changed)
+            ui.input(value=state.initial)
         with control("min (empty = unbounded)"):
-            ui.input(value=state.min, on_change=server_changed)
+            ui.input(value=state.min)
         with control("max (empty = unbounded)"):
-            ui.input(value=state.max, on_change=server_changed)
+            ui.input(value=state.max)
         with control("step"):
-            ui.input(value=state.step, on_change=server_changed)
+            ui.input(value=state.step)
         with control("placeholder"):
-            ui.input(value=state.placeholder, on_change=server_changed)
+            ui.input(value=state.placeholder)
         with control("wheel (focused = scroll inc/dec)"):
-            ui.switch(checked=state.wheel, on_change=server_changed)
+            ui.switch(checked=state.wheel)
         with control("disabled"):
-            ui.switch(checked=state.disabled, on_change=server_changed)
+            ui.switch(checked=state.disabled)
         with control("required"):
-            ui.switch(checked=state.required, on_change=server_changed)
+            ui.switch(checked=state.required)
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("classes"):
-            ui.input(value=state.classes, placeholder="!w-32",
-                     on_change=server_changed)
+            ui.input(value=state.classes, placeholder="!w-32")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="age-input",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="age-input")
         with control("aria-label"):
-            ui.input(value=state.aria_label, placeholder="Age",
-                     on_change=server_changed)
+            ui.input(value=state.aria_label, placeholder="Age")
         with control("style"):
-            ui.input(value=state.style, placeholder="--w: 200px",
-                     on_change=server_changed)
+            ui.input(value=state.style, placeholder="--w: 200px")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=age",
-                        on_change=server_changed)
+                        placeholder="data-test=age")
         with control("tooltip"):
-            ui.input(value=state.tooltip, placeholder="Pick a number",
-                     on_change=server_changed)
+            ui.input(value=state.tooltip, placeholder="Pick a number")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 
@@ -284,7 +268,7 @@ def events_panel() -> None:
     ui.divider()
 
     representative = ui.number_input(value=ses.value, min=0, max=100,
-                                      on_change=log_change)
+                                      placeholder="Quantity", on_change=log_change)
     emitted_html_block(
         "Emitted HTML (NumberInput with binding + on_change)",
         serialize_html(representative),
@@ -565,13 +549,12 @@ def page() -> None:
                         color="muted", size="sm",
                     )
                     cevents = NumberInputClientEvents()
-                    _new_value = ClientExpression("$event.target.value")
                     with ui.flex(justify="center"):
                         ui.number_input(
                             value=42,
-                            on_change=cevents.log.push(_new_value),
-                            on_focus=cevents.log.push("focus"),
-                            on_blur=cevents.log.push("blur"),
+                            on_change=cevents.log.append("change"),
+                            on_focus=cevents.log.append("focus"),
+                            on_blur=cevents.log.append("blur"),
                             attrs={"aria-label": 'Client events'})
 
                     ui.divider()
@@ -586,10 +569,7 @@ def page() -> None:
 
                     ui.divider()
 
-                    log_text = ClientExpression(
-                        '($bz.state.NumberInputClientEvents.default'
-                        '.log || []).join("\\n") || "(no events yet)"'
-                    )
+                    log_text = cevents.log.join("\n", empty="(no events yet)")
                     ui.text(log_text,
                             color="muted", size="sm",
                             classes="font-mono whitespace-pre")
@@ -603,7 +583,7 @@ def page() -> None:
                         serialize_html(
                             ui.number_input(
                                 value=42,
-                                on_change=cevents.log.push(_new_value),
+                                on_change=cevents.log.append("change"),
                                 attrs={"aria-label": 'Client events'})
                         ),
                     )

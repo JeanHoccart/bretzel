@@ -64,6 +64,11 @@ _NATIVE_PICKER_TYPES: dict[str, str] = {
 class Input(ValueCommands, FocusCommands, Component):
     """Render a text input with distinct input and change events."""
 
+    #: The element is not the caller's to choose (``tag=`` refused).
+    REFUSED_PROPS: ClassVar[dict[str, str]] = {
+        "tag": "it IS the `<input>`: a field cannot be another element. To place it in another element, open that element around it.",
+    }
+
     THEME: ClassVar[dict[str, Any]] = INPUT_THEME
     THEME_KEY: ClassVar[str] = "input"
     DEFAULT_TAG: ClassVar[str] = "input"

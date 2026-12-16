@@ -13,7 +13,7 @@ from functools import partial
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
+from bretzel.state import ClientState, PageState, field
 
 from examples.playground.features.inspection import control, emitted_html_block
 
@@ -113,12 +113,6 @@ def clear_log() -> None:
     AccordionEvents().log = []
 
 
-def server_changed(state: AccordionPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 # ── Helpers ───────────────────────────────────────────────────────────
 
 
@@ -193,53 +187,41 @@ def server_panel() -> None:
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("type"):
             ui.select(value=state.type,
-                      options=[(t, t) for t in TYPES],
-                      on_change=server_changed)
+                      options=[(t, t) for t in TYPES])
         with control("collapsible (single only)"):
-            ui.switch(checked=state.collapsible,
-                      on_change=server_changed)
+            ui.switch(checked=state.collapsible)
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control(
             "initial open (single: 'a' / multiple: 'a,b')"
         ):
             ui.input(value=state.initial,
-                     placeholder="general",
-                     on_change=server_changed)
+                     placeholder="general")
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!shadow-lg",
-                     on_change=server_changed)
+                     placeholder="!shadow-lg")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-acc",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-acc")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Settings accordion",
-                     on_change=server_changed)
+                     placeholder="Settings accordion")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="--bz-radius: 12px",
-                     on_change=server_changed)
+                     placeholder="--bz-radius: 12px")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=acc",
-                        on_change=server_changed)
+                        placeholder="data-test=acc")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Configure the app",
-                     on_change=server_changed)
+                     placeholder="Configure the app")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 
@@ -706,7 +688,7 @@ def page() -> None:
                     # round trip (playground-pattern.md § 8).
                     with ui.hstack(align="center", gap="sm"):
                         ui.text("External control :", color="muted", size="sm")
-                        ui.select(value=client.expanded,
+                        ui.select(value=client.expanded, attrs={"aria-label": "External control"},
                                   options=[("general", "General"),
                                            ("security", "Security"),
                                            ("billing", "Billing")],
@@ -901,10 +883,9 @@ def page() -> None:
                     # change fires on the hidden input ; its value is
                     # the JSON-stringified open-items list (multi) or
                     # the single open id. Push as-is.
-                    _new_value = ClientExpression("$event.target.value")
                     with ui.flex(justify="center"):
                         with ui.accordion(
-                            on_change=cevents.log.push(_new_value),
+                            on_change=cevents.log.append("change"),
                         ):
                             with ui.accordion_item("a",
                                                    label="Toggle me"):
@@ -926,10 +907,7 @@ def page() -> None:
 
                     ui.divider()
 
-                    log_text = ClientExpression(
-                        '($bz.state.AccordionClientEvents.default.log'
-                        ' || []).join("\\n") || "(no events yet)"'
-                    )
+                    log_text = cevents.log.join("\n", empty="(no events yet)")
                     ui.text(log_text,
                             color="muted", size="sm",
                             classes="font-mono whitespace-pre")
@@ -937,7 +915,7 @@ def page() -> None:
                     ui.divider()
 
                     preview = ui.accordion(
-                        on_change=cevents.log.push(_new_value),
+                        on_change=cevents.log.append("change"),
                     )
                     with preview:
                         with ui.accordion_item("a", label="A"):

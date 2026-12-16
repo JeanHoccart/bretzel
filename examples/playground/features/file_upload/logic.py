@@ -9,11 +9,6 @@ from examples.playground.features.file_upload.state import (
 )
 
 
-def server_changed(state: FileUploadPlayground) -> None:
-    # Typed param: the dispatcher hydrates the changed control into state.
-    pass
-
-
 def log(name: str) -> None:
     state = FileUploadPlayground()
     state.log = (state.log + [name])[-12:]

@@ -70,7 +70,8 @@ __all__ = [
 _HEADER_UNSAFE = ("\r", "\n", "\0")
 
 #: The header htmx handles natively (``render/shell.py`` loads htmx in
-#: full). So there is NO Bretzel runtime code behind this whole module.
+#: full). The runtime only lands, first, what the redirecting action did
+#: (``bridge.js``, its ``htmx:beforeOnLoad`` hook).
 _HX_REDIRECT = "HX-Redirect"
 
 #: The THIRD member of the family — the one that changes the address

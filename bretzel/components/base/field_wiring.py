@@ -10,6 +10,7 @@ from bretzel.components.base.overlay_wiring import ROOT_DISPATCHED_EVENTS
 from bretzel.runtime import (
     BZ_ATTR_PREFIX,
     BZ_ON_PREFIX,
+    DATA_BZ_OWN_VALUE,
     DATA_BZ_SIG,
     DATA_BZ_TS,
 )
@@ -80,6 +81,9 @@ SERVER_ACTION_ATTRS: tuple[str, ...] = (
     "hx-vals",
     DATA_BZ_SIG,
     DATA_BZ_TS,
+    # The mark of a control's own value: the bridge holds that action in a
+    # form, so it travels with the action it marks.
+    DATA_BZ_OWN_VALUE,
 )
 
 
@@ -240,6 +244,23 @@ def relocate_aria(
             value = root_attrs.pop(aria)
             if takes_required or aria != "aria-required":
                 focusable[aria] = value
+
+
+def is_a_field_control(cls: type) -> bool:
+    """Whether a field names this component with its label.
+
+    What takes the focus and holds a value — a switch or a tags input too,
+    which have no ``required`` — or takes ``required``. A button or a link
+    keeps its own words, and a component that names its controls
+    (``NAMES_ITS_CONTROLS``) is none itself. Read by the field's render and
+    by ``bretzel check`` (``unnamed-control``), which must agree on what a
+    field names.
+    """
+    if getattr(cls, "NAMES_ITS_CONTROLS", False):
+        return False
+    descriptors = getattr(cls, "__reactive_props__", {})
+    return "required" in descriptors or (
+        getattr(cls, "FOCUS_TARGET", None) is not None and "value" in descriptors)
 
 
 def name_from_placeholder(

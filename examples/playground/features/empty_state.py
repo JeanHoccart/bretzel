@@ -50,13 +50,6 @@ class EmptyStateClient(ClientState, persist="memory"):
     description: str = field(default="Type below to update.")
 
 
-def server_changed(state: EmptyStatePlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    # server_panel reads the state, so it re-renders automatically.
-    pass
-
-
 # ── Helpers ───────────────────────────────────────────────────────────
 
 
@@ -106,53 +99,41 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("title"):
-            ui.input(value=state.title, on_change=server_changed)
+            ui.input(value=state.title)
         with control("icon (Lucide name)"):
-            ui.input(value=state.icon, placeholder="inbox / search",
-                     on_change=server_changed)
+            ui.input(value=state.icon, placeholder="inbox / search")
         with control("description"):
-            ui.textarea(value=state.description, rows=2,
-                        on_change=server_changed)
+            ui.textarea(value=state.description, rows=2)
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("has_action"):
-            ui.switch(checked=state.has_action,
-                      on_change=server_changed)
+            ui.switch(checked=state.has_action)
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!min-h-[200px]",
-                     on_change=server_changed)
+                     placeholder="!min-h-[200px]")
         with control("id"):
             ui.input(value=state.custom_id,
-                     placeholder="empty-tasks",
-                     on_change=server_changed)
+                     placeholder="empty-tasks")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="No tasks placeholder",
-                     on_change=server_changed)
+                     placeholder="No tasks placeholder")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="opacity: 0.8",
-                     on_change=server_changed)
+                     placeholder="opacity: 0.8")
         with control("extra_attrs (key=value per line)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=empty",
-                        on_change=server_changed)
+                        placeholder="data-test=empty")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Empty section hint",
-                     on_change=server_changed)
+                     placeholder="Empty section hint")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 

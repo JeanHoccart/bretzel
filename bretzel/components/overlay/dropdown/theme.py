@@ -38,7 +38,7 @@ DROPDOWN_THEME: dict[str, Any] = {
         "panel": (
             "absolute z-40 min-w-[12rem] overflow-hidden "
             "rounded-box border-(length:--bz-stroke) border-line bg-surface "
-            "shadow-lg "
+            "shadow-md "
             # THE ENTER FADE OF AN ANCHORED PANEL — the family's
             # reference; the other panels point here.
             #

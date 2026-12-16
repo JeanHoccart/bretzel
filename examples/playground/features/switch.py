@@ -11,10 +11,12 @@ events : ``change`` / ``focus`` / ``blur``.
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
-
-from examples.playground.features.inspection import control, emitted_html_block
-
+from bretzel.state import ClientState, PageState, field
+from examples.playground.features.inspection import (
+    client_handler,
+    control,
+    emitted_html_block,
+)
 
 PATH = "/switch"
 
@@ -74,17 +76,8 @@ def clear_log() -> None:
     state.log = []
 
 
-def server_changed(state: SwitchPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 def playground_change_handler(checked: bool = False) -> None:
     log(f"playground-server-change(checked={checked})")
-
-
-_CLIENT_CHANGE_EXPR = "$el.parentElement.classList.toggle('ring-4')"
 
 
 def parse_extra_attrs(blob: str) -> dict:
@@ -128,10 +121,10 @@ def build_preview(state: SwitchPlayground):
     if state.on_change_mode == "server":
         kwargs["on_change"] = playground_change_handler
     elif state.on_change_mode == "client":
-        kwargs["on_change"] = _CLIENT_CHANGE_EXPR
+        kwargs["on_change"] = client_handler()
     elif state.on_change_mode == "both":
         kwargs["on_change"] = [playground_change_handler,
-                               _CLIENT_CHANGE_EXPR]
+                               client_handler()]
     return ui.switch(**kwargs)
 
 
@@ -141,59 +134,47 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("checked"):
-            ui.switch(checked=state.checked, on_change=server_changed)
+            ui.switch(checked=state.checked)
         with control("label"):
             ui.input(value=state.label,
-                     placeholder="Notifications enabled",
-                     on_change=server_changed)
+                     placeholder="Notifications enabled")
         with control("value (form submission)"):
-            ui.input(value=state.value, placeholder="on",
-                     on_change=server_changed)
+            ui.input(value=state.value, placeholder="on")
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("disabled"):
-            ui.switch(checked=state.disabled, on_change=server_changed)
+            ui.switch(checked=state.disabled)
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!gap-4",
-                     on_change=server_changed)
+                     placeholder="!gap-4")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-switch",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-switch")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Toggle notifications",
-                     on_change=server_changed)
+                     placeholder="Toggle notifications")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="margin-top: 4px",
-                     on_change=server_changed)
+                     placeholder="margin-top: 4px")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=switch",
-                        on_change=server_changed)
+                        placeholder="data-test=switch")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Toggle in-app notifications",
-                     on_change=server_changed)
+                     placeholder="Toggle in-app notifications")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
         with control("on_change mode"):
             ui.select(value=state.on_change_mode,
                       options=[("none", "None (no handler)"),
                                ("server", "Server callable"),
                                ("client", "Client string"),
-                               ("both", "Both (list)")],
-                      on_change=server_changed)
+                               ("both", "Both (list)")])
 
     ui.divider()
 
@@ -298,9 +279,9 @@ def page() -> None:
 
                     ui.heading("Without label", level=3)
                     with ui.hstack(gap="lg"):
-                        ui.switch()
-                        ui.switch(checked=True)
-                        ui.switch(disabled=True)
+                        ui.switch()  # bretzel: allow unnamed-control — the section shows a control with no name
+                        ui.switch(checked=True)  # bretzel: allow unnamed-control — the section shows a control with no name
+                        ui.switch(disabled=True)  # bretzel: allow unnamed-control — the section shows a control with no name
 
                     ui.heading(
                         "Basic — external triggers via "
@@ -365,7 +346,7 @@ def page() -> None:
                             color="muted", size="sm")
 
                     ui.heading("Empty label", level=3)
-                    ui.switch(label="")
+                    ui.switch(label="")  # bretzel: allow unnamed-control — the section shows a control with no name
 
                     ui.heading("Very long label (120 chars)", level=3)
                     ui.switch(label="A" * 120)
@@ -643,16 +624,13 @@ def page() -> None:
                     cevents = SwitchClientEvents()
                     # change → push the new boolean ; focus / blur
                     # carry no payload, keep the literal event name.
-                    _checked = ClientExpression(
-                        "'checked=' + $event.target.checked"
-                    )
                     with ui.hstack(wrap=True, gap="lg", justify="center"):
                         ui.switch(label="change",
-                                  on_change=cevents.log.push(_checked))
+                                  on_change=cevents.log.append("change"))
                         ui.switch(label="focus",
-                                  on_focus=cevents.log.push("focus"))
+                                  on_focus=cevents.log.append("focus"))
                         ui.switch(label="blur",
-                                  on_blur=cevents.log.push("blur"))
+                                  on_blur=cevents.log.append("blur"))
 
                     ui.divider()
 
@@ -662,10 +640,7 @@ def page() -> None:
                         ui.button("Clear", variant="ghost", size="xs",
                                   on_click=cevents.log.clear())
 
-                    log_text = ClientExpression(
-                        '($bz.state.SwitchClientEvents.default.log'
-                        ' || []).join("\\n") || "(no events yet)"'
-                    )
+                    log_text = cevents.log.join("\n", empty="(no events yet)")
                     ui.text(log_text,
                             color="muted", size="sm",
                             classes="font-mono whitespace-pre")
@@ -677,6 +652,6 @@ def page() -> None:
                         "'change' switch)",
                         serialize_html(
                             ui.switch(label="change",
-                                      on_change=cevents.log.push(_checked))
+                                      on_change=cevents.log.append("change"))
                         ),
                     )

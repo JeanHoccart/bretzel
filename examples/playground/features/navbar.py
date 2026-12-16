@@ -45,13 +45,6 @@ class NavbarPlayground(PageState):
     tooltip: str = field(default="")
 
 
-def server_changed(state: NavbarPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed control's value
-    # into ``state``. server_panel reads that state, so it re-renders on
-    # its own.
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -134,38 +127,29 @@ def server_panel() -> None:
         with control("sticky"):
             ui.select(value=state.sticky,
                       options=[("off", 'False (default)'),
-                               ("on", 'True (pinned while scrolling)')],
-                      on_change=server_changed)
+                               ("on", 'True (pinned while scrolling)')])
         with control("width"):
             ui.select(value=state.width,
                       options=[("none", "None (default, its own clamp)")]
-                      + [(w, w) for w in WIDTHS],
-                      on_change=server_changed)
+                      + [(w, w) for w in WIDTHS])
         with control("classes"):
-            ui.input(value=state.classes, placeholder="shadow-lg",
-                     on_change=server_changed)
+            ui.input(value=state.classes, placeholder="shadow-lg")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-navbar",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-navbar")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Navigation principale",
-                     on_change=server_changed)
+                     placeholder="Navigation principale")
         with control("style"):
-            ui.input(value=state.style, placeholder="max-width: 40rem",
-                     on_change=server_changed)
+            ui.input(value=state.style, placeholder="max-width: 40rem")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=nav",
-                        on_change=server_changed)
+                        placeholder="data-test=nav")
         with control("tooltip"):
-            ui.input(value=state.tooltip, placeholder='The top bar',
-                     on_change=server_changed)
+            ui.input(value=state.tooltip, placeholder='The top bar')
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", 'True (default)'),
-                               ("off", 'False (nothing rendered)')],
-                      on_change=server_changed)
+                               ("off", 'False (nothing rendered)')])
 
     ui.divider()
 

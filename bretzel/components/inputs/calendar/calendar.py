@@ -85,6 +85,7 @@ from bretzel.core.escape import escape_html, escape_js
 from bretzel.core.tree import Element, HtmlNode, Node
 from bretzel.render import template, text
 from bretzel.render.shared_parts import PART_ATTR, share_part
+from bretzel.state.scopes.client import ClientAction
 
 # ───────────────────────────────────────────────────────────────────────────
 # Public defaults — English month/weekday names (Sunday-canonical order)
@@ -387,16 +388,16 @@ class Calendar(ValueCommands, Component):
             ]
         return self._value_command(value)
 
-    def focus(self) -> str:
-        return f"document.getElementById('{escape_js(self.id)}').focus()"
+    def focus(self) -> ClientAction:
+        return ClientAction(f"document.getElementById('{escape_js(self.id)}').focus()")
 
-    def blur(self) -> str:
-        return f"document.getElementById('{escape_js(self.id)}').blur()"
+    def blur(self) -> ClientAction:
+        return ClientAction(f"document.getElementById('{escape_js(self.id)}').blur()")
 
-    def next_month(self) -> str:
+    def next_month(self) -> ClientAction:
         binding = self._binding_metadata.get("month")
         if binding is not None:
-            return (
+            return ClientAction(
                 # ``$bz.dates.addMonths`` and not ``new Date(iso)``: an ISO
                 # string is read as UTC midnight, which is the PREVIOUS day
                 # west of Greenwich — the month could land one off.
@@ -405,10 +406,10 @@ class Calendar(ValueCommands, Component):
             )
         return self._dispatch_command("bz-next-month")
 
-    def prev_month(self) -> str:
+    def prev_month(self) -> ClientAction:
         binding = self._binding_metadata.get("month")
         if binding is not None:
-            return (
+            return ClientAction(
                 # ``$bz.dates.addMonths`` and not ``new Date(iso)``: an ISO
                 # string is read as UTC midnight, which is the PREVIOUS day
                 # west of Greenwich — the month could land one off.
@@ -704,12 +705,14 @@ class Calendar(ValueCommands, Component):
         # in the signals and emit nothing, and ``on_month_change`` would
         # never fire.
         said = "; $dispatch('month-change', {year: year, month: month + 1})"
-        prev_step = ("year -= 1" if is_month_mode else (
+        # A ``ClientAction``: the framework writes it, so the button's
+        # refusal of a script attribute lets it by.
+        prev_step = ClientAction(("year -= 1" if is_month_mode else (
             "month === 0 ? (year -= 1, month = 11) : (month -= 1)"
-        )) + said
-        next_step = ("year += 1" if is_month_mode else (
+        )) + said)
+        next_step = ClientAction(("year += 1" if is_month_mode else (
             "month === 11 ? (year += 1, month = 0) : (month += 1)"
-        )) + said
+        )) + said)
         # ``shrink-0``: without it the arrow SHRINKS when the
         # month's label is long. Its right edge is fixed, so its LEFT
         # edge moves: you click, the target slips away. It is the

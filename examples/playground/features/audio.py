@@ -64,10 +64,6 @@ class AudioPlayground(PageState):
 ON_OFF = [("on", "True"), ("off", "False")]
 
 
-def server_changed(state: AudioPlayground) -> None:
-    pass
-
-
 def build_preview(state: AudioPlayground):
     kwargs: dict = {
         "controls": state.controls == "on",
@@ -90,28 +86,21 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("controls"):
-            ui.select(value=state.controls, options=ON_OFF,
-                      on_change=server_changed)
+            ui.select(value=state.controls, options=ON_OFF)
         with control('autoplay (does NOT force muted)'):
-            ui.select(value=state.autoplay, options=ON_OFF,
-                      on_change=server_changed)
+            ui.select(value=state.autoplay, options=ON_OFF)
         with control("muted"):
-            ui.select(value=state.muted, options=ON_OFF,
-                      on_change=server_changed)
+            ui.select(value=state.muted, options=ON_OFF)
         with control("loop"):
-            ui.select(value=state.loop, options=ON_OFF,
-                      on_change=server_changed)
+            ui.select(value=state.loop, options=ON_OFF)
         with control("classes"):
-            ui.input(value=state.classes, placeholder="rounded-lg",
-                     on_change=server_changed)
+            ui.input(value=state.classes, placeholder="rounded-lg")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-audio",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-audio")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", 'True (default)'),
-                               ("off", 'False (nothing rendered)')],
-                      on_change=server_changed)
+                               ("off", 'False (nothing rendered)')])
 
     ui.divider()
 

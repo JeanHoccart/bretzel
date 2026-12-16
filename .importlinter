@@ -81,6 +81,29 @@ source_modules =
 forbidden_modules =
     bretzel.lint
 
+[importlinter:contract:testing-is-tooling]
+name = Rien du framework n'importe bretzel.testing — il sert les tests d'une app
+type = forbidden
+# ``testing`` est la quatrième pièce de la couche 7 : il visite une app comme
+# ``probe`` la pilote, mais sans navigateur. Il est au-dessus de ``server``
+# (il monte l'app sur le ``TestClient`` de Starlette) et rien ne lui retombe
+# dessus : un module du framework qui l'importerait ferait entrer httpx, une
+# dépendance de test, dans le chemin d'exécution.
+source_modules =
+    bretzel.core
+    bretzel.state
+    bretzel.runtime
+    bretzel.theme
+    bretzel.render
+    bretzel.components
+    bretzel.server
+    bretzel.introspect
+    bretzel.lint
+    bretzel.probe
+    bretzel.cli
+forbidden_modules =
+    bretzel.testing
+
 [importlinter:contract:probe-is-tooling]
 name = Rien hors du CLI n'importe bretzel.probe — il pilote, il ne sert à personne
 type = forbidden
@@ -110,8 +133,9 @@ forbidden_modules =
 # plus à aucun import fait échouer le contrat (`unmatched_ignore_imports_alerting`),
 # et `exhaustive` refuse une couche que ce contrat ne place pas.
 #
-# ``lint : probe`` : même étage, sans ordre entre eux ; leur indépendance est
-# gardée par `lint-stays-extractable` et `probe-is-tooling`.
+# ``lint : probe : testing`` : même étage, sans ordre entre eux ; leur
+# indépendance est gardée par `lint-stays-extractable`, `probe-is-tooling` et
+# `testing-is-tooling`.
 #
 # Grimp lit tout l'AST : un import dans une fonction compte comme un autre, un
 # import sous TYPE_CHECKING aussi.
@@ -126,7 +150,7 @@ exhaustive_ignores =
     __main__
 layers =
     cli
-    lint : probe
+    lint : probe : testing
     introspect
     server
     components

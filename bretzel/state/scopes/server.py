@@ -49,9 +49,15 @@ from bretzel.state.scopes.client import _RENDERING, UNSTAMPED_READS
 # Tuple form for runtime validation, Literal for static checking.
 SCOPES: Final[tuple[str, ...]] = ("page", "session", "user", "app")
 ServerScope = Literal["page", "session", "user", "app"]
-#: The scopes another tab can see change: a ``PageState`` lives in one
-#: tab, and only that tab's response ever carries it.
-SHARED_SCOPES: Final[frozenset[str]] = frozenset(SCOPES) - {"page"}
+#: Which tabs hear, over SSE, that a state of this scope changed — besides
+#: the tab that wrote it: those of the same session, those of the same
+#: signed-in user on any device, or every tab. A ``PageState`` lives in one
+#: tab, and only that tab's response ever carries it. Read by the broadcast
+#: (``_publish_broadcast``) and by ``bretzel describe``.
+AUDIENCES: Final[dict[str, Literal["session", "user", "everyone"]]] = {
+    "session": "session", "user": "user", "app": "everyone"}
+#: The scopes another tab can see change.
+SHARED_SCOPES: Final[frozenset[str]] = frozenset(AUDIENCES)
 
 
 # ───────────────────────────────────────────────────────────────────────────

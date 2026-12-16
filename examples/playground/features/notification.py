@@ -13,7 +13,6 @@ from bretzel.state import ClientState, PageState, field
 from examples.playground.features.inspection import control
 
 
-
 PATH = "/notification"
 
 
@@ -37,12 +36,6 @@ class NotificationPlayground(PageState):
     duration_ms: int  = field(default=4000)
     position:    str  = field(default="top-right")
     dismissible: bool = field(default=True)
-
-
-def server_changed(state: NotificationPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
 
 
 def fire_from_playground() -> None:
@@ -185,30 +178,23 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("message"):
-            ui.textarea(value=state.message, rows=2,
-                        on_change=server_changed)
+            ui.textarea(value=state.message, rows=2)
         with control("variant"):
             ui.select(value=state.variant,
-                      options=[(v, v) for v in VARIANTS],
-                      on_change=server_changed)
+                      options=[(v, v) for v in VARIANTS])
         with control("title (optional)"):
             ui.input(value=state.title,
-                     placeholder="Heads up",
-                     on_change=server_changed)
+                     placeholder="Heads up")
         with control("icon (Iconify name, optional)"):
             ui.input(value=state.icon,
-                     placeholder="rocket / bell",
-                     on_change=server_changed)
+                     placeholder="rocket / bell")
         with control("duration_ms (0 = persistent)"):
-            ui.number_input(value=state.duration_ms,
-                     on_change=server_changed)
+            ui.number_input(value=state.duration_ms)
         with control("position"):
             ui.select(value=state.position,
-                      options=[(p, p) for p in POSITIONS],
-                      on_change=server_changed)
+                      options=[(p, p) for p in POSITIONS])
         with control("dismissible"):
-            ui.switch(checked=state.dismissible,
-                      on_change=server_changed)
+            ui.switch(checked=state.dismissible)
 
     ui.divider()
 

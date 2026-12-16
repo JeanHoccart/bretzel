@@ -15,9 +15,6 @@ deferred imports inside the logic handlers.
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression
-
-
 from examples.playground.features.button.logic import (
     clear_log,
     log_blur,
@@ -26,7 +23,6 @@ from examples.playground.features.button.logic import (
     log_mouseenter,
     log_mouseleave,
     playground_click_handler,
-    server_changed,
 )
 from examples.playground.features.button.state import (
     COLORS,
@@ -38,13 +34,11 @@ from examples.playground.features.button.state import (
     ButtonEvents,
     ButtonPlayground,
 )
-from examples.playground.features.inspection import control, emitted_html_block
-
-
-# client expression used when ``on_click_mode`` requests the client
-# branch — visible toggle on the button itself so the user can confirm
-# the bz-on:click directive landed without devtools.
-_CLIENT_CLICK_EXPR = "this.classList.toggle('ring-4')"
+from examples.playground.features.inspection import (
+    client_handler,
+    control,
+    emitted_html_block,
+)
 
 
 def parse_extra_attrs(blob: str) -> dict:
@@ -102,9 +96,9 @@ def build_preview(state: ButtonPlayground):
     if state.on_click_mode == "server":
         kwargs["on_click"] = playground_click_handler
     elif state.on_click_mode == "client":
-        kwargs["on_click"] = _CLIENT_CLICK_EXPR
+        kwargs["on_click"] = client_handler()
     elif state.on_click_mode == "both":
-        kwargs["on_click"] = [playground_click_handler, _CLIENT_CLICK_EXPR]
+        kwargs["on_click"] = [playground_click_handler, client_handler()]
 
     return ui.button(state.label, **kwargs)
 
@@ -118,69 +112,54 @@ def server_panel() -> None:
     #    + the on_click_mode toggle. 17 controls.
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("label"):
-            ui.input(value=state.label, placeholder="Click me",
-                     on_change=server_changed)
+            ui.input(value=state.label, placeholder="Click me")
         with control("variant"):
             ui.select(value=state.variant,
-                      options=[(v, v.title()) for v in VARIANTS],
-                      on_change=server_changed)
+                      options=[(v, v.title()) for v in VARIANTS])
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c.title()) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c.title()) for c in COLORS])
         with control("type"):
             ui.select(value=state.type,
-                      options=[(t, t) for t in TYPES],
-                      on_change=server_changed)
+                      options=[(t, t) for t in TYPES])
         with control("icon_left"):
-            ui.input(value=state.icon_left, placeholder="ex: save",
-                     on_change=server_changed)
+            ui.input(value=state.icon_left, placeholder="ex: save")
         with control("icon_right"):
-            ui.input(value=state.icon_right, placeholder="ex: arrow-right",
-                     on_change=server_changed)
+            ui.input(value=state.icon_right, placeholder="ex: arrow-right")
         with control("disabled"):
-            ui.switch(checked=state.disabled, on_change=server_changed)
+            ui.switch(checked=state.disabled)
         with control("loading"):
-            ui.switch(checked=state.loading, on_change=server_changed)
+            ui.switch(checked=state.loading)
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!rounded-full !uppercase",
-                     on_change=server_changed)
+                     placeholder="!rounded-full !uppercase")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-button",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-button")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Save document",
-                     on_change=server_changed)
+                     placeholder="Save document")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="background: rebeccapurple",
-                     on_change=server_changed)
+                     placeholder="background: rebeccapurple")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=save\nrole=button",
-                        on_change=server_changed)
+                        placeholder="data-test=save\nrole=button")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Save the document",
-                     on_change=server_changed)
+                     placeholder="Save the document")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
         with control("on_click mode"):
             ui.select(value=state.on_click_mode,
                       options=[("none", "None (no handler)"),
                                ("server", "Server callable"),
                                ("client", "Client string"),
-                               ("both", "Both (list)")],
-                      on_change=server_changed)
+                               ("both", "Both (list)")])
 
     ui.divider()
 
@@ -526,8 +505,7 @@ def page() -> None:
                         # own icon reads — the select above follows too.
                         ui.icon_button(
                             client.glyph, aria_label="Play / pause",
-                            on_click=client.glyph.set(ClientExpression(
-                                "$bz.state.ButtonClient.default.glyph === 'play' ? 'pause' : 'play'")),
+                            on_click=client.glyph.set((client.glyph == "play").then_else("pause", "play")),
                         )
 
                     ui.divider()
@@ -559,15 +537,15 @@ def page() -> None:
                     cevents = ButtonClientEvents()
                     with ui.hstack(wrap=True, justify="center"):
                         ui.button("click",      variant="outline",
-                                  on_click=cevents.log.push("click"))
+                                  on_click=cevents.log.append("click"))
                         ui.button("focus",      variant="outline",
-                                  on_focus=cevents.log.push("focus"))
+                                  on_focus=cevents.log.append("focus"))
                         ui.button("blur",       variant="outline",
-                                  on_blur=cevents.log.push("blur"))
+                                  on_blur=cevents.log.append("blur"))
                         ui.button("mouseenter", variant="outline",
-                                  on_mouseenter=cevents.log.push("mouseenter"))
+                                  on_mouseenter=cevents.log.append("mouseenter"))
                         ui.button("mouseleave", variant="outline",
-                                  on_mouseleave=cevents.log.push("mouseleave"))
+                                  on_mouseleave=cevents.log.append("mouseleave"))
                     ui.divider()
                     with ui.hstack(justify="between", align="center"):
                         ui.text("Live log (client-reactive — no refresh)",
@@ -576,10 +554,7 @@ def page() -> None:
                                   on_click=cevents.log.clear())
                     # ``join('\n')`` lets ``whitespace-pre`` on the
                     # text render newline-separated entries cleanly.
-                    log_text = ClientExpression(
-                        '($bz.state.ButtonClientEvents.default.log || [])'
-                        '.join("\\n") || "(no events yet)"'
-                    )
+                    log_text = cevents.log.join("\n", empty="(no events yet)")
                     ui.text(log_text,
                             color="muted", size="sm",
                             classes="font-mono whitespace-pre")
@@ -589,14 +564,14 @@ def page() -> None:
                     # ── Emitted HTML — representative client-event button ──
                     #    Each of the 5 buttons differs only by the event
                     #    name (``click`` / ``focus`` / …). They all wire
-                    #    a client expression via ``log.push(...)``, which
+                    #    a client write via ``log.append(...)``, which
                     #    lands on the DOM as ``bz-on:<event>="$bz.state.X.log
-                    #    .push(...)"`` — zero round-trip, the runtime fires
+                    #    = [...]"`` — zero round-trip, the runtime fires
                     #    the expression on the native DOM event.
                     emitted_html_block(
                         "Emitted HTML (representative — the 'click' button)",
                         serialize_html(
                             ui.button("click", variant="outline",
-                                      on_click=cevents.log.push("click"))
+                                      on_click=cevents.log.append("click"))
                         ),
                     )

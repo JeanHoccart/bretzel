@@ -24,7 +24,6 @@ from __future__ import annotations
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression
 
 from examples.playground.features.inspection import control, emitted_html_block
 from examples.playground.features.file_upload.state import (
@@ -43,7 +42,6 @@ from examples.playground.features.file_upload.logic import (
     log_upload_complete,
     log_upload_error,
     log_upload_start,
-    server_changed,
 )
 
 
@@ -126,84 +124,64 @@ def server_panel() -> None:
     with ui.grid(cols={"base": 1, "sm": 2}, gap="md"):
         with control("display"):
             ui.select(value=state.display,
-                      options=[(d, d) for d in DISPLAYS],
-                      on_change=server_changed)
+                      options=[(d, d) for d in DISPLAYS])
         with control("label"):
             ui.input(value=state.label,
-                     placeholder="(use default)",
-                     on_change=server_changed)
+                     placeholder="(use default)")
         with control("name (default 'files')"):
-            ui.input(value=state.name, placeholder="files",
-                     on_change=server_changed)
+            ui.input(value=state.name, placeholder="files")
         with control("color (7 paliers)"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("size (xs/sm/md/lg/xl)"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("multiple"):
             ui.select(value=state.multiple,
-                      options=[("off", "off"), ("on", "on")],
-                      on_change=server_changed)
+                      options=[("off", "off"), ("on", "on")])
         with control("accept (MIME / extension list)"):
             ui.input(value=state.accept,
-                     placeholder="image/*,.pdf",
-                     on_change=server_changed)
+                     placeholder="image/*,.pdf")
         with control("max_size_mb"):
             ui.input(value=state.max_size_mb,
-                     placeholder="5",
-                     on_change=server_changed)
+                     placeholder="5")
         with control("max_files (multi-only)"):
             ui.input(value=state.max_files,
-                     placeholder="4",
-                     on_change=server_changed)
+                     placeholder="4")
         with control("disabled"):
             ui.select(value=state.disabled,
-                      options=[("off", "off"), ("on", "on")],
-                      on_change=server_changed)
+                      options=[("off", "off"), ("on", "on")])
         with control("required"):
             ui.select(value=state.required,
-                      options=[("off", "off"), ("on", "on")],
-                      on_change=server_changed)
+                      options=[("off", "off"), ("on", "on")])
         with control("show_previews (image thumbnails)"):
             ui.select(value=state.show_previews,
-                      options=[("on", "on (default)"), ("off", "off")],
-                      on_change=server_changed)
+                      options=[("on", "on (default)"), ("off", "off")])
         with control("upload_url (async mode opt-in)"):
             ui.input(value=state.upload_url,
-                     placeholder="/api/upload",
-                     on_change=server_changed)
+                     placeholder="/api/upload")
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="ring-2 ring-offset-2",
-                     on_change=server_changed)
+                     placeholder="ring-2 ring-offset-2")
         with control("id"):
             ui.input(value=state.custom_id,
-                     placeholder="my-upload",
-                     on_change=server_changed)
+                     placeholder="my-upload")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Attach a document",
-                     on_change=server_changed)
+                     placeholder="Attach a document")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="max-width: 32rem",
-                     on_change=server_changed)
+                     placeholder="max-width: 32rem")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=upload",
-                        on_change=server_changed)
+                        placeholder="data-test=upload")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Drop a CSV here",
-                     on_change=server_changed)
+                     placeholder="Drop a CSV here")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
     with ui.flex(justify="center", align="start"):
@@ -722,14 +700,14 @@ def page() -> None:
                         ui.file_upload(
                             multiple=True,
                             upload_url="/_demo/upload",
-                            on_change=cevents.client_log.push("change"),
-                            on_focus=cevents.client_log.push("focus"),
-                            on_blur=cevents.client_log.push("blur"),
-                            on_upload_start=cevents.client_log.push(
+                            on_change=cevents.client_log.append("change"),
+                            on_focus=cevents.client_log.append("focus"),
+                            on_blur=cevents.client_log.append("blur"),
+                            on_upload_start=cevents.client_log.append(
                                 "upload_start"),
-                            on_upload_complete=cevents.client_log.push(
+                            on_upload_complete=cevents.client_log.append(
                                 "upload_complete"),
-                            on_upload_error=cevents.client_log.push(
+                            on_upload_error=cevents.client_log.append(
                                 "upload_error"),
                         )
                     ui.divider()
@@ -743,18 +721,15 @@ def page() -> None:
                         ui.text(cevents.client_log.length(),
                                 size="sm", weight="medium")
                     ui.text(
-                        ClientExpression(
-                            f"({_log_path} || []).join(' | ') "
-                            f"|| '(empty)'"
-                        ),
+                        cevents.client_log.join(" | ", empty="(empty)"),
                         size="sm", color="muted",
                     )
                     ui.divider()
                     emitted_html_block(
                         "Emitted HTML — pure client-side "
-                        "``bz-on:change=\"...client_log.push(...)\"``, no "
+                        "``bz-on:change=\"...client_log = [...]\"``, no "
                         "``hx-post`` round-trip.",
                         serialize_html(ui.file_upload(
-                            on_change=cevents.client_log.push("change"),
+                            on_change=cevents.client_log.append("change"),
                         )),
                     )

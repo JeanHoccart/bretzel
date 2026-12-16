@@ -220,7 +220,8 @@ class TestArithmetic:
         assert (self.b - 1).binding_path() == "($bz.state.S.default.n - 1)"
         assert (self.b * 2).binding_path() == "($bz.state.S.default.n * 2)"
         assert (self.b / 2).binding_path() == "($bz.state.S.default.n / 2)"
-        assert (self.b % 3).binding_path() == "($bz.state.S.default.n % 3)"
+        # Python's modulo (the divisor's sign), not JS's ``%``.
+        assert (self.b % 3).binding_path() == "$bz.py.mod($bz.state.S.default.n, 3)"
 
     def test_floordiv_uses_math_floor(self) -> None:
         # JS has no built-in integer division — emulate via Math.floor.
@@ -231,10 +232,11 @@ class TestArithmetic:
     def test_neg_abs_round(self) -> None:
         assert (-self.b).binding_path() == "(-$bz.state.S.default.n)"
         assert abs(self.b).binding_path() == "Math.abs($bz.state.S.default.n)"
-        assert round(self.b).binding_path() == "Math.round($bz.state.S.default.n)"
-        assert round(self.b, 2).binding_path() == (
-            "(Math.round($bz.state.S.default.n * 100) / 100)"
-        )
+        # Python's round: a tie goes to the even neighbour.
+        assert round(self.b).binding_path() == "$bz.py.round($bz.state.S.default.n, 0)"
+        assert round(self.b, 2).binding_path() == "$bz.py.round($bz.state.S.default.n, 2)"
+        with pytest.raises(ReactivityError, match="an int from 0"):
+            round(self.b, -1)
 
 
 # ───────────────────────────────────────────────────────────────────────────
@@ -304,15 +306,17 @@ class TestNamedAccessors:
         b = ClientBinding(
             class_name="S", instance_key="default", field_name="items", value=[]
         )
-        assert b.length().binding_path() == "$bz.state.S.default.items.length"
+        assert b.length().binding_path() == "$bz.py.len($bz.state.S.default.items)"
 
     def test_contains(self) -> None:
         b = ClientBinding(
             class_name="S", instance_key="default", field_name="tags", value=[]
         )
         assert b.contains("foo").binding_path() == (
-            '$bz.state.S.default.tags.includes("foo")'
+            '$bz.py.contains($bz.state.S.default.tags, "foo")'
         )
+        with pytest.raises(ReactivityError, match=r"x.contains\('foo'\)"):
+            "foo" in b
 
     def test_not_alias(self) -> None:
         b = ClientBinding(
@@ -329,13 +333,75 @@ class TestNamedAccessors:
             '(($bz.state.S.default.count > 0) ? "In cart" : "Empty")'
         )
 
-    def test_to_fixed(self) -> None:
+    def test_format_parses_the_spec_on_the_server(self) -> None:
         b = ClientBinding(
             class_name="S", instance_key="default", field_name="price", value=0
         )
-        assert b.to_fixed(2).binding_path() == (
-            "Number($bz.state.S.default.price).toFixed(2)"
+        assert b.format(",.2f").binding_path() == (
+            '$bz.py.format($bz.state.S.default.price, "f", 2, true, false)'
         )
+        assert b.format("d").binding_path().endswith('"d", 0, false, false)')
+        assert b.format("+.1%").binding_path().endswith('"%", 1, false, true)')
+        assert b.format("f").binding_path().endswith('"f", 6, false, false)')
+
+    @pytest.mark.parametrize("spec", [".2", ",", "x", ".2d", "e", ">10.2f", 2])
+    def test_format_refuses_a_spec_it_cannot_mirror(self, spec: object) -> None:
+        b = ClientBinding(
+            class_name="S", instance_key="default", field_name="price", value=0
+        )
+        with pytest.raises(ReactivityError, match="supported"):
+            b.format(spec)  # type: ignore[arg-type]
+
+    def test_text_methods(self) -> None:
+        b = ClientBinding(
+            class_name="S", instance_key="default", field_name="s", value=""
+        )
+        p = "$bz.state.S.default.s"
+        assert b.strip().binding_path() == f"$bz.py.strip({p})"
+        assert b.lower().binding_path() == f"$bz.py.lower({p})"
+        assert b.upper().binding_path() == f"$bz.py.upper({p})"
+        assert b.startswith("Re:").binding_path() == f'$bz.py.startswith({p}, "Re:")'
+        assert b.endswith("?").binding_path() == f'$bz.py.endswith({p}, "?")'
+        assert b.replace("-", " ").binding_path() == f'$bz.py.replace({p}, "-", " ")'
+        with pytest.raises(ReactivityError, match="takes a text"):
+            b.startswith(3)  # type: ignore[arg-type]
+
+    def test_indexing_and_slicing(self) -> None:
+        b = ClientBinding(
+            class_name="S", instance_key="default", field_name="s", value=""
+        )
+        p = "$bz.state.S.default.s"
+        assert b[-1].binding_path() == f"$bz.py.item({p}, -1)"
+        assert b["key"].binding_path() == f'$bz.py.item({p}, "key")'
+        assert b[:3].binding_path() == f"$bz.py.slice({p}, null, 3)"
+        assert b[1:-1].binding_path() == f"$bz.py.slice({p}, 1, -1)"
+        with pytest.raises(ReactivityError, match="without a step"):
+            b[::2]
+        with pytest.raises(TypeError, match="not iterable"):
+            list(b)
+
+    def test_lookup(self) -> None:
+        b = ClientBinding(
+            class_name="S", instance_key="default", field_name="s", value=""
+        )
+        assert b.lookup({"open": "Open", 1: None}, "?").binding_path() == (
+            '$bz.py.lookup($bz.state.S.default.s, [["open", "Open"], [1, null]], "?")'
+        )
+        with pytest.raises(ReactivityError, match="not a text, a number or None"):
+            b.lookup({True: "yes"})
+        with pytest.raises(ReactivityError, match="dict literal"):
+            b.lookup([("a", 1)])  # type: ignore[arg-type]
+
+    def test_a_renamed_method_says_what_to_write(self) -> None:
+        b = ClientBinding(
+            class_name="S", instance_key="default", field_name="s", value=[]
+        )
+        with pytest.raises(AttributeError, match=r"\.append\(item\)"):
+            b.push(1)
+        with pytest.raises(AttributeError, match=r'\.format\("\.2f"\)'):
+            b.to_fixed(2)
+        with pytest.raises(AttributeError, match="no attribute 'nope'"):
+            b.nope
 
 
 # ───────────────────────────────────────────────────────────────────────────
@@ -372,11 +438,33 @@ class TestMutationHelpers:
     def test_set_string_quotes(self) -> None:
         assert self.b.set("hello") == '$bz.state.S.default.x = "hello"'
 
-    def test_push(self) -> None:
+    def test_list_writes(self) -> None:
         # Reassign with a fresh array (NOT in-place ``.push()``) — V3
         # signals are identity-compared, so a mutation would never fire.
-        assert self.b.push(42) == (
-            "$bz.state.S.default.x = [...($bz.state.S.default.x || []), 42]"
+        tags = ClientBinding(
+            class_name="S", instance_key="default", field_name="t", value=[]
+        )
+        p = "$bz.state.S.default.t"
+        assert tags.append(42) == f"{p} = [...({p} || []), 42]"
+        assert tags.remove("a") == f'{p} = $bz.py.removed({p}, "a")'
+        assert tags.toggle("urgent") == f'{p} = $bz.py.toggled({p}, "urgent")'
+
+    def test_a_list_write_on_a_scalar_is_refused(self) -> None:
+        for write in (lambda: self.b.append(1), lambda: self.b.remove(1),
+                      lambda: self.b.toggle(1)):
+            with pytest.raises(ReactivityError, match="writes a list"):
+                write()
+
+    def test_toggle_without_an_item_on_a_list_is_refused(self) -> None:
+        tags = ClientBinding(
+            class_name="S", instance_key="default", field_name="t", value=[]
+        )
+        with pytest.raises(ReactivityError, match=r"toggle\(item\)"):
+            tags.toggle()
+
+    def test_set_takes_an_expression(self) -> None:
+        assert self.b.set(self.b.strip()) == (
+            "$bz.state.S.default.x = $bz.py.strip($bz.state.S.default.x)"
         )
 
     def test_clear(self) -> None:

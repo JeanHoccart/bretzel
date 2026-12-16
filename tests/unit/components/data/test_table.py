@@ -86,17 +86,17 @@ class TestEmpty:
 
 
 class TestLook:
-    def test_rows_are_ruled_not_striped(self) -> None:
-        # One rule under each row separates them; zebra stripes on top of
-        # it separated the rows twice and are gone.
+    def test_rows_are_ruled_and_faintly_striped(self) -> None:
+        # A rule under each row, and every other row in the page colour —
+        # never under the pointer, so the stripe never fights the hover.
         with render_isolated():
             t = Table(columns=_basic_cols(), rows=[{"name": "A", "age": 1}])
             out = serialize(t.render())
-        assert "nth-child(even)" not in out
+        assert "tr:nth-child(even):not(:hover)]:bg-background" in out
         assert "border-b-(length:--bz-stroke)" in out
 
     def test_hover_needs_no_important(self) -> None:
-        # With no stripe to beat, the hover is a plain class: a ``!`` there
+        # The stripe steps aside under the pointer, so the hover is a plain class: a ``!`` there
         # would force nothing (``test_the_framework_forces_no_class_in_vain``).
         with render_isolated():
             t = Table(columns=_basic_cols(), rows=[{"name": "A", "age": 1}])
@@ -148,6 +148,41 @@ class TestColumnFeatures:
             out = serialize(t.render())
         assert "<colgroup>" in out
         assert "width: 8rem" in out
+
+    def test_hide_below_hides_the_column_in_the_browser(self) -> None:
+        """A column that gives way to a narrow table: the header, every
+        cell and the ``<col>`` carry the container query, and the table
+        root is the container it measures. Nothing else changes: the
+        server reads no width and keeps the column in the markup."""
+        with render_isolated():
+            t = Table(
+                columns=[column("n", label="N"),
+                         column("c", label="C", width="8rem", hide_below=896)],
+                rows=[{"n": 1, "c": "x"}, {"n": 2, "c": "y"}],
+            )
+            el = t.render()
+            out = serialize(el)
+        assert "@container" in el.attrs["class"].split()
+        assert out.count("@max-[896px]:hidden") == 4  # <col>, <th>, two <td>
+        assert ">x<" in out and ">y<" in out
+
+    def test_without_hide_below_the_table_is_no_container(self) -> None:
+        """``container-type`` changes how a box sizes: only a table that
+        hides a column pays it."""
+        with render_isolated():
+            el = Table(columns=_basic_cols(), rows=[{"name": "Ada", "age": 36}]).render()
+        assert "@container" not in el.attrs["class"].split()
+
+    def test_hide_below_refuses_a_width_with_no_written_class(self) -> None:
+        """An assembled ``@max-[900px]:hidden`` would exist in dev only (the
+        Tailwind compiler reads the source): a width outside the written
+        ones is refused where it is written."""
+        import pytest
+
+        from bretzel.components.base.attrs import ComponentUsageError
+
+        with pytest.raises(ComponentUsageError, match="Known widths"):
+            column("c", hide_below=900)
 
     def test_render_callback_emits_component(self) -> None:
         # The custom renderer drops a Badge into the cell.
@@ -202,9 +237,10 @@ class TestColor:
         with render_isolated():
             t = Table(columns=_basic_cols(), rows=[{"name": "A", "age": 1}])
             out = serialize(t.render())
-        # L'en-tête est une bande neutre ; la racine porte le pont de la
-        # couleur (défaut primary), que la pagination et le tri reprennent.
-        assert re.search(r'<thead class="[^"]*bg-interface', out)
+        # L'en-tête n'est pas une bande : le panneau du tableau ; la racine
+        # porte le pont de la couleur (défaut primary), que la pagination et
+        # le tri reprennent.
+        assert re.search(r'<thead class="[^"]*bg-surface', out)
         assert "bg-(--bz-bg)" not in out
         assert "bz-c-primary" in out
 
@@ -213,7 +249,7 @@ class TestColor:
             t = Table(columns=_basic_cols(), rows=[{"name": "A", "age": 1}],
                       color="success")
             out = serialize(t.render())
-        assert re.search(r'<thead class="[^"]*bg-interface', out)
+        assert re.search(r'<thead class="[^"]*bg-surface', out)
         assert "bz-c-success" in out
         assert "bz-c-primary" not in out
 

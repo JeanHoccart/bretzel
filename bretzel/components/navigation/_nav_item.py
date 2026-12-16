@@ -17,6 +17,8 @@ class NavItem(Component):
     """A navigation row: icon, label, optional badge, link or action."""
 
     IS_CONTAINER: ClassVar[bool] = False
+    #: An item that navigates is an anchor (the socle switches it).
+    HREF_MAKES_A_LINK: ClassVar[bool] = True
     EVENTS: ClassVar[tuple[str, ...]] = ("click",)
     NAMED_SLOTS: ClassVar[tuple[str, ...]] = ("icon",)
     ICON_SLOTS: ClassVar[tuple[str, ...]] = ("icon",)

@@ -41,11 +41,11 @@ def home_page() -> None:
                 )
                 with ui.hstack(gap="sm", wrap=True):
                     ui.button(
-                        "Start with a mockup", href="/mockup",
+                        "Start with your agent", href="/mockup",
                         icon_right="arrow-right", size="lg",
                     )
                     ui.button(
-                        "Start in 5 minutes", href="/quickstart",
+                        "Start without an agent", href="/quickstart",
                         variant="outline", size="lg",
                     )
 

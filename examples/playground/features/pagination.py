@@ -13,10 +13,12 @@ Six props : ``value`` (autoname-from) / ``total_pages`` /
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
-
-from examples.playground.features.inspection import control, emitted_html_block
-
+from bretzel.state import ClientState, PageState, field
+from examples.playground.features.inspection import (
+    client_handler,
+    control,
+    emitted_html_block,
+)
 
 PATH = "/pagination"
 
@@ -96,18 +98,8 @@ def clear_log() -> None:
     state.log = []
 
 
-def server_changed(state: PaginationPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    # server_panel reads the state, so it re-renders automatically.
-    pass
-
-
 def playground_change_handler(value: int = 0) -> None:
     log(f"playground-server-change(value={value!r})")
-
-
-_CLIENT_CHANGE_EXPR = "$el.classList.toggle('ring-4')"
 
 
 def parse_extra_attrs(blob: str) -> dict:
@@ -174,10 +166,10 @@ def build_preview(state: PaginationPlayground):
     if state.on_change_mode == "server":
         kwargs["on_change"] = playground_change_handler
     elif state.on_change_mode == "client":
-        kwargs["on_change"] = _CLIENT_CHANGE_EXPR
+        kwargs["on_change"] = client_handler()
     elif state.on_change_mode == "both":
         kwargs["on_change"] = [playground_change_handler,
-                               _CLIENT_CHANGE_EXPR]
+                               client_handler()]
     return ui.pagination(**kwargs)
 
 
@@ -187,63 +179,48 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("value (current page)"):
-            ui.number_input(value=state.value,
-                     on_change=server_changed)
+            ui.number_input(value=state.value)
         with control("total_pages"):
-            ui.number_input(value=state.total_pages,
-                     on_change=server_changed)
+            ui.number_input(value=state.total_pages)
         with control("max_visible (page buttons)"):
-            ui.number_input(value=state.max_visible,
-                     on_change=server_changed)
+            ui.number_input(value=state.max_visible)
         with control("name (overrides autoname)"):
-            ui.input(value=state.name, placeholder="page",
-                     on_change=server_changed)
+            ui.input(value=state.name, placeholder="page")
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("disabled"):
-            ui.switch(checked=state.disabled,
-                      on_change=server_changed)
+            ui.switch(checked=state.disabled)
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!gap-1",
-                     on_change=server_changed)
+                     placeholder="!gap-1")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-pagination",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-pagination")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Project pages",
-                     on_change=server_changed)
+                     placeholder="Project pages")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="margin: 1rem",
-                     on_change=server_changed)
+                     placeholder="margin: 1rem")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=pagination",
-                        on_change=server_changed)
+                        placeholder="data-test=pagination")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Page navigation",
-                     on_change=server_changed)
+                     placeholder="Page navigation")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
         with control("on_change mode"):
             ui.select(value=state.on_change_mode,
                       options=[("none", "None (no handler)"),
                                ("server", "Server callable"),
                                ("client", "Client string"),
-                               ("both", "Both (list)")],
-                      on_change=server_changed)
+                               ("both", "Both (list)")])
 
     ui.divider()
 
@@ -546,11 +523,7 @@ def page() -> None:
 
                     with ui.flex(justify="center"):
                         ui.text(
-                            ClientExpression(
-                                "'Active : ' + ($bz.state."
-                                "PaginationClient.default.value"
-                                " || '?') + ' / 10'"
-                            ),
+                            "Active : " + (client.value | "?") + " / 10",
                             color="muted", size="sm",
                             classes="font-mono",
                         )
@@ -635,11 +608,7 @@ def page() -> None:
                                   on_click=bound_pager.set(1))
                     with ui.flex(justify="center"):
                         ui.text(
-                            ClientExpression(
-                                "'Page ' + ($bz.state."
-                                "PaginationImperative.default.page"
-                                " || '?') + ' / 8'"
-                            ),
+                            "Page " + (imp.page | "?") + " / 8",
                             color="muted", size="sm",
                             classes="font-mono",
                         )
@@ -693,11 +662,10 @@ def page() -> None:
                             "onto a ClientState list. Zero network.",
                             color="muted", size="sm")
                     cevents = PaginationClientEvents()
-                    _new_value = ClientExpression("$event.target.value")
                     with ui.flex(justify="center"):
                         ui.pagination(
                             value=1, total_pages=10,
-                            on_change=cevents.log.push(_new_value),
+                            on_change=cevents.log.append("change"),
                         )
 
                     ui.divider()
@@ -710,10 +678,7 @@ def page() -> None:
 
                     ui.divider()
 
-                    log_text = ClientExpression(
-                        '($bz.state.PaginationClientEvents.default.log'
-                        ' || []).join("\\n") || "(no events yet)"'
-                    )
+                    log_text = cevents.log.join("\n", empty="(no events yet)")
                     ui.text(log_text,
                             color="muted", size="sm",
                             classes="font-mono whitespace-pre")
@@ -728,7 +693,7 @@ def page() -> None:
                         serialize_html(
                             ui.pagination(
                                 value=1, total_pages=10,
-                                on_change=cevents.log.push(_new_value),
+                                on_change=cevents.log.append("change"),
                             )
                         ),
                     )

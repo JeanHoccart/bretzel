@@ -127,8 +127,8 @@ INPUT_THEME: dict[str, Any] = {
     # small field. The pad is offset + icon + ~5 px.
     "variants": {
         "surface": {
-            "input": "bg-interface border-(length:--bz-stroke) border-line focus:border-(--bz-solid) focus:ring-2 focus:ring-(--bz-focus-soft) focus:ring-offset-2 focus:ring-offset-background disabled:bg-tint read-only:bg-tint",
-            "prefix_root": "bg-interface border-(length:--bz-stroke) border-line focus-within:border-(--bz-solid) focus-within:ring-2 focus-within:ring-(--bz-focus-soft) focus-within:ring-offset-2 focus-within:ring-offset-background",
+            "input": "bg-surface border-(length:--bz-stroke) border-line-strong focus:border-(--bz-solid) focus:ring-2 focus:ring-(--bz-focus-soft) focus:ring-offset-2 focus:ring-offset-background disabled:bg-tint read-only:bg-tint",
+            "prefix_root": "bg-surface border-(length:--bz-stroke) border-line-strong focus-within:border-(--bz-solid) focus-within:ring-2 focus-within:ring-(--bz-focus-soft) focus-within:ring-offset-2 focus-within:ring-offset-background",
         },
         "ghost": {
             "input": "[[data-bz-keyboard]_&]:focus:ring-2 [[data-bz-keyboard]_&]:focus:ring-(--bz-focus) [[data-bz-keyboard]_&]:focus:ring-offset-2 [[data-bz-keyboard]_&]:focus:ring-offset-background",

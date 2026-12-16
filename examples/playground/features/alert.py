@@ -13,7 +13,7 @@ Five props (``color`` / ``icon`` / ``title`` / ``dismissible`` /
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
+from bretzel.state import ClientState, PageState, field
 
 from examples.playground.features.inspection import control, emitted_html_block
 
@@ -70,12 +70,6 @@ def clear_log() -> None:
     state.log = []
 
 
-def server_changed(state: AlertPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -121,51 +115,39 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("message"):
-            ui.textarea(value=state.message, rows=3,
-                        on_change=server_changed)
+            ui.textarea(value=state.message, rows=3)
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("title (optional)"):
             ui.input(value=state.title,
-                     placeholder="Saved",
-                     on_change=server_changed)
+                     placeholder="Saved")
         with control("icon (empty = auto-pick)"):
             ui.input(value=state.icon,
-                     placeholder="bell / lightbulb",
-                     on_change=server_changed)
+                     placeholder="bell / lightbulb")
         with control("dismissible"):
-            ui.switch(checked=state.dismissible,
-                      on_change=server_changed)
+            ui.switch(checked=state.dismissible)
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!border-2",
-                     on_change=server_changed)
+                     placeholder="!border-2")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-alert",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-alert")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Save confirmation",
-                     on_change=server_changed)
+                     placeholder="Save confirmation")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="max-width: 480px",
-                     on_change=server_changed)
+                     placeholder="max-width: 480px")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="role=alert\ndata-test=alert",
-                        on_change=server_changed)
+                        placeholder="role=alert\ndata-test=alert")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Important notice",
-                     on_change=server_changed)
+                     placeholder="Important notice")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 
@@ -530,7 +512,7 @@ def page() -> None:
                         "Dismiss me — the runtime pushes 'close' onto "
                         "the log.",
                         color="info", dismissible=True,
-                        on_close=cevents.log.push("close"),
+                        on_close=cevents.log.append("close"),
                     )
 
                     ui.divider()
@@ -543,10 +525,7 @@ def page() -> None:
 
                     ui.divider()
 
-                    log_text = ClientExpression(
-                        '($bz.state.AlertClientEvents.default.log || '
-                        '[]).join("\\n") || "(no events yet)"'
-                    )
+                    log_text = cevents.log.join("\n", empty="(no events yet)")
                     ui.text(log_text,
                             color="muted", size="sm",
                             classes="font-mono whitespace-pre")
@@ -561,7 +540,7 @@ def page() -> None:
                             ui.alert(
                                 "Dismiss me",
                                 color="info", dismissible=True,
-                                on_close=cevents.log.push("close"),
+                                on_close=cevents.log.append("close"),
                             )
                         ),
                     )

@@ -1,0 +1,61 @@
+/* counter.css — the widget's own style, served beside its module. It
+   draws with the theme's variables, so it follows the light and dark
+   modes like the rest of the page. */
+.counter-label {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+  margin-bottom: 0.5rem;
+}
+
+.counter-row {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.counter-value {
+  min-width: 4ch;
+  text-align: center;
+  font-size: 3rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-background-foreground);
+}
+
+.counter-button {
+  width: 3rem;
+  height: 3rem;
+  border-radius: 9999px;
+  border: 1px solid var(--color-line-strong);
+  background: var(--color-interface);
+  color: var(--color-interface-foreground);
+  font-size: 1.5rem;
+  cursor: pointer;
+}
+
+.counter-button:hover {
+  background: var(--color-hover);
+}
+
+.counter-step {
+  color: var(--color-muted);
+  font-size: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.counter-ping {
+  width: auto;
+  height: auto;
+  margin-top: 1rem;
+  padding: 0.375rem 0.875rem;
+  font-size: 0.875rem;
+  border-radius: 0.5rem;
+  background: var(--color-primary);
+  color: var(--color-primary-foreground);
+  border-color: var(--color-primary);
+}
+
+.counter-ping:hover {
+  background: var(--color-primary);
+  filter: brightness(1.08);
+}

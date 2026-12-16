@@ -45,13 +45,13 @@ BAR_CHART_THEME: dict[str, Any] = {
             "motion-safe:transition-[y,height,opacity] duration-400 ease-out "
             "bz-bar-entry"
         ),
-        "axis":         "stroke-line-strong",
+        "axis":         "stroke-line",
         "axis_label":   "fill-muted",
         # The axis titles, level: the vertical axis's above the plot at
         # its left, the horizontal axis's below it at its right.
         "title_top":    "self-start text-muted",
         "title_bottom": "self-end text-muted",
-        "gridline":     "stroke-line",
+        "gridline":     "stroke-tint",
         # Reference lines — same recipe as LineChart's theme : the
         # reference's bridge carries its colour, so
         # ``Reference(color="success")`` paints a green threshold

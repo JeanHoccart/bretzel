@@ -48,7 +48,7 @@ def row(step: str) -> None:
             ui.number_input(value=12, size=step,
                             attrs={"data-ladder": "number_input", "aria-label": "Quantity"})
             ui.select(options=OPTIONS, value="Alpha", size=step,
-                      attrs={"data-ladder": "select"})
+                      attrs={"data-ladder": "select", "aria-label": "Option"})
             ui.combobox(options=OPTIONS, placeholder="Pick…", size=step,
                         attrs={"data-ladder": "combobox"})
             ui.color_picker(value="#4338ca", size=step,
@@ -125,7 +125,7 @@ def page() -> None:
                 ui.input(placeholder="Search…", variant="ghost", icon_left="search",
                          attrs={"data-ladder": "input"})
                 ui.select(options=OPTIONS, value="Alpha", variant="ghost",
-                          attrs={"data-ladder": "select"})
+                          attrs={"data-ladder": "select", "aria-label": "Option"})
                 ui.combobox(options=OPTIONS, placeholder="Pick…", variant="ghost",
                             attrs={"data-ladder": "combobox"})
                 ui.tags_input(OPTIONS, value=["Alpha"], variant="ghost", classes="col-span-2",

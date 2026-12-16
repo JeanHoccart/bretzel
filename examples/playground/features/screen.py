@@ -44,12 +44,6 @@ class ScreenPlayground(PageState):
     frame_gap: str = field(default="none")
 
 
-def server_changed(state: ScreenPlayground) -> None:
-    # The dispatcher hydrates the changed control's value into
-    # ``state``; the panel reads it, so it re-renders.
-    pass
-
-
 def filler(count: int, prefix: str = "Ligne") -> None:
     """Enough content for the pane to overflow — otherwise nothing
     scrolls and the bench shows nothing."""
@@ -64,19 +58,15 @@ def pane_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 4}, gap="md"):
         with control("gap"):
-            ui.select(value=state.gap, options=[(g, g) for g in GAPS],
-                      on_change=server_changed)
+            ui.select(value=state.gap, options=[(g, g) for g in GAPS])
         with control("padding"):
             ui.select(value=state.padding,
-                      options=[(p, p) for p in PADDINGS],
-                      on_change=server_changed)
+                      options=[(p, p) for p in PADDINGS])
         with control("align"):
-            ui.select(value=state.align, options=[(a, a) for a in ALIGNS],
-                      on_change=server_changed)
+            ui.select(value=state.align, options=[(a, a) for a in ALIGNS])
         with control("justify"):
             ui.select(value=state.justify,
-                      options=[(j, j) for j in JUSTIFIES],
-                      on_change=server_changed)
+                      options=[(j, j) for j in JUSTIFIES])
 
     ui.divider()
 
@@ -105,16 +95,13 @@ def viewport_panel() -> None:
     with ui.grid(cols={"base": 1, "sm": 3}, gap="md"):
         with control("direction"):
             ui.select(value=state.direction,
-                      options=[(d, d) for d in DIRECTIONS],
-                      on_change=server_changed)
+                      options=[(d, d) for d in DIRECTIONS])
         with control("align"):
             ui.select(value=state.frame_align,
-                      options=[(a, a) for a in ALIGNS],
-                      on_change=server_changed)
+                      options=[(a, a) for a in ALIGNS])
         with control("gap"):
             ui.select(value=state.frame_gap,
-                      options=[(g, g) for g in GAPS],
-                      on_change=server_changed)
+                      options=[(g, g) for g in GAPS])
 
     ui.divider()
 

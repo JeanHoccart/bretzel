@@ -130,6 +130,7 @@ from typing import Any
 
 from bretzel.core.serialize import VOID_ELEMENTS
 from bretzel.core.tree import Element, FragmentNode, HtmlNode, Node, TextNode
+from bretzel.render.canon import Canon
 from bretzel.render.fusion import _flatten_fragments
 from bretzel.runtime.protocol import (
     ADDRESSABLE_ID,
@@ -148,8 +149,11 @@ from bretzel.runtime.protocol import (
 Fingerprints = dict[str, bytes]
 
 #: How many element fingerprints the cache keeps, all zone versions
-#: together, at about 100 bytes each: ~10 MB. Beyond, the
-#: oldest versions go, and a client still holding one gets its zone
+#: together. An element costs its entry: its id and its fingerprint are
+#: shared with every version that holds them equal (one :class:`Canon`), at
+#: the weight ``tests/consistency/test_the_render_caches_weigh_what_they_say.py``
+#: measures and holds (``ELEMENT_BYTES``: ~13 MB at the bound). Beyond,
+#: the oldest versions go, and a client still holding one gets its zone
 #: whole — slower, never wrong.
 MAX_CACHED_ELEMENTS = 100_000
 
@@ -219,6 +223,11 @@ class ZoneVersion:
         assert printed.elements is not None
         return cls(printed.elements, {k: v for k, v in printed.children.items() if v},
                    printed.zones)
+
+
+def _parts(version: ZoneVersion) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """A version's three mappings, in :class:`ZoneVersion`'s field order."""
+    return version.elements, version.children, version.zones
 
 
 @dataclass(slots=True)
@@ -300,17 +309,25 @@ class Fingerprinter:
         digests start with — and the same without the ids, for its *loose*
         digest (:data:`_IDS`). One pass, each encoded once: this runs for
         every element of every zone rendered."""
-        parts, loose = [element.tag], [element.tag]
+        parts = [element.tag]
+        # Started only at the first id: most elements carry none, and then
+        # the loose head IS the head — the same bytes object, which lets
+        # :meth:`_walk` skip a hash.
+        loose: list[str] | None = None
         for key, value in element.attrs.items():
             if key in _IGNORED:
                 continue
             if key == DATA_BZ_TS:
                 value = self._ts(element, value)
             part = f"\0{key}={value}"
-            parts.append(part)
-            if key not in _IDS:
+            if key in _IDS:
+                if loose is None:
+                    loose = parts.copy()
+            elif loose is not None:
                 loose.append(part)
-        return "".join(parts).encode(), "".join(loose).encode()
+            parts.append(part)
+        head = "".join(parts).encode()
+        return head, head if loose is None else "".join(loose).encode()
 
     def _walk(
         self, node: Node, printed: ZonePrint, *, opaque: bool,
@@ -342,23 +359,30 @@ class Fingerprinter:
             by_position = key is not None and not inner and _by_position(node, kids)
             refs: list[str] = []
             wholes, owns, frames, looses = [head], [head], [head], [loose_head]
+            # Without an id anywhere below, the loose bytes ARE the whole
+            # bytes (the same objects): one hash serves both.
+            same_loose = loose_head is head
             # Its list can be patched when the browser finds every child
             # one by one: each addressed, none a template or a ``bz-if``.
             listable = by_position
             index = 0
             for child in kids:
                 child_place = None
-                if isinstance(child, Element) and "bz-if" not in child.attrs:
-                    if by_position and child.tag != "template":
-                        child_place = (key, index)
-                    index += 1
+                is_element = False
+                if isinstance(child, Element):
+                    is_element = True
+                    if "bz-if" not in child.attrs:
+                        if by_position and child.tag != "template":
+                            child_place = (key, index)
+                        index += 1
                 child_whole, child_own, child_refs, child_addressed, child_loose = self._walk(
                     child, printed, opaque=inner, place=child_place)
-                if isinstance(child, Element) and (
-                        child_place is None or not child_addressed):
+                if is_element and (child_place is None or not child_addressed):
                     listable = False
                 wholes.append(child_whole)
                 looses.append(child_loose)
+                if child_loose is not child_whole:
+                    same_loose = False
                 owns.append(child_own)
                 if not child_addressed:
                     frames.append(child_own)
@@ -366,7 +390,8 @@ class Fingerprinter:
             # One hash over the concatenation: the same digest as feeding
             # the parts one by one, for a fraction of the calls.
             whole_digest = hashlib.blake2s(b"".join(wholes), digest_size=_DIGEST).digest()
-            loose_digest = hashlib.blake2s(b"".join(looses), digest_size=_DIGEST).digest()
+            loose_digest = (whole_digest if same_loose else
+                            hashlib.blake2s(b"".join(looses), digest_size=_DIGEST).digest())
             own_digest = (hashlib.blake2s(b"".join(owns), digest_size=_DIGEST).digest()
                           if refs else whole_digest)
             frame_digest = (hashlib.blake2s(b"".join(frames), digest_size=_DIGEST).digest()
@@ -693,13 +718,16 @@ class ZoneMaps:
 
     Owned by the application (``Bretzel.zone_maps``), never by the module.
     Bounded by the number of elements, not of versions: a
-    small zone costs little, a large one counts for what it holds.
+    small zone costs little, a large one counts for what it holds. The ids
+    and fingerprints equal across versions — the same rows, other
+    sessions — are kept once (``render/canon.py``).
     """
 
     def __init__(self, max_elements: int = MAX_CACHED_ELEMENTS) -> None:
         self._maps: OrderedDict[str, ZoneVersion] = OrderedDict()
         self._elements = 0
         self._max = max_elements
+        self._canon = Canon()
 
     def get(self, digest: str) -> ZoneVersion | None:
         found = self._maps.get(digest)
@@ -716,11 +744,17 @@ class ZoneMaps:
         if digest in self._maps:
             self._maps.move_to_end(digest)
             return
-        self._maps[digest] = version
+        take, drop = self._canon.take, self._canon.drop
+        self._maps[digest] = version = ZoneVersion(
+            *({take(k): take(v) for k, v in part.items()} for part in _parts(version)))
         self._elements += len(version.elements)
         while self._elements > self._max and len(self._maps) > 1:
             _, dropped = self._maps.popitem(last=False)
             self._elements -= len(dropped.elements)
+            for part in _parts(dropped):
+                for k, v in part.items():
+                    drop(k)
+                    drop(v)
 
     def scoped(self, session_id: str | None) -> SessionZoneMaps:
         """This cache as one session sees it: only the versions served to

@@ -12,7 +12,7 @@ was picked, via the hidden input the tree relocates its action onto).
 
 from bretzel import page, refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
+from bretzel.state import ClientState, PageState, field
 
 from examples.playground.features.inspection import control, emitted_html_block
 
@@ -51,24 +51,10 @@ class TreePlayground(PageState):
     tooltip:     str  = field(default="")
 
 
-def server_changed(state: TreePlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 class TreeClient(ClientState, persist="memory"):
     """Pure client selection — the highlight follows this, no server."""
 
     node: str = field(default="app.py")
-
-
-def open_file(state: FileOpen) -> None:
-    # Typed handler : the tree relocates its ``hx-post`` onto a hidden
-    # input named ``picked``, so ``state.picked`` is hydrated from the
-    # clicked node. ``picked_panel``, which reads it, re-renders. Empty
-    # body — the mutation is the hydration itself.
-    pass
 
 
 # ── S4/S6 — canonical event-log cards (Tree has one event : change) ─────
@@ -150,45 +136,34 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("value (selected node id)"):
-            ui.input(value=state.value, placeholder="app.py",
-                     on_change=server_changed)
+            ui.input(value=state.value, placeholder="app.py")
         with control("selectable"):
-            ui.switch(checked=state.selectable, on_change=server_changed)
+            ui.switch(checked=state.selectable)
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("expanded (comma-separated ids)"):
-            ui.input(value=state.expanded, placeholder="src,components",
-                     on_change=server_changed)
+            ui.input(value=state.expanded, placeholder="src,components")
         with control("classes"):
-            ui.input(value=state.classes, placeholder="!max-w-xs",
-                     on_change=server_changed)
+            ui.input(value=state.classes, placeholder="!max-w-xs")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-tree",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-tree")
         with control("aria-label"):
-            ui.input(value=state.aria_label, placeholder="Project files",
-                     on_change=server_changed)
+            ui.input(value=state.aria_label, placeholder="Project files")
         with control("style"):
-            ui.input(value=state.style, placeholder="max-width: 320px",
-                     on_change=server_changed)
+            ui.input(value=state.style, placeholder="max-width: 320px")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=tree",
-                        on_change=server_changed)
+                        placeholder="data-test=tree")
         with control("tooltip"):
-            ui.input(value=state.tooltip, placeholder="Browse the project",
-                     on_change=server_changed)
+            ui.input(value=state.tooltip, placeholder="Browse the project")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 
@@ -495,7 +470,7 @@ def page() -> None:
                     # round trip (playground-pattern.md § 8).
                     with ui.hstack(align="center", gap="sm"):
                         ui.text("External control :", color="muted", size="sm")
-                        ui.select(value=TreeClient().node,
+                        ui.select(value=TreeClient().node, attrs={"aria-label": "External control"},
                                   options=[("app.py", "app.py"),
                                            ("button.py", "button.py"),
                                            ("tree.py", "tree.py"),
@@ -517,7 +492,7 @@ def page() -> None:
                         "server via the tree's hidden input.",
                         color="muted", size="sm",
                     )
-                    with ui.tree(value=FileOpen().picked, on_change=open_file,
+                    with ui.tree(value=FileOpen().picked,
                                  expanded=["src", "components"]):
                         project_nodes()
                     picked_panel()
@@ -525,11 +500,7 @@ def page() -> None:
                     ui.divider()
 
                     ui.text(
-                        ClientExpression(
-                            "'client-bound value : ' + "
-                            "($bz.state.TreeClient.default.node"
-                            " || '(none)')"
-                        ),
+                        "client-bound value : " + (TreeClient().node | "(none)"),
                         color="muted", size="sm",
                         classes="font-mono",
                     )
@@ -561,9 +532,8 @@ def page() -> None:
                         color="muted", size="sm",
                     )
                     cevents = TreeClientEvents()
-                    _new_value = ClientExpression("$event.target.value")
                     with ui.tree(value=TreeClient(key="client_events").node,
-                                 on_change=cevents.log.push(_new_value),
+                                 on_change=cevents.log.append("change"),
                                  expanded=["src"]):
                         project_nodes()
 
@@ -575,10 +545,7 @@ def page() -> None:
                         ui.button("Clear", variant="ghost", size="xs",
                                   on_click=cevents.log.clear())
 
-                    log_text = ClientExpression(
-                        '($bz.state.TreeClientEvents.default.log'
-                        ' || []).join("\\n") || "(no events yet)"'
-                    )
+                    log_text = cevents.log.join("\n", empty="(no events yet)")
                     ui.text(log_text,
                             color="muted", size="sm",
                             classes="font-mono whitespace-pre")
@@ -587,7 +554,7 @@ def page() -> None:
 
                     representative = ui.tree(
                         value="app.py",
-                        on_change=cevents.log.push(_new_value),
+                        on_change=cevents.log.append("change"),
                     )
                     with representative:
                         ui.tree_node("app.py", label="app.py", icon="file")

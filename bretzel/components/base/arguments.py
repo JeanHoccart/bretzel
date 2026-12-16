@@ -11,7 +11,14 @@ import types
 import typing
 from typing import Any
 
-from bretzel.components.base.attrs import ComponentUsageError, normalize_attr_name
+from bretzel.components.base.attrs import (
+    ComponentUsageError,
+    normalize_attr_name,
+    refusal_of,
+    refuse_stray_anchor_attrs,
+    tag_for_href,
+)
+from bretzel.components.base.sent_value import send_own_value
 from bretzel.state.scopes.server import origin_of, take_unstamped_reads
 
 
@@ -332,6 +339,18 @@ def adopt_owned_arguments(cls: Any, component_cls: Any) -> None:
     ``bretzel describe`` still read the real parameters) and acts only in
     the OUTERMOST constructor; the ``super().__init__`` chain passes
     straight through.
+
+    That is also where what needs the FINISHED component runs: ``href=``
+    makes it an ``<a>`` when it declares ``HREF_MAKES_A_LINK``
+    (``attrs.tag_for_href`` — at every level of the chain, so a subclass
+    that writes the address itself gets its link too), its tag is judged
+    against the link attributes given (``attrs.refuse_stray_anchor_attrs``),
+    and a value bound to a server state gets the action that sends it
+    (``sent_value.send_own_value``).
+
+    And what must not reach it at all: a universal kwarg the component
+    declares it does not take (``tag=`` in ``REFUSED_PROPS``) is refused
+    before it runs (:func:`refuse_declared_universals`).
     """
     cls.__component_roles__ = component_roles(cls, component_cls)
     init = cls.__dict__.get("__init__")
@@ -343,12 +362,17 @@ def adopt_owned_arguments(cls: Any, component_cls: Any) -> None:
     def owning_init(self: Any, *args: Any, **kwargs: Any) -> None:
         if type(self).__init__ is not owning_init:
             init(self, *args, **kwargs)
+            tag_for_href(self, kwargs.get("href"), kwargs.get("tag"))
             return
+        refuse_declared_universals(type(self), kwargs)
         positional, roles = type(self).__component_roles__
         reads = take_unstamped_reads()
         refused: tuple[str, str] | None = None
         unbound: ComponentUsageError | None = None
+        href: Any = None
         for name, value in (*zip(positional, args, strict=False), *kwargs.items()):
+            if name == "href":
+                href = value
             if unbound is None:
                 unbound = undeclared_binding(type(self), name, value)
             if isinstance(value, component_cls):
@@ -361,6 +385,9 @@ def adopt_owned_arguments(cls: Any, component_cls: Any) -> None:
             init(self, *args, **kwargs)
             if reads and type(self).AUTONAME_FROM:
                 take_field_origin(self, reads)
+            tag_for_href(self, href, kwargs.get("tag"))
+            refuse_stray_anchor_attrs(self)
+            send_own_value(self)
             return
         # Both refusals come AFTER the constructor, for the same reason: a
         # component that refuses with its own sentence (``ui.html`` names
@@ -376,6 +403,22 @@ def adopt_owned_arguments(cls: Any, component_cls: Any) -> None:
         raise error
 
     cls.__init__ = owning_init
+
+
+def refuse_declared_universals(cls: Any, kwargs: dict[str, Any]) -> None:
+    """A universal kwarg ``cls`` declares it does not take (``tag=`` in
+    ``REFUSED_PROPS``): refused before the constructor runs, with its
+    reason. The base constructor takes the universals out before
+    ``attrs.split_kwargs`` reads ``REFUSED_PROPS``, so they are judged
+    here, on the caller's own arguments — a component that passes one to
+    its base itself is not refused."""
+    if not getattr(cls, "REFUSED_PROPS", None):
+        return
+    from bretzel.components.base.metaclass import RESERVED_KWARGS
+
+    for key in kwargs:
+        if key in RESERVED_KWARGS and (refusal := refusal_of(cls, key)) is not None:
+            raise refusal
 
 
 def take_field_origin(component: Any, reads: list[tuple[Any, str, Any]]) -> None:

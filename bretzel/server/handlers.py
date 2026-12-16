@@ -29,6 +29,7 @@ from typing import Any
 
 from starlette.datastructures import UploadFile
 
+from bretzel.core.client_json import loads_client_json
 from bretzel.runtime import ROUTE_ACTION, WIRE_ID_SEP
 from bretzel.server.crypto import sign as _crypto_sign
 from bretzel.server.crypto import verify as _crypto_verify
@@ -166,10 +167,15 @@ def resolve_handler(action_id: str) -> Callable[..., Any]:
 def encode_args(
     handler: Callable[..., Any] | functools.partial[Any],
     fields: Iterable[str] = (),
+    *,
+    messages: bool = False,
 ) -> str:
     """The ``_args`` blob: a ``partial``'s bound args, and the form
     ``fields`` this action may write into a state — its control's own
-    ``name`` (cf. :func:`writable_fields`).
+    ``name`` (cf. :func:`writable_fields`). ``messages``: the action
+    receives a batch of messages, its handler called once per message
+    (:func:`posted_messages`) — signed with the rest, so a request cannot
+    turn a click into a batch.
 
     Returns empty string when there is neither. Raises if a bound arg is
     not JSON-serialisable — the constraint is documented upfront so
@@ -178,7 +184,7 @@ def encode_args(
     """
     bound = isinstance(handler, functools.partial)
     fields = sorted(fields)
-    if not bound and not fields:
+    if not bound and not fields and not messages:
         return ""
     payload: dict[str, Any] = {
         "args": list(handler.args) if bound else [],
@@ -186,6 +192,8 @@ def encode_args(
     }
     if fields:
         payload[FIELDS_KEY] = fields
+    if messages:
+        payload[MESSAGES_KEY] = True
     try:
         blob = json.dumps(payload)
     except (TypeError, ValueError) as exc:
@@ -220,12 +228,44 @@ def decode_args(args_blob: str) -> tuple[list[Any], dict[str, Any]]:
     return list(decoded["args"]), dict(decoded["kwargs"])
 
 
+def posted_messages(args_blob: str, form_data: Mapping[str, Any]) -> list[Any] | None:
+    """The messages a request carries for an action registered with
+    ``messages=True`` (an ``AnyWidget``'s ``on_message=``), in the order
+    they were sent — ``None`` for any other action.
+
+    The runtime batches the messages a widget sends while a request is in
+    flight into one :data:`MESSAGES_FIELD`, a JSON list; the route calls
+    the handler once per message, then redraws once.
+    """
+    if not _decode_payload(args_blob).get(MESSAGES_KEY):
+        return None
+    raw = form_data.get(MESSAGES_FIELD)
+    if raw is None:
+        return []
+    try:
+        batch = loads_client_json(str(raw))
+    except (TypeError, ValueError) as exc:
+        raise HandlerResolutionError(
+            f"The {MESSAGES_FIELD!r} field is not JSON ({exc}): the runtime "
+            f"writes it, so the client and the server disagree on the wire."
+        ) from exc
+    if not isinstance(batch, list):
+        raise HandlerResolutionError(f"The {MESSAGES_FIELD!r} field is not a JSON list.")
+    return batch
+
+
 # ───────────────────────────────────────────────────────────────────────────
 # Writable fields — what a request may write into a state
 # ───────────────────────────────────────────────────────────────────────────
 
 #: The key of the ``_args`` blob that names the control's own field.
 FIELDS_KEY = "fields"
+
+#: The key of the ``_args`` blob that makes an action a message receiver.
+MESSAGES_KEY = "messages"
+
+#: The form field carrying a batch of messages, a JSON list.
+MESSAGES_FIELD = "_bz_messages"
 
 #: The hidden input a ``ui.form`` adds: the signed list of its controls.
 FIELDS_TOKEN = "_bz_fields"

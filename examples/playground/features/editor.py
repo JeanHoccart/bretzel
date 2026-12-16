@@ -14,9 +14,12 @@ overlay whose trigger is one.
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
-
-from examples.playground.features.inspection import control, emitted_html_block
+from bretzel.state import ClientState, PageState, field
+from examples.playground.features.inspection import (
+    client_handler,
+    control,
+    emitted_html_block,
+)
 
 PATH = "/editor"
 
@@ -96,20 +99,12 @@ def clear_log() -> None:
     EditorEvents().log = []
 
 
-def server_changed(state: EditorPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed control's value.
-    pass
-
-
 def playground_change(markdown: str = "") -> None:
     log(f"playground-server-change({markdown[:40]!r})")
 
 
 def send_reply(form: EditorForm) -> None:
     form.sent = form.reply
-
-
-CLIENT_CHANGE_EXPR = "$el.classList.toggle('ring-4')"
 
 
 def parse_extra_attrs(blob: str) -> dict:
@@ -152,9 +147,9 @@ def build_preview(state: EditorPlayground):
         kwargs["on_change"] = playground_change
         kwargs["debounce"] = 800
     elif state.on_change_mode == "client":
-        kwargs["on_change"] = CLIENT_CHANGE_EXPR
+        kwargs["on_change"] = client_handler()
     elif state.on_change_mode == "both":
-        kwargs["on_change"] = [playground_change, CLIENT_CHANGE_EXPR]
+        kwargs["on_change"] = [playground_change, client_handler()]
         kwargs["debounce"] = 800
     editor = ui.editor(**kwargs)
     with editor:
@@ -169,44 +164,38 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("value (Markdown)"):
-            ui.textarea(value=state.value, rows=4, on_change=server_changed)
+            ui.textarea(value=state.value, rows=4)
         with control("placeholder"):
-            ui.input(value=state.placeholder, on_change=server_changed)
+            ui.input(value=state.placeholder)
         with control("variant"):
-            ui.select(value=state.variant, options=VARIANTS, on_change=server_changed)
+            ui.select(value=state.variant, options=VARIANTS)
         with control("name (overrides autoname)"):
-            ui.input(value=state.name, placeholder="reply", on_change=server_changed)
+            ui.input(value=state.name, placeholder="reply")
         with control("tool (a ui.editor_tool in the bar)"):
-            ui.switch(checked=state.tool, on_change=server_changed)
+            ui.switch(checked=state.tool)
         with control("disabled"):
-            ui.switch(checked=state.disabled, on_change=server_changed)
+            ui.switch(checked=state.disabled)
         with control("classes"):
-            ui.input(value=state.classes, placeholder="max-w-md", on_change=server_changed)
+            ui.input(value=state.classes, placeholder="max-w-md")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-editor", on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-editor")
         with control("aria-label"):
-            ui.input(value=state.aria_label, placeholder="The reply",
-                     on_change=server_changed)
+            ui.input(value=state.aria_label, placeholder="The reply")
         with control("style"):
-            ui.input(value=state.style, placeholder="max-width: 30rem",
-                     on_change=server_changed)
+            ui.input(value=state.style, placeholder="max-width: 30rem")
         with control("extra_attrs (one per line, key=value)"):
-            ui.textarea(value=state.extra_attrs, rows=2, placeholder="data-test=editor",
-                        on_change=server_changed)
+            ui.textarea(value=state.extra_attrs, rows=2, placeholder="data-test=editor")
         with control("tooltip"):
-            ui.input(value=state.tooltip, placeholder="Your reply",
-                     on_change=server_changed)
+            ui.input(value=state.tooltip, placeholder="Your reply")
         with control("visible"):
             ui.select(value=state.visible,
-                      options=[("on", "True (default)"), ("off", "False (skip render)")],
-                      on_change=server_changed)
+                      options=[("on", "True (default)"), ("off", "False (skip render)")])
         with control("on_change mode"):
             ui.select(value=state.on_change_mode,
                       options=[("none", "None (no handler)"),
                                ("server", "Server callable (debounce=800)"),
                                ("client", "Client string"),
-                               ("both", "Both (list)")],
-                      on_change=server_changed)
+                               ("both", "Both (list)")])
 
     ui.divider()
     with ui.vstack(classes="w-full max-w-2xl mx-auto"):
@@ -485,8 +474,7 @@ def page() -> None:
                             "ClientState list — zero network.", color="muted",
                             size="sm")
                     cevents = EditorClientEvents()
-                    said = ClientExpression("'change: ' + $el.value.slice(0, 40)")
-                    ui.editor(on_change=cevents.log.push(said),
+                    ui.editor(on_change=cevents.log.append("change"),
                               placeholder="Each edit pushes a line")
                     ui.divider()
                     with ui.hstack(justify="between", align="center"):
@@ -494,14 +482,11 @@ def page() -> None:
                                 color="muted", size="sm")
                         ui.button("Clear", variant="ghost", size="xs",
                                   on_click=cevents.log.clear())
-                    log_text = ClientExpression(
-                        '($bz.state.EditorClientEvents.default.log'
-                        ' || []).join("\\n") || "(no events yet)"'
-                    )
+                    log_text = cevents.log.join("\n", empty="(no events yet)")
                     ui.text(log_text, color="muted", size="sm",
                             classes="font-mono whitespace-pre")
                     ui.divider()
                     emitted_html_block(
                         "Emitted HTML (representative — change on the carrier)",
-                        serialize_html(ui.editor(on_change=cevents.log.push(said))),
+                        serialize_html(ui.editor(on_change=cevents.log.append("change"))),
                     )

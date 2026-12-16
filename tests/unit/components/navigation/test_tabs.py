@@ -7,7 +7,7 @@ import pytest
 from bretzel.components.base.testing import render_isolated
 from bretzel.components.navigation.tabs import Tab, TabPanel, Tabs
 from bretzel.core.serialize import serialize
-from bretzel.state.scopes.client import ClientBinding
+from bretzel.state.scopes.client import ClientAction, ClientBinding
 
 
 # Module-level handler — encode_handler_id needs an addressable
@@ -265,7 +265,7 @@ class TestEvents:
             value="a",
         )
         with render_isolated():
-            with Tabs(value=binding, on_change="console.log('x')") as t:
+            with Tabs(value=binding, on_change=ClientAction("console.log('x')")) as t:
                 Tab("a", label="A")
                 Tab("b", label="B")
                 with TabPanel("a"):
@@ -521,9 +521,8 @@ class TestUrlAddressable:
             class_name="UI", instance_key="default",
             field_name="which", value="onglet",
         )
-        with render_isolated():
-            with pytest.raises(Exception, match="not bindable"):
-                _build_basic_tabs(url=binding)
+        with render_isolated(), pytest.raises(Exception, match="not bindable"):
+            _build_basic_tabs(url=binding)
 
 
 class TestUrlSeeding:

@@ -30,7 +30,12 @@ chatscope's ``direction``. Hence:
   default: a person's ``*`` is a star). Bound to a ClientState field, the
   text is always plain — markdown needs the server.
 
-``writing`` shows a small spinner in a polite live region. ``time`` and
+``writing`` shows a small spinner in a polite live region, and the words
+given to it beside: ``writing="Reading the report…"`` says what is being
+done. In a :class:`MessageList`, what arrives while it writes is uncovered
+letter by letter, so pieces sent a few times a second read as one stream
+(give the message a ``key=``: its last piece is then uncovered too).
+``time`` and
 ``status`` (``"sending"`` · ``"error"``) say where a message stands;
 ``copyable`` adds « Copier », ``on_retry`` adds « Réessayer » (beside an
 error, or to regenerate an answer). In a :class:`MessageList`, a message
@@ -56,6 +61,7 @@ from bretzel.components.primitives.text import Text
 from bretzel.core.tree import Element, Node, TextNode
 from bretzel.render import text as said
 from bretzel.runtime.verbs import copy as copy_verb
+from bretzel.state.scopes.client import ClientAction, ClientBinding
 
 SIDES = ("start", "end")
 #: An ``avatar`` string that is an address is a photo; any other, initials.
@@ -82,7 +88,7 @@ class Message(Component):
     files: Any = reactive_prop(default=None, emit_attr=False)
     time: str | None = reactive_prop(default=None, emit_attr=False)
     status: str | None = reactive_prop(default=None, emit_attr=False, steps=STATUSES)
-    writing: bool = reactive_prop(default=False, emit_attr=False)
+    writing: Any = reactive_prop(default=False, emit_attr=False)
     copyable: bool = reactive_prop(default=False, emit_attr=False)
 
     #: Set by its :class:`MessageList` just before rendering it: it follows
@@ -101,7 +107,7 @@ class Message(Component):
         files: Sequence[str] | None = None,
         time: str | None = None,
         status: str | None = None,
-        writing: Any = None,
+        writing: bool | str | ClientBinding | None = None,
         copyable: bool | None = None,
         on_retry: Callable[..., Any] | str | None = None,
         **kwargs: Any,
@@ -111,6 +117,12 @@ class Message(Component):
                          status=status, writing=writing, copyable=copyable,
                          on_retry=on_retry, **kwargs)
         self._retry = on_retry is not None
+
+    def _needs_identity(self) -> bool:
+        # The runtime follows an answer being written by its id, up to its
+        # last word: after ``writing`` went off, only a ``key=`` says so.
+        return (self._key is not None or bool(self._reactive_values.get("writing"))
+                or super()._needs_identity())
 
     def render(self) -> Element:
         slots = self._resolved_theme()["slots"]
@@ -134,8 +146,7 @@ class Message(Component):
         writing = values.get("writing")
         bound = self._binding_metadata.get("writing")
         if bound is not None or writing:
-            body.append(Component.render_detached(Spinner(
-                size="sm", visible=bound, aria_label=said("message.writing"))))
+            body.append(self._writing_node(slots, writing, bound))
         body.extend(n for n in (self._render_one(c) for c in self._children) if n is not None)
 
         column: list[Node] = []
@@ -153,10 +164,14 @@ class Message(Component):
         attrs = self.emit_attrs()
         attrs["class"] = self.compose_class("root")
         attrs["data-side"] = values["side"]
+        if values["variant"] == "plain":
+            attrs["data-plain"] = ""
         if self._grouped:
             attrs["data-grouped"] = "true"
         if values.get("status"):
             attrs["data-status"] = values["status"]
+        if bound is None and writing:
+            attrs["data-bz-writing"] = ""  # read by ``message_list.js``
         attrs.setdefault("aria-label", said("message.from", author=author) if author
                          else said("message.mine" if end else "message.theirs"))
         live = {"aria-live": "polite"} if (bound is not None or writing) else {}
@@ -168,6 +183,20 @@ class Message(Component):
                                 children=tuple(column)))
         return Element(tag=self._tag, attrs=attrs, children=tuple(children))
 
+    @staticmethod
+    def _writing_node(slots: dict[str, str], writing: Any, bound: Any) -> Node:
+        """The spinner, and beside it what is being done when it is said."""
+        words = writing if bound is None and isinstance(writing, str) else ""
+        spinner = Component.render_detached(Spinner(
+            size="xs" if bound is None else "sm", visible=bound,
+            aria_label=words or said("message.writing")))
+        if bound is not None:
+            return spinner
+        beside = (Element(tag="span", attrs={"aria-hidden": "true"},
+                          children=(TextNode(words),)),) if words else ()
+        return Element(tag="span", attrs={"class": slots["writing"]},
+                       children=(spinner, *beside))
+
     def _text_node(self, slots: dict[str, str]) -> Node | None:
         """Bound: a plain text that follows its field. Given: as typed, or
         markdown when asked."""
@@ -177,9 +206,11 @@ class Message(Component):
         value = self._reactive_values.get("text")
         if not value:
             return None
-        if self._reactive_values.get("markdown"):
-            return Component.render_detached(Markdown(str(value)))
-        return Component.render_detached(Text(str(value), classes=slots["plain"]))
+        found = (Markdown(str(value)) if self._reactive_values.get("markdown")
+                 else Text(str(value), classes=slots["plain"]))
+        node = Component.render_detached(found)
+        return Element(tag=node.tag, attrs={**node.attrs, "data-bz-message-text": ""},
+                       children=node.children)
 
     def _avatar(self, slots: dict[str, str]) -> Node | None:
         """Beside the words; an empty place when grouped, so a group's
@@ -232,7 +263,7 @@ class Message(Component):
         if self._retry:
             parts.append(Component.render_detached(IconButton(
                 "rotate-ccw", variant="ghost", size="sm", tooltip=said("message.retry"),
-                aria_label=said("message.retry"), on_click="$dispatch('retry')")))
+                aria_label=said("message.retry"), on_click=ClientAction("$dispatch('retry')"))))
         if not parts:
             return None
         return Element(tag="div", attrs={"class": slots["foot"]}, children=tuple(parts))

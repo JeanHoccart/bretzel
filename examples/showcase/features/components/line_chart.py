@@ -124,10 +124,6 @@ class Traffic(PageState):
     period: str = field(default="30")
 
 
-def change_period(state: Traffic) -> None:
-    """The typed parameter receives the toggle's value; nothing else to do."""
-
-
 def visits(days: int) -> list[tuple[date, float]]:
     start = date(2026, 9, 28) - timedelta(days=days - 1)
     points = []
@@ -149,10 +145,9 @@ def live_range() -> None:
     with ui.card(padding="md"), ui.vstack(gap="sm"):
         with ui.hstack(justify="between", align="center", wrap=True):
             ui.text("Daily visits", size="sm", color="muted")
-            ui.toggle_group(value=Traffic().period, on_change=change_period,
-                            size="sm", options=[("7", "7 days"),
-                                                ("30", "30 days"),
-                                                ("90", "90 days")])
+            ui.toggle_group(value=Traffic().period, size="sm",
+                            options=[("7", "7 days"), ("30", "30 days"),
+                                     ("90", "90 days")])
         traffic_chart()
 
 
@@ -178,6 +173,6 @@ def page() -> None:
                  "ISO text. One series: a column of several would not say "
                  "which point.")
     example("A range that reloads the chart", live_range,
-            uses=[Traffic, change_period, visits, traffic_chart], full=True,
+            uses=[Traffic, visits, traffic_chart], full=True,
             note="The toggle writes the period to a server state; only the "
                  "chart that reads it is rendered again.")

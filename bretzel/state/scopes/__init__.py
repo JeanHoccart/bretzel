@@ -8,20 +8,19 @@ groups the implementations only.
 from bretzel.state.scopes.client import (
     PERSISTS,
     ClientBinding,
-    ClientExpression,
     ClientPersist,
     ClientState,
     ReactivityError,
     rendering_scope,
 )
-from bretzel.state.scopes.server import SCOPES, SHARED_SCOPES, ServerScope, ServerState
+from bretzel.state.scopes.server import AUDIENCES, SCOPES, SHARED_SCOPES, ServerScope, ServerState
 
 __all__ = [
+    "AUDIENCES",
     "PERSISTS",
     "SCOPES",
     "SHARED_SCOPES",
     "ClientBinding",
-    "ClientExpression",
     "ClientPersist",
     "ClientState",
     "ReactivityError",

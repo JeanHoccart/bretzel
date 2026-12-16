@@ -17,6 +17,7 @@ from collections.abc import Callable
 from bretzel.lint.corpus import Module
 from bretzel.lint.report import Finding
 from bretzel.lint.rules import (
+    anywidget_module,
     badge_by_hand,
     breadcrumb_by_hand,
     dialog_flag,
@@ -34,9 +35,9 @@ from bretzel.lint.rules import (
     nested_page,
     partial_sizes,
     render_callback,
-    server_choice,
     shape,
     shared_counter,
+    sideways_import,
     sizes,
     specificity,
     tailwind,
@@ -44,6 +45,8 @@ from bretzel.lint.rules import (
     theme_colors,
     topics,
     transport,
+    unknown_color,
+    unnamed_control,
     variant,
 )
 
@@ -80,9 +83,6 @@ STATIC: dict[str, Rule] = {
     loop_state.RULE: loop_state.check,
     shared_counter.RULE: shared_counter.check,
     topics.RULE: topics.check,
-    # A choice bound to a server state with no action: the screen shows
-    # the new choice, the zones that read it stay on the old one.
-    server_choice.RULE: server_choice.check,
     tailwind.RULE: tailwind.check,
     # A colour no theme has (`border-base-300`): no rule in dev nor in
     # production, the property falls back to the text.
@@ -105,18 +105,29 @@ STATIC: dict[str, Rule] = {
     forced_classes.RULE: forced_classes.check,
     breadcrumb_by_hand.RULE: breadcrumb_by_hand.check,
     label_by_hand.RULE: label_by_hand.check,
+    # A file of one folder of `features/` taking from the folder beside
+    # it: Python imports it, and the folder no longer says what it shares.
+    sideways_import.RULE: sideways_import.check,
+    # A field nothing names: it works, it looks right, and a screen reader
+    # announces a bare control.
+    unnamed_control.RULE: unnamed_control.check,
     kwargs.RULE: kwargs.check,
     transport.RULE: transport.check,
     injection.RULE: injection.check,
-    # A value pasted into a JavaScript on_* handler.
+    # JavaScript written as a string in an on_* handler or a ui.html.
     handler_script.RULE: handler_script.check,
+    # A widget's module that cannot do what its Python says: missing, no
+    # hook, a library import, an on_message= it never sends to.
+    anywidget_module.RULE: anywidget_module.check,
     handlers.RULE: handlers.check,
-    # Three that raise on the first click or render: a handler parameter
+    # Four that raise on the first click or render: a handler parameter
     # nothing fills, a link attribute on an element that is no link, a
-    # `render=` callback that builds a component and returns none.
+    # `render=` callback that builds a component and returns none, a
+    # `color=` the theme does not have.
     handler_parameters.RULE: handler_parameters.check,
     link_attrs.RULE: link_attrs.check,
     render_callback.RULE: render_callback.check,
+    unknown_color.RULE: unknown_color.check,
 }
 
 __all__ = ("STATIC", "Rule")

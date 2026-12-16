@@ -562,10 +562,13 @@
     if (active && e.pointerId === active.pointerId) cancel();
   }
 
+  // Escape cancels the gesture, and the press is the gesture's: an Escape
+  // shortcut (``keyshortcuts=``) or a dialog around does not take it too.
   function onKeyDown(e) {
-    if (e.key === "Escape") {
+    if (e.key === "Escape" && (armed || active)) {
+      e.preventDefault();
       if (armed) disarm();
-      else if (active) cancel();
+      else cancel();
     }
   }
 

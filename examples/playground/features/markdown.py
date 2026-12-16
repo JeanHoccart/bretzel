@@ -113,13 +113,6 @@ class MarkdownPlayground(PageState):
     tooltip:     str = field(default="")
 
 
-def server_changed(state: MarkdownPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted) ;
-    # the panel reads that state, so it re-renders automatically.
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -158,36 +151,28 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2}, gap="md"):
         with control("text (multi-line markdown)"):
-            ui.textarea(value=state.text, rows=10,
-                        on_change=server_changed)
+            ui.textarea(value=state.text, rows=10)
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="text-sm",
-                     on_change=server_changed)
+                     placeholder="text-sm")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-doc",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-doc")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Help text",
-                     on_change=server_changed)
+                     placeholder="Help text")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="max-height: 300px; overflow: auto",
-                     on_change=server_changed)
+                     placeholder="max-height: 300px; overflow: auto")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=doc",
-                        on_change=server_changed)
+                        placeholder="data-test=doc")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Help context",
-                     on_change=server_changed)
+                     placeholder="Help context")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 

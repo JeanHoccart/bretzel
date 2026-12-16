@@ -66,7 +66,7 @@ CALENDAR_THEME: dict[str, Any] = {
             "disabled:opacity-40 disabled:cursor-not-allowed "
             "transition-colors"
         ),
-        "month_label": "font-semibold text-text truncate min-w-0",
+        "month_label": "font-medium text-text truncate min-w-0",
         "weekday_row": "grid grid-cols-7 gap-0",
         "weekday": (
             # ⚠️ No SIZE token here (w-/h-/text-<size>): it lives in

@@ -123,8 +123,8 @@ class _SubprocessServer:
 
 
 @contextlib.contextmanager
-def serve(app: Any, *, mode: str) -> Iterator[tuple[str, Any]]:
-    """Return ``(base_url, app_object_or_None)``.
+def serve(app: Any, *, mode: str, port: int | None = None) -> Iterator[tuple[str, Any]]:
+    """Return ``(base_url, app_object_or_None)``, on ``port`` or a free one.
 
     The object is only returned in thread mode — it is what carries the
     state backend, so it is what makes ``state()`` possible.
@@ -132,7 +132,8 @@ def serve(app: Any, *, mode: str) -> Iterator[tuple[str, Any]]:
     if mode not in ("thread", "subprocess"):
         raise ValueError(f"unknown serving mode: {mode!r}")
 
-    port = free_port()
+    if port is None:
+        port = free_port()
     if mode == "subprocess":
         if not isinstance(app, str):
             raise ValueError(

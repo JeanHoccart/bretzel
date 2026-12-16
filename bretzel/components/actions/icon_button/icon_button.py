@@ -20,11 +20,11 @@ from collections.abc import Callable
 from typing import Any, ClassVar
 
 from bretzel.components.actions._wiring import (
-    anchor_tag,
     apply_loading_disabled,
     build_loading_spinner,
     finish_anchor,
     loading_leading_children,
+    refuse_type_on_a_link,
 )
 from bretzel.components.actions.icon_button.theme import ICON_BUTTON_THEME
 from bretzel.components.base import Component, reactive_prop
@@ -40,6 +40,8 @@ class IconButton(Component):
     THEME: ClassVar[dict[str, Any]] = ICON_BUTTON_THEME
     THEME_KEY: ClassVar[str] = "icon_button"
     DEFAULT_TAG: ClassVar[str] = "button"
+    #: ``href=`` makes it an ``<a>`` (the socle switches it).
+    HREF_MAKES_A_LINK: ClassVar[bool] = True
     IS_CONTAINER: ClassVar[bool] = False
     EVENTS: ClassVar[tuple[str, ...]] = (
         "click", "focus", "blur", "mouseenter", "mouseleave",
@@ -110,8 +112,7 @@ class IconButton(Component):
         )
 
         self._external = external
-        anchor_tag(self, href=href, on_click=on_click, type=type,
-                   kwargs=kwargs, name="icon_button")
+        refuse_type_on_a_link(href=href, type=type, name="icon_button")
 
         self._loading_spinner: Spinner | None = build_loading_spinner(self)
 

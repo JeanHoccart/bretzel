@@ -76,6 +76,9 @@ class ComponentInfo:
     #: matrix noted that direction by hand with ``⇄`` / ``→``; it is
     #: derivable, so it does not have to be copied.
     two_way: tuple[str, ...]
+    #: ``base/sent_value.sends_its_value``: bound to a server state
+    #: outside a form, it posts its value on ``change`` by itself.
+    sends_its_value: bool
     events: tuple[str, ...]  # EVENTS (without the ``on_`` prefix)
     #: The ``on_<event>=`` actually accepted at the call site. **This is
     #: not ``events`` prefixed.** ``cross_check_events`` guarantees at
@@ -101,7 +104,7 @@ class ComponentInfo:
     #: (``fragment``, ``outlet``, ``interval``, ``meta_tag``).
     theme_key: str
     #: The theme's **vocabulary**: ``(group, keys)``, sorted. The values
-    #: — the 115 components' Tailwind class strings — are NOT  count:components
+    #: — the 116 components' Tailwind class strings — are NOT  count:components
     #: in it: what a reader and a lint rule need to know is which names
     #: exist, not what they render (the code is there for that).
     #:
@@ -129,6 +132,10 @@ class ComponentInfo:
     #: ``radio_group`` accepts ``size=`` with no table, its ``render``
     #: makes something else of it.
     size_values: tuple[str, ...]
+    #: ``REFUSED_PROPS``: ``(name, what to write instead)``, the names the
+    #: component deliberately does not take — a universal kwarg among
+    #: them (``tag``) is off its card's universal list.
+    refused: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -164,6 +171,14 @@ class StateInfo:
     #: silent about the error would read as "this state publishes
     #: nothing", which is the same output as an absent declaration.
     url_error: str | None = None
+    #: How long a server state's row outlives the last request that read
+    #: or wrote it, in seconds (``DEFAULT_TTLS``); ``None``: it never
+    #: expires. Meaningless for a ``ClientState`` — ``persist`` says it.
+    lifetime: int | None = None
+    #: Which other tabs hear over SSE that it changed (``AUDIENCES``):
+    #: ``"session"``, ``"user"``, ``"everyone"``; ``None``: none — a
+    #: ``PageState`` or a ``ClientState`` never leaves its tab.
+    audience: str | None = None
 
 
 @dataclass(frozen=True)

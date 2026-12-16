@@ -11,10 +11,12 @@ Eight props : ``options`` (positional) / ``value`` (autoname-from) /
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
-
-from examples.playground.features.inspection import control, emitted_html_block
-
+from bretzel.state import ClientState, PageState, field
+from examples.playground.features.inspection import (
+    client_handler,
+    control,
+    emitted_html_block,
+)
 
 PATH = "/select"
 
@@ -98,17 +100,8 @@ def clear_log() -> None:
     state.log = []
 
 
-def server_changed(state: SelectPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 def playground_change_handler(value: str = "") -> None:
     log(f"playground-server-change(value={value!r})")
-
-
-_CLIENT_CHANGE_EXPR = "$el.classList.toggle('ring-4')"
 
 
 def parse_extra_attrs(blob: str) -> dict:
@@ -157,10 +150,10 @@ def build_preview(state: SelectPlayground):
     if state.on_change_mode == "server":
         kwargs["on_change"] = playground_change_handler
     elif state.on_change_mode == "client":
-        kwargs["on_change"] = _CLIENT_CHANGE_EXPR
+        kwargs["on_change"] = client_handler()
     elif state.on_change_mode == "both":
         kwargs["on_change"] = [playground_change_handler,
-                               _CLIENT_CHANGE_EXPR]
+                               client_handler()]
     return ui.select(FRUITS, **kwargs)
 
 
@@ -172,71 +165,56 @@ def server_panel() -> None:
         with control("value (selected fruit key)"):
             ui.select(value=state.value,
                       options=[("", "(none)")]
-                              + FRUITS,
-                      on_change=server_changed)
+                              + FRUITS)
         with control("name (overrides autoname)"):
-            ui.input(value=state.name, placeholder="fruit",
-                     on_change=server_changed)
+            ui.input(value=state.name, placeholder="fruit")
         with control("multiple"):
-            ui.switch(checked=state.multiple, on_change=server_changed)
+            ui.switch(checked=state.multiple)
         with control("bulk_actions (multiple only)"):
-            ui.switch(checked=state.bulk_actions,
-                      on_change=server_changed)
+            ui.switch(checked=state.bulk_actions)
         with control("placeholder"):
             ui.input(value=state.placeholder,
-                     placeholder="Pick a fruit…",
-                     on_change=server_changed)
+                     placeholder="Pick a fruit…")
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("variant (surface / ghost)"):
             ui.select(value=state.variant,
-                      options=[("surface", "surface"), ("ghost", "ghost")],
-                      on_change=server_changed)
+                      options=[("surface", "surface"), ("ghost", "ghost")])
         with control("disabled"):
-            ui.switch(checked=state.disabled, on_change=server_changed)
+            ui.switch(checked=state.disabled)
         with control("required"):
-            ui.switch(checked=state.required, on_change=server_changed)
+            ui.switch(checked=state.required)
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!w-64",
-                     on_change=server_changed)
+                     placeholder="!w-64")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-select",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-select")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Fruit picker",
-                     on_change=server_changed)
+                     placeholder="Fruit picker")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="max-width: 240px",
-                     on_change=server_changed)
+                     placeholder="max-width: 240px")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=select",
-                        on_change=server_changed)
+                        placeholder="data-test=select")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Pick a fruit",
-                     on_change=server_changed)
+                     placeholder="Pick a fruit")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
         with control("on_change mode"):
             ui.select(value=state.on_change_mode,
                       options=[("none", "None (no handler)"),
                                ("server", "Server callable"),
                                ("client", "Client string"),
-                               ("both", "Both (list)")],
-                      on_change=server_changed)
+                               ("both", "Both (list)")])
 
     ui.divider()
 
@@ -344,7 +322,8 @@ def page() -> None:
                     with ui.grid(cols={"base": 1, "md": 2}, gap="md"):
                         for v in ("surface", "ghost"):
                             with ui.vstack(gap="xs"):
-                                ui.select(["Alpha", "Beta", "Gamma"], value="Alpha", variant=v)
+                                ui.select(["Alpha", "Beta", "Gamma"], value="Alpha", variant=v,
+                                          attrs={"aria-label": f"Variant {v}"})
 
                     ui.heading("Sizes", level=3)
                     with ui.vstack():
@@ -748,11 +727,7 @@ def page() -> None:
                         ui.select(FRUITS, value=bound.value,
                                   placeholder="Pick a fruit…")
                         ui.text(
-                            ClientExpression(
-                                "'Picked: ' + "
-                                "($bz.state.SelectClient."
-                                "binding_only.value || '(none)')"
-                            ),
+                            "Picked: " + (bound.value | "(none)"),
                             color="muted", size="sm",
                             classes="font-mono",
                         )
@@ -780,11 +755,7 @@ def page() -> None:
                                    placeholder="Bound + imperative…")
                     with ui.hstack(gap="md", align="center"):
                         ui.text(
-                            ClientExpression(
-                                "'Picked: ' + "
-                                "($bz.state.SelectClient.both.value "
-                                "|| '(none)')"
-                            ),
+                            "Picked: " + (both.value | "(none)"),
                             color="muted", size="sm",
                             classes="font-mono",
                         )
@@ -824,14 +795,13 @@ def page() -> None:
                             "every push.",
                             color="muted", size="sm")
                     cevents = SelectClientEvents()
-                    _new_value = ClientExpression("$event.target.value")
                     with ui.hstack(wrap=True, gap="lg", justify="center"):
                         ui.select(FRUITS, placeholder="change",
-                                  on_change=cevents.log.push(_new_value))
+                                  on_change=cevents.log.append("change"))
                         ui.select(FRUITS, placeholder="focus",
-                                  on_focus=cevents.log.push("focus"))
+                                  on_focus=cevents.log.append("focus"))
                         ui.select(FRUITS, placeholder="blur",
-                                  on_blur=cevents.log.push("blur"))
+                                  on_blur=cevents.log.append("blur"))
 
                     ui.divider()
 
@@ -843,10 +813,7 @@ def page() -> None:
 
                     ui.divider()
 
-                    log_text = ClientExpression(
-                        '($bz.state.SelectClientEvents.default.log'
-                        ' || []).join("\\n") || "(no events yet)"'
-                    )
+                    log_text = cevents.log.join("\n", empty="(no events yet)")
                     ui.text(log_text,
                             color="muted", size="sm",
                             classes="font-mono whitespace-pre")
@@ -860,6 +827,6 @@ def page() -> None:
                         "pushes the picked value.",
                         serialize_html(
                             ui.select(FRUITS, placeholder="change",
-                                      on_change=cevents.log.push(_new_value))
+                                      on_change=cevents.log.append("change"))
                         ),
                     )

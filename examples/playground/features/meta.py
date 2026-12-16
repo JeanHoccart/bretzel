@@ -18,12 +18,11 @@ import bretzel
 from bretzel import download, refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import (
-    ClientExpression,
     ClientState,
     PageState,
     field,
 )
-from examples.playground.features.inspection import emitted_html_block
+from examples.playground.features.inspection import control, emitted_html_block
 
 PATH = "/meta"
 
@@ -62,16 +61,6 @@ class MetaTagPlayground(PageState):
     content:         str = field(default="Internal tools demo")
 
 
-def title_changed(state: TitlePlayground) -> None:
-    # Typed param: the dispatcher hydrates the changed control into state.
-    pass
-
-
-def meta_tag_changed(state: MetaTagPlayground) -> None:
-    # Typed param: the dispatcher hydrates the changed control into state.
-    pass
-
-
 # ── Title panel ──────────────────────────────────────────────────────────
 
 
@@ -86,7 +75,7 @@ def title_panel() -> None:
     with ui.grid(cols={"base": 1, "sm": 2}, gap="md"):
         with ui.vstack(gap="xs"):
             ui.text("text", color="muted", size="xs")
-            ui.input(value=state.text, on_change=title_changed,
+            ui.input(value=state.text,
                      placeholder="Page title")
         with ui.vstack(gap="xs"):
             ui.text("preview (tab title)", color="muted", size="xs")
@@ -119,8 +108,7 @@ def meta_tag_panel() -> None:
             ui.meta_tag(http_equiv=state.identifier, content=state.content)
 
     with ui.grid(cols={"base": 1, "sm": 3}, gap="md"):
-        with ui.vstack(gap="xs"):
-            ui.text("identifier kind", color="muted", size="xs")
+        with control("identifier kind"):
             ui.select(
                 value=state.identifier_kind,
                 options=[
@@ -128,15 +116,12 @@ def meta_tag_panel() -> None:
                     ("property",   "property= (og:*)"),
                     ("http_equiv", "http_equiv= (refresh / X-UA-Compatible)"),
                 ],
-                on_change=meta_tag_changed,
             )
-        with ui.vstack(gap="xs"):
-            ui.text("identifier value", color="muted", size="xs")
-            ui.input(value=state.identifier, on_change=meta_tag_changed,
+        with control("identifier value"):
+            ui.input(value=state.identifier,
                      placeholder="description")
-        with ui.vstack(gap="xs"):
-            ui.text("content", color="muted", size="xs")
-            ui.input(value=state.content, on_change=meta_tag_changed,
+        with control("content"):
+            ui.input(value=state.content,
                      placeholder="Internal tools demo")
 
     ui.divider()
@@ -156,7 +141,6 @@ def meta_tag_panel() -> None:
         emitted = "(missing identifier or content — nothing emitted)"
 
     emitted_html_block("Emitted into <head>", emitted)
-
 
 
 class IntervalDemo(ClientState, persist="memory"):
@@ -542,11 +526,7 @@ def page() -> None:
                         ui.switch(checked=ticker.running,
                                   label="cadence active")
                         ui.text(
-                            ClientExpression(
-                                "'battements : ' + "
-                                "($bz.state.IntervalDemo.default.ticks"
-                                " || 0)"
-                            ),
+                            "battements : " + (ticker.ticks | 0),
                             color="muted", size="sm",
                             classes="font-mono",
                         )

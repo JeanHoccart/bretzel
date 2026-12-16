@@ -22,8 +22,8 @@ DATE_RANGE_PICKER_THEME: dict[str, Any] = {
         # The unified field — both inputs + separator + buttons sit
         # under one ring.
         "input_frame": (
-            "flex items-stretch w-full rounded-field border-(length:--bz-stroke) border-line "
-            "bg-interface text-text transition duration-200 "
+            "flex items-stretch w-full rounded-field border-(length:--bz-stroke) border-line-strong "
+            "bg-surface text-text transition duration-200 "
             "focus-within:border-(--bz-solid) focus-within:ring-2 "
             "focus-within:ring-(--bz-focus-soft) focus-within:ring-offset-2 "
             "focus-within:ring-offset-background "
@@ -76,7 +76,7 @@ DATE_RANGE_PICKER_THEME: dict[str, Any] = {
         # coords under fixed). Same as date_picker / Select / Combobox.
         "panel": (
             "absolute z-40 mt-1 "
-            "rounded-box border-(length:--bz-stroke) border-line bg-surface shadow-lg "
+            "rounded-box border-(length:--bz-stroke) border-line bg-surface shadow-md "
             # The enter fade, FIELD cadence (75 ms, half the menus').
             # Mechanism of the three classes: a single copy, in
             # ``overlay/dropdown/theme.py``.

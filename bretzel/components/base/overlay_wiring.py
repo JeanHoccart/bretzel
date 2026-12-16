@@ -6,20 +6,16 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from bretzel.components.base.class_composition import merge_app_classes
 from bretzel.components.base.composition import _append_class
 from bretzel.components.base.scope_wiring import bool_attr
 from bretzel.components.base.theme_values import color_bridge_class
+from bretzel.core import is_phrasing
 from bretzel.core.escape import escape_js
 from bretzel.core.tree import Element, LaterNode, Node
+from bretzel.theme.class_merge import split_token
 
 _SHRINK_TOKENS = ("inline-block", "inline-flex", "inline-grid", "inline-table")
-
-
-#: Inline tags BY NATURE: they size themselves to their content without
-#: any class declaring it. A <span> root with no display token hugs, an
-#: identical <div> fills — the class alone cannot tell them apart.
-_INLINE_TAGS = frozenset({"span", "a", "label", "em", "strong", "code",
-                          "abbr", "small", "b", "i", "button"})
 
 
 _SHRINK_WIDTH_RE = re.compile(r"(?:^|\s)(?:w-fit|w-max|w-min|w-auto|w-\d|w-\[)")
@@ -92,10 +88,12 @@ def trigger_is_full_width(triggers: Iterable[Any]) -> bool:
             if verdict is None:
                 # ⚠️ The class says nothing: it is the TAG that decides.
                 # ``ui.text`` renders a ``<span>`` with no display token —
-                # it hugs because it is inline BY NATURE. Without this
+                # it hugs because it is inline BY NATURE: an element that
+                # may sit in a line (``core.is_phrasing``) sizes itself to
+                # its content, a ``<div>`` fills its row. Without this
                 # fallback, a tooltip on a word would anchor on the whole
                 # line.
-                verdict = getattr(trigger, "_tag", "div") in _INLINE_TAGS
+                verdict = is_phrasing(getattr(trigger, "_tag", "div"))
             if not verdict:
                 return True
         elif isinstance(trigger, Element):
@@ -108,7 +106,7 @@ def trigger_is_full_width(triggers: Iterable[Any]) -> bool:
             cls = trigger.attrs.get("class", "")
             verdict = _class_decides_width(cls if isinstance(cls, str) else "")
             if verdict is None:
-                verdict = trigger.tag in _INLINE_TAGS
+                verdict = is_phrasing(trigger.tag)
             if not verdict:
                 return True
     return False
@@ -134,6 +132,73 @@ def expand_fit_wrapper(root_cls: str) -> str:
         .replace("w-fit", "")
         .replace("h-fit", "")
     )
+
+
+#: The overflows that let a box be narrower than its content. On a flex
+#: item they also zero its automatic minimum width, which is why the
+#: wrapper around such a trigger may take ``min-w-0`` without changing how
+#: the trigger itself would have shrunk.
+_OVERFLOWS = frozenset(
+    f"overflow{axis}-{value}"
+    for axis in ("", "-x")
+    for value in ("hidden", "clip", "auto", "scroll")
+)
+
+
+def narrower_than_its_content(cls: str) -> bool:
+    """Does this class let its element be narrower than its content?
+
+    A text clip (``truncate``, ``text-ellipsis``, ``line-clamp-<n>``), an
+    overflow that hides or scrolls on the inline axis, or a width ceiling
+    (``max-w-*``) — under any variant and ``!``, read by the same
+    :func:`~bretzel.theme.class_merge.split_token` as the class merge.
+    ``line-clamp-none`` and ``max-w-none`` lift what they name.
+    """
+    for token in cls.split():
+        utility = split_token(token)[1]
+        if utility in ("truncate", "text-ellipsis") or utility in _OVERFLOWS:
+            return True
+        for ceiling in ("line-clamp-", "max-w-"):
+            if utility.startswith(ceiling) and utility != f"{ceiling}none":
+                return True
+    return False
+
+
+#: What a hugging wrapper takes when its trigger may be narrower than its
+#: content: a ceiling at its container, and no floor at its content.
+SHRINKABLE_WRAPPER = "min-w-0 max-w-full"
+
+
+def fit_wrapper_class(root_cls: str, triggers: Iterable[Any], rendered: Iterable[Any]) -> str:
+    """The class of an anchored overlay's wrapper (Tooltip / Popover /
+    Dropdown), from its ``inline-flex w-fit h-fit`` theme root.
+
+    Three answers, one place:
+
+    - the trigger fills its row (:func:`trigger_is_full_width`, judged on
+      the component): the wrapper fills too (:func:`expand_fit_wrapper`);
+    - the rendered trigger may be narrower than its content
+      (:func:`narrower_than_its_content`): the wrapper keeps its ``w-fit``
+      — a short text still anchors on its word — and gets
+      :data:`SHRINKABLE_WRAPPER`. Without it, fit-content around a
+      ``truncate`` text (``white-space: nowrap``) is the WHOLE text: the
+      wrapper grows to it, the trigger has all the room it wants and the
+      clip never fires; the text runs out of its column and under its
+      neighbours (``traps.md``);
+    - otherwise the wrapper hugs as it is.
+
+    The second is judged on the RENDERED element: ``ui.text(truncate=True)``
+    and ``classes=`` only exist there, and the universal ``tooltip=``
+    receives the rendered node.
+    """
+    if trigger_is_full_width(triggers):
+        return expand_fit_wrapper(root_cls)
+    for node in rendered:
+        if isinstance(node, Element) and narrower_than_its_content(
+            str(node.attrs.get("class") or "")
+        ):
+            return merge_app_classes(root_cls, SHRINKABLE_WRAPPER)
+    return root_cls
 
 
 def show_attrs(open_expr: str, initial_open: bool) -> dict[str, Any]:
@@ -532,8 +597,7 @@ def anchored_dismiss_init(open_expr: str) -> str:
     (open→callback sees true→re-closes).
     """
     return (
-        f"$bz.helpers.escapeKey(() => {{ "
-        f"if ($el.isConnected && ({open_expr})) {{ {open_expr} = false; return true; }} }}, $el); "
+        f"{escape_init(open_expr)}; "
         f"$bz.helpers.clickOutside($el, () => {{ "
         f"const __w = ({open_expr}); "
         f"setTimeout(() => {{ "
@@ -676,7 +740,9 @@ def escape_init(open_expr: str) -> str:
     """``bz-init`` : Escape closes the overlay while it is open — the
     deepest open one only (``escapeKey`` is handed ``$el``, and the
     handler says it closed), so that Escape on a popover inside a drawer
-    does not close both."""
+    does not close both. The press it closed with is taken
+    (``preventDefault``, in ``escapeKey``'s round): a ``keyshortcuts="Escape"``
+    does not act on it."""
     return (
         f"$bz.helpers.escapeKey(() => {{ "
         f"if ($el.isConnected && ({open_expr})) "

@@ -66,7 +66,7 @@ SELECT_THEME: dict[str, Any] = {
         "panel": (
             "absolute z-40 mt-1 overflow-y-auto "
             "rounded-box border-(length:--bz-stroke) border-line bg-surface "
-            "shadow-lg "
+            "shadow-md "
             # The enter fade, at the FIELD cadence — half the menus'.
             # The mechanism of the three classes is explained in a single
             # copy in ``overlay/dropdown/theme.py``.
@@ -192,7 +192,7 @@ SELECT_THEME: dict[str, Any] = {
     # ``md`` = the historical look, unchanged.
     "variants": {
         "surface": {
-            "trigger": "bg-interface border-(length:--bz-stroke) border-line focus:border-(--bz-solid) focus:ring-2 focus:ring-(--bz-focus-soft) focus:ring-offset-2 focus:ring-offset-background disabled:bg-tint",
+            "trigger": "bg-surface border-(length:--bz-stroke) border-line-strong focus:border-(--bz-solid) focus:ring-2 focus:ring-(--bz-focus-soft) focus:ring-offset-2 focus:ring-offset-background disabled:bg-tint",
         },
         "ghost": {
             "trigger": "[[data-bz-keyboard]_&]:focus:ring-2 [[data-bz-keyboard]_&]:focus:ring-(--bz-focus) [[data-bz-keyboard]_&]:focus:ring-offset-2 [[data-bz-keyboard]_&]:focus:ring-offset-background",

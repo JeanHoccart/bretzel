@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "bretzel"
-version = "0.1.0a10"
+version = "0.1.0a11"
 description = "Python web framework for building apps with an AI agent: the mockup you approve becomes the working screen, and every file is checked. Typed state, 100+ components, no JavaScript."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -53,7 +53,7 @@ dev = [
     "pytest-cov>=6.0",
     "pytest-xdist>=3.6",        # -n auto sur les suites navigateur — cf. tests/audit/README.md
     "import-linter>=2.0",        # architecture contracts — see .importlinter
-    "httpx>=0.28",
+    "bretzel[testing]",
     "ruff==0.15.21",
     "mypy>=1.13",
     "fakeredis>=2.26",
@@ -88,6 +88,12 @@ redis = [
 # cette ligne est donc aussi la réparation de cet oubli.
 probe = [
     "playwright>=1.49",
+]
+# ``bretzel.testing.Visitor`` — tester une app sans navigateur. Il tourne
+# sur le ``TestClient`` de Starlette, qui demande httpx ; extra et non
+# dépendance : une app en prod n'en a pas besoin.
+testing = [
+    "httpx>=0.28",
 ]
 
 [project.urls]

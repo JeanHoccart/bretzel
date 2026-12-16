@@ -6,7 +6,7 @@ Ten cards : the full 7-section gabarit (S2 split into 4 visual cards).
 ``EVENTS = ("submit", "stop")`` — Server events and Client events.
 
 Props : ``value`` (autoname-from) / ``placeholder`` / ``loading`` /
-``voice`` / ``files`` / ``disabled`` / ``name``. Children : any badge at
+``voice`` / ``echo`` / ``files`` / ``disabled`` / ``name``. Children : any badge at
 the top of the box, ``ui.message_input_tool`` in its bar (``label`` /
 ``icon`` / ``disabled`` / ``on_click``). Slots : none named — the
 children ARE the composition, shown in the Slots card.
@@ -14,10 +14,12 @@ children ARE the composition, shown in the Slots card.
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
-
-from examples.playground.features.inspection import control, emitted_html_block
-
+from bretzel.state import ClientState, PageState, field
+from examples.playground.features.inspection import (
+    client_handler,
+    control,
+    emitted_html_block,
+)
 
 PATH = "/message_input"
 
@@ -27,6 +29,7 @@ class MessageInputPlayground(PageState):
     placeholder: str  = field(default="Ask, dictate, drop a file…")
     loading:        bool = field(default=False)
     voice:       bool = field(default=True)
+    echo:        bool = field(default=False)
     files:       str  = field(default=".pdf, image/*")
     max_files:   int  = field(default=0)
     max_size_mb: int  = field(default=0)
@@ -94,16 +97,8 @@ def clear_log() -> None:
     MessageInputEvents().log = []
 
 
-def server_changed(state: MessageInputPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed control's value.
-    pass
-
-
 def playground_submit(files=None) -> None:
     log("playground-server-submit")
-
-
-CLIENT_SUBMIT_EXPR = "$el.classList.toggle('ring-4')"
 
 
 def parse_extra_attrs(blob: str) -> dict:
@@ -123,6 +118,7 @@ def build_preview(state: MessageInputPlayground):
         "placeholder": state.placeholder,
         "loading": state.loading,
         "voice": state.voice,
+        "echo": state.echo,
         "disabled": state.disabled,
         "on_stop": log_stop,
     }
@@ -153,9 +149,9 @@ def build_preview(state: MessageInputPlayground):
     if state.on_submit_mode == "server":
         kwargs["on_submit"] = playground_submit
     elif state.on_submit_mode == "client":
-        kwargs["on_submit"] = CLIENT_SUBMIT_EXPR
+        kwargs["on_submit"] = client_handler()
     elif state.on_submit_mode == "both":
-        kwargs["on_submit"] = [playground_submit, CLIENT_SUBMIT_EXPR]
+        kwargs["on_submit"] = [playground_submit, client_handler()]
     box = ui.message_input(**kwargs)
     with box:
         if state.badge:
@@ -171,57 +167,52 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("value"):
-            ui.input(value=state.value, placeholder="A draft", on_change=server_changed)
+            ui.input(value=state.value, placeholder="A draft")
         with control("placeholder"):
-            ui.input(value=state.placeholder, on_change=server_changed)
+            ui.input(value=state.placeholder)
         with control("files (accepted, comma separated — empty: no clip)"):
-            ui.input(value=state.files, placeholder=".pdf, image/*",
-                     on_change=server_changed)
+            ui.input(value=state.files, placeholder=".pdf, image/*")
         with control("name (overrides autoname)"):
-            ui.input(value=state.name, placeholder="question", on_change=server_changed)
+            ui.input(value=state.name, placeholder="question")
         with control("max_files (0 = none)"):
-            ui.number_input(value=state.max_files, on_change=server_changed)
+            ui.number_input(value=state.max_files)
         with control("max_size_mb (0 = none)"):
-            ui.number_input(value=state.max_size_mb, on_change=server_changed)
+            ui.number_input(value=state.max_size_mb)
         with control("max_length (0 = none)"):
-            ui.number_input(value=state.max_length, on_change=server_changed)
+            ui.number_input(value=state.max_length)
         with control("badge (a child at the top — empty: none)"):
-            ui.input(value=state.badge, on_change=server_changed)
+            ui.input(value=state.badge)
         with control("tool (a ui.message_input_tool in the bar)"):
-            ui.switch(checked=state.tool, on_change=server_changed)
+            ui.switch(checked=state.tool)
         with control("loading (Envoyer becomes Arrêter)"):
-            ui.switch(checked=state.loading, on_change=server_changed)
+            ui.switch(checked=state.loading)
         with control("voice"):
-            ui.switch(checked=state.voice, on_change=server_changed)
+            ui.switch(checked=state.voice)
+        with control("echo"):
+            ui.switch(checked=state.echo)
         with control("disabled"):
-            ui.switch(checked=state.disabled, on_change=server_changed)
+            ui.switch(checked=state.disabled)
         with control("classes"):
-            ui.input(value=state.classes, placeholder="max-w-md", on_change=server_changed)
+            ui.input(value=state.classes, placeholder="max-w-md")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-box", on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-box")
         with control("aria-label"):
-            ui.input(value=state.aria_label, placeholder="Ask the assistant",
-                     on_change=server_changed)
+            ui.input(value=state.aria_label, placeholder="Ask the assistant")
         with control("style"):
-            ui.input(value=state.style, placeholder="max-width: 30rem",
-                     on_change=server_changed)
+            ui.input(value=state.style, placeholder="max-width: 30rem")
         with control("extra_attrs (one per line, key=value)"):
-            ui.textarea(value=state.extra_attrs, rows=2, placeholder="data-test=box",
-                        on_change=server_changed)
+            ui.textarea(value=state.extra_attrs, rows=2, placeholder="data-test=box")
         with control("tooltip"):
-            ui.input(value=state.tooltip, placeholder="Your question",
-                     on_change=server_changed)
+            ui.input(value=state.tooltip, placeholder="Your question")
         with control("visible"):
             ui.select(value=state.visible,
-                      options=[("on", "True (default)"), ("off", "False (skip render)")],
-                      on_change=server_changed)
+                      options=[("on", "True (default)"), ("off", "False (skip render)")])
         with control("on_submit mode"):
             ui.select(value=state.on_submit_mode,
                       options=[("none", "None (no handler)"),
                                ("server", "Server callable"),
                                ("client", "Client string"),
-                               ("both", "Both (list)")],
-                      on_change=server_changed)
+                               ("both", "Both (list)")])
 
     ui.divider()
     with ui.vstack(classes="w-full max-w-xl mx-auto"):
@@ -511,31 +502,26 @@ def page() -> None:
                             "ClientState list — zero network.", color="muted",
                             size="sm")
                     cevents = MessageInputClientEvents()
-                    said = ClientExpression(
-                        "'submit: ' + $el.querySelector('textarea').value")
                     with ui.vstack(classes="w-full max-w-xl"):
-                        ui.message_input(on_submit=cevents.log.push(said),
+                        ui.message_input(on_submit=cevents.log.append("submit"),
                                          placeholder="Enter pushes a line")
-                        ui.message_input(on_submit=echo, loading=True, on_stop=cevents.log.push("stop"),
+                        ui.message_input(on_submit=echo, loading=True, on_stop=cevents.log.append("stop"),
                                          placeholder="The square pushes « stop »")
                         with ui.message_input(on_submit=echo, ):
                             ui.message_input_tool("Push a line", icon="plus",
-                                                  on_click=cevents.log.push("tool"))
+                                                  on_click=cevents.log.append("tool"))
                     ui.divider()
                     with ui.hstack(justify="between", align="center"):
                         ui.text("Live log (client-reactive — no refresh)",
                                 color="muted", size="sm")
                         ui.button("Clear", variant="ghost", size="xs",
                                   on_click=cevents.log.clear())
-                    log_text = ClientExpression(
-                        '($bz.state.MessageInputClientEvents.default.log'
-                        ' || []).join("\\n") || "(no events yet)"'
-                    )
+                    log_text = cevents.log.join("\n", empty="(no events yet)")
                     ui.text(log_text, color="muted", size="sm",
                             classes="font-mono whitespace-pre")
                     ui.divider()
                     emitted_html_block(
                         "Emitted HTML (representative — the submit box)",
                         serialize_html(ui.message_input(
-                            on_submit=cevents.log.push(said))),
+                            on_submit=cevents.log.append("submit"))),
                     )

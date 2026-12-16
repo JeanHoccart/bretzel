@@ -26,7 +26,7 @@ from typing import Any, NamedTuple
 
 from bretzel.components.base import Component
 from bretzel.components.base.scope_wiring import bool_attr
-from bretzel.core import base_path
+from bretzel.core import TRACKER, base_path
 from bretzel.core.tree import Element
 from bretzel.render.context import maybe_current_context
 from bretzel.runtime.protocol import DATA_NAV_HREF, outlet_id_for
@@ -64,7 +64,11 @@ def _client_path() -> str:
 
 def _on_this_host(href: str) -> bool:
     ctx = maybe_current_context()
-    return ctx is not None and base_path.same_host(href, ctx.request)
+    if ctx is None:
+        return False
+    if "//" in href:  # a full address: the answer depends on the host asked
+        TRACKER.note_session()
+    return base_path.same_host(href, ctx.request)
 
 
 def current_path_scope(extra: str = "") -> str:
@@ -136,8 +140,9 @@ def wire_nav_item(item: Component, slots: dict[str, Any]) -> NavItemWiring:
     disabled = bool(values.get("disabled"))
     disabled_binding = bindings.get("disabled")
 
-    # An anchor if the item navigates, the component's default tag otherwise.
-    tag = "a" if href else item._tag
+    # An anchor if the item navigates (``HREF_MAKES_A_LINK``), the
+    # component's default tag otherwise.
+    tag = item._tag
 
     # ``bz-class`` only adds/removes what its expression produces — the
     # static ``class=`` is never touched. The base classes therefore live
@@ -353,16 +358,16 @@ def render_badge(
     # allows the import; it is the cost we avoid.)
     #
     # The navigation families' ``badge`` slots are only positioners; the
-    # Badge component provides the chip's look. ``error`` + ``xs``: red
-    # is the unread-counter idiom, and ``xs`` does not grow a 36px nav
-    # row. A caller who wants something else passes a full
+    # Badge component provides the chip's look. ``muted`` + ``xs``: a
+    # count is information, not an alarm — red on every row read as a
+    # column of errors; and ``xs`` does not grow a nav row. A caller who wants something else passes a full
     # ``ui.badge(...)`` — that is the Component branch above, and the
     # framework's two-tier contract (magic by default, escape hatch for
     # the 20 %).
     if value is not None:
         from bretzel.components.feedback.badge import Badge
 
-        pill = Badge(str(value), color="error", size="xs")
+        pill = Badge(str(value), color="muted", size="xs")
         Component._detach_from_parent(pill)
         node = pill.render()
         if isinstance(node, Element):

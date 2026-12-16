@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Final
 
 from bretzel.components.base.attrs import (
@@ -65,6 +65,36 @@ def stamp_display_none(attrs: dict[str, Any]) -> None:
     """
     existing = str(attrs.get("style", "")).rstrip().rstrip(";")
     attrs["style"] = f"{existing}; display:none" if existing else "display:none"
+
+
+def replace_first(
+    node: Node, match: Callable[[Element], bool], edit: Callable[[Element], Element | None],
+) -> Element | None:
+    """``node`` with the first element ``match`` accepts, in document order
+    (the root first), replaced by ``edit(element)`` — ``None`` when none
+    matches or ``edit`` gives ``None``.
+
+    The walk stays out of a ``<template>``: what it holds (a teleported
+    panel) is not in the element's subtree once in the page, and
+    ``querySelector`` does not see it either."""
+    if not isinstance(node, Element):
+        return None
+    if match(node):
+        return edit(node)
+    if node.tag == "template":
+        return None
+    for i, child in enumerate(node.children):
+        if isinstance(child, Element) and (replaced := replace_first(child, match, edit)) is not None:
+            return Element(node.tag, node.attrs, (*node.children[:i], replaced, *node.children[i + 1:]))
+    return None
+
+
+def amend_first(
+    node: Node, match: Callable[[Element], bool], add: Mapping[str, Any],
+) -> Element | None:
+    """``node`` with ``add`` set on the first element ``match`` accepts
+    (:func:`replace_first`) — ``None`` when none does."""
+    return replace_first(node, match, lambda e: Element(e.tag, {**e.attrs, **add}, e.children))
 
 
 def is_stamped_hidden(attrs: Mapping[str, Any]) -> bool:

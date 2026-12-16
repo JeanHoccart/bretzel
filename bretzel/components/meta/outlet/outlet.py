@@ -23,6 +23,13 @@ the viewport's theme sets ``flex-1 min-w-0 min-h-0`` on its direct
 otherwise take the width of its page
 (``tests/runtime_js/test_a_viewport_gives_its_outlet_the_room.py``).
 
+Inside a ``ui.pane``, the pane passes the room left on to its DIRECT
+outlet (cf. the pane's theme, ``[&>main]``): wrapped in a padded
+``ui.vstack``, the chain stops there — the padding goes on the outlet,
+``ui.outlet(classes="p-8")``. In dev mode, a page whose root writes
+``flex-1`` under such a wrapped outlet raises a ``RuntimeWarning`` saying
+so (``base/page_checks.outlet_cut_from_its_room``).
+
 ⚠️ **Full-height layout elsewhere: the outlet passes on NO constraint.**
 
 The ``<main>`` is an ordinary block, with no height and no ``flex``. A

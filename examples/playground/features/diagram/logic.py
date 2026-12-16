@@ -29,12 +29,6 @@ def playground_click_handler(key: str) -> None:
     addressable."""
 
 
-def server_changed(state: DiagramPlayground) -> None:
-    """The dispatcher hydrates the changed control into ``state``."""
-
-
-
-
 def log_item_click(key: str) -> None:
     """Log a server click.
 

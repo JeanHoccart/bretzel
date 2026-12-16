@@ -4,24 +4,33 @@ A ``ui.table`` (and the ``ui.datatable`` built on it) renders its rows
 itself: for each one, the framework calls each column's ``render=`` and
 puts the cells together. When an action redraws the list, most rows have
 not moved — changing one ticket's status in a list of fifty rebuilt
-fifty. So a keyed row is taken back as its last render in this
-session gave it when nothing it depends on moved:
+fifty. So each cell of a keyed row is taken back as its last render
+gave it when nothing it depends on moved:
 
-- the row itself (a print of its value), the columns (their fields and
-  their ``render=``, closures included), the cell classes, the language;
-- every field of server state it read, by value.
+- the row itself (a print of its value), the language;
+- its column (its field and its ``render=``, closures included) and the
+  cell's class — kept by that print, so a table that shows other columns
+  (a side panel opens and hides two) takes back the cells of the columns
+  it still shows;
+- every field of server state the cell read, by value.
 
 Taken back, its reads are replayed into the zone being rendered (the
 zone keeps following them) and its stamps are made again for this render
 (``data-bz-ts`` and ``data-bz-sig``: an ``@idempotent`` handler keys on
 them).
 
-A row is not kept when its build left a trace in the request beyond its
+A cell is not kept when its build left a trace in the request beyond its
 reads (a shared part, a state obtained for the first time, a zone of its
 own, a header): skipping its build would skip that trace. Nor when it
-read a state whole, or when its value or a column has no stable print.
+read a state whole, or when its row or its column has no stable print.
 
-In dev the memo checks instead of serving: the row is rebuilt, and a
+A cell is served to every session when all it depends on is the same for
+everyone: the row, the language, the column, fields of an ``AppState``.
+One that read a state of another scope, or something of its session the
+tracking does not follow (``Reads.session``), is kept for its session
+only: shared, user B would get the cell built for A.
+
+In dev the memo checks instead of serving: the cell is rebuilt, and a
 difference raises, naming the row — a ``render=`` that reads what the
 tracking does not see (the time, a query, a global) would otherwise be
 served stale in production, in silence.
@@ -34,30 +43,36 @@ import datetime
 import decimal
 import enum
 import inspect
+import threading
 import uuid
 from collections import OrderedDict
-from collections.abc import Callable, Hashable, Mapping
+from collections.abc import Callable, Hashable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
 from bretzel.core.serialize import serialize
 from bretzel.core.tracking import TRACKER, Reads
 from bretzel.core.tree import Element, FragmentNode, Node
+from bretzel.render.canon import Canon
 from bretzel.runtime.protocol import DATA_BZ_SIG, DATA_BZ_TS, posted_action, posted_args
+from bretzel.state.scopes import AUDIENCES
 from bretzel.state.scopes.client import ClientState
 
-#: Rows kept for the whole app, every session together, most recent last.
-#: A kept row weighs about what its cells do as a tree — 18 KB traced
-#: (~40 KB of process memory) for a ten-column row, against 5 KB of
-#: HTML. 1 024 rows bound the memo near 40 MB
-#: whatever the number of users; the least recently rendered go first, so
-#: a user who acts keeps their rows.
-MAX_ROWS = 1024
+#: Cells kept for the whole app, every session together, most recent last.
+#: A kept cell is its tree, its reads and its stamp sites, with the
+#: attribute strings, names read and sites equal to another cell's shared
+#: through one :class:`Canon`. 10 240 cells (a thousand ten-column rows)
+#: bound the memo whatever the number of users — at the weight per cell
+#: ``tests/consistency/test_the_render_caches_weigh_what_they_say.py``
+#: measures and holds (``CELL_BYTES``: ~25 MB at the bound). The least
+#: recently rendered go first, so a user who acts keeps their rows — and a
+#: column no longer shown leaves in its turn.
+MAX_CELLS = 10_240
 
 #: What betrays a print that changes at every render: ``<object at 0x…>``.
 _ADDRESS = " at 0x"
 
-#: Where a kept row carries a render's stamp: the path of child indices to
+#: Where a kept cell carries a render's stamp: the path of child indices to
 #: the element, and the ``(action id, args blob)`` it signs — ``None`` for
 #: a timestamp alone.
 _Site = tuple[tuple[int, ...], "tuple[str, str] | None"]
@@ -68,33 +83,109 @@ class RowMismatchError(RuntimeError):
 
 
 @dataclass(frozen=True, slots=True)
-class _Kept:
+class _Cell:
+    """One cell as its last build gave it: its row's inputs, what it read."""
+
     inputs: tuple[Any, ...]
     values: frozenset[tuple[type, str, str]]
     reads: Reads
-    cells: tuple[Node, ...]
+    node: Node
     sites: tuple[_Site, ...]
 
 
-class RowMemo:
-    """The rows last rendered, per session. Owned by the application
-    (``Bretzel.row_memo``), never by the module; bounded by rows."""
+#: The classes a kept cell read whole: none (such a cell is not kept), so
+#: one empty set for all instead of one each.
+_NONE_WHOLE: frozenset[type] = frozenset()
 
-    def __init__(self, max_rows: int = MAX_ROWS) -> None:
-        self._rows: OrderedDict[Hashable, Any] = OrderedDict()
-        self._max = max_rows
+#: Restamped at each take-back (:func:`_stamped_again`): unique to a render,
+#: nothing to share.
+_RESTAMPED = frozenset((DATA_BZ_SIG, DATA_BZ_TS))
+
+
+def _shared(cell: _Cell, canon: Canon) -> _Cell:
+    """``cell`` as the memo keeps it: each value :func:`_held` names taken
+    from ``canon``, and its reads without their owner (the zone of the
+    render that built it — the replay records into the zone rendering now).
+    The tree's attributes are replaced in place by equal strings: it renders
+    and hashes the same, and it was just built — no other request holds it."""
+    take = canon.take
+    reads = cell.reads
+    if reads.sites is None:  # debug keeps where each read happened: not shared
+        reads = Reads()
+        reads.fields = {cls: take(frozenset(names)) for cls, names in cell.reads.fields.items()}
+        reads.whole = _NONE_WHOLE  # type: ignore[assignment]  # replay only reads it
+        reads.session = cell.reads.session
+    for attrs in _attr_dicts(cell.node):
+        for name, value in attrs.items():
+            if type(value) is str and name not in _RESTAMPED:
+                attrs[name] = take(value)
+    return _Cell(cell.inputs, take(cell.values), reads, cell.node, take(cell.sites))
+
+
+def _held(cell: Any) -> Iterator[Hashable]:
+    """Every value :func:`_shared` took from the canon for ``cell``."""
+    if not isinstance(cell, _Cell):
+        return
+    yield cell.values
+    yield cell.sites
+    if cell.reads.sites is None:
+        yield from cell.reads.fields.values()
+    for attrs in _attr_dicts(cell.node):
+        for name, value in attrs.items():
+            if type(value) is str and name not in _RESTAMPED:
+                yield value
+
+
+def _attr_dicts(node: Node) -> Iterator[dict[str, Any]]:
+    """The attributes of each element of ``node``'s tree."""
+    stack = [node]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, Element):
+            yield current.attrs
+        if isinstance(current, (Element, FragmentNode)):
+            stack.extend(current.children)
+
+
+class RowMemo:
+    """The cells last rendered, shared or per session. Owned by the application
+    (``Bretzel.row_memo``), never by the module; bounded by cells.
+
+    What a cell holds equal to another — a class string, a stamp site, the
+    names it read — is kept once, in its ``_canon`` (``render/canon.py``).
+
+    Locked: the zones of a request, and requests side by side, render in
+    the threads of the pool — read then moved without the lock, an entry
+    another thread evicts in between raises ``KeyError``."""
+
+    def __init__(self, max_cells: int = MAX_CELLS) -> None:
+        self._cells: OrderedDict[Hashable, Any] = OrderedDict()
+        self._max = max_cells
+        self._lock = threading.Lock()
+        self._canon = Canon()
 
     def get(self, key: Hashable) -> Any:
-        kept = self._rows.get(key)
-        if kept is not None:
-            self._rows.move_to_end(key)
-        return kept
+        with self._lock:
+            kept = self._cells.get(key)
+            if kept is not None:
+                self._cells.move_to_end(key)
+            return kept
 
     def put(self, key: Hashable, kept: Any) -> None:
-        self._rows[key] = kept
-        self._rows.move_to_end(key)
-        while len(self._rows) > self._max:
-            self._rows.popitem(last=False)
+        # The trees are walked outside the lock: the new cell is this
+        # thread's alone, and a count a race gets wrong costs only sharing
+        # (``render/canon.py``).
+        if isinstance(kept, _Cell):
+            kept = _shared(kept, self._canon)
+        with self._lock:
+            gone = [self._cells.get(key)]
+            self._cells[key] = kept
+            self._cells.move_to_end(key)
+            while len(self._cells) > self._max:
+                gone.append(self._cells.popitem(last=False)[1])
+        for cell in gone:
+            for value in _held(cell):
+                self._canon.drop(value)
 
 
 #: Values whose ``repr`` IS their content.
@@ -193,52 +284,79 @@ def row_cells(
     ctx: Any,
     row_id: str,
     inputs: tuple[Any, ...],
-    build: Callable[[], tuple[Node, ...]],
+    columns: Sequence[tuple[str | None, Callable[[], Node]]],
     values: dict[tuple[type, str], str] | None = None,
 ) -> tuple[Node, ...]:
-    """The cells of the row ``row_id``: taken back when nothing moved, else
-    ``build()``.
+    """The cells of the row ``row_id``, one per ``(print, build)`` of
+    ``columns``: each taken back when nothing it depends on moved, else
+    built.
+
+    A cell is kept by the print of its column (its field, its ``render=``,
+    its class): a table whose columns change — a side panel that opens and
+    hides two of them, a phone that shows four — takes back the cells of
+    the columns it still shows, and builds only the others. A column with
+    no print (``None``) is built every time.
 
     ``values``: the field values already read by this table's render,
     shared by its rows — fifty rows read the same few fields, and reading
-    them again for each row was most of the memo's own time. A row's ``render=`` does not write a
-    state; if one did, the dev check names it like any impure row."""
+    them again for each cell was most of the memo's own time. A cell's
+    ``render=`` does not write a state; if one did, the dev check names it
+    like any impure row."""
     memo = getattr(ctx.app, "row_memo", None)
     if memo is None or not ctx.session_id or None in inputs:
-        return build()
-    key = (ctx.session_id, row_id)
-    kept = memo.get(key)
+        return tuple(build() for _, build in columns)
     if values is None:
         values = {}
-    if (kept is not None and kept.inputs == inputs
-            and _values_of(kept.reads, values) == kept.values):
-        TRACKER.replay(kept.reads)
-        cells = _stamped_again(kept, ctx)
-        if getattr(getattr(ctx.app, "config", None), "is_dev", False):
-            _check(row_id, kept, cells, build)
-        return cells
-    before = ctx.traces()
-    with TRACKER.recording(TRACKER.recording_owner()) as reads:
-        cells = build()
-    TRACKER.replay(reads)
-    read = _values_of(reads, values)
-    sites = _sites_of(cells)
-    if read is not None and sites is not None and ctx.traces() == before:
-        memo.put(key, _Kept(inputs, read, reads, cells, sites))
-    return cells
+    dev = getattr(getattr(ctx.app, "config", None), "is_dev", False)
+    owner = TRACKER.recording_owner()
+    traces = None
+    out: list[Node] = []
+    for shown, build in columns:
+        # The cell kept for everyone, then the one kept for this session.
+        shared, own = ("", ctx.lang, row_id, shown), (ctx.session_id, "", row_id, shown)
+        kept = None if shown is None else next(
+            (cell for key in (shared, own)
+             if (cell := memo.get(key)) is not None and cell.inputs == inputs
+             and (not cell.values or _values_of(cell.reads, values) == cell.values)), None)
+        if kept is not None:
+            # A cell that read nothing has nothing to replay.
+            if kept.reads.fields or kept.reads.whole or kept.reads.session:
+                TRACKER.replay(kept.reads)
+            node = _stamped_again(kept, ctx)
+            if dev:
+                _check(row_id, kept, node, build)
+            out.append(node)
+            continue
+        # A build leaves no trace unless the request's collections grew
+        # across it: the count after one cell is the count before the next.
+        before = ctx.traces() if traces is None else traces
+        with TRACKER.recording(owner) as reads:
+            node = build()
+        TRACKER.replay(reads)
+        out.append(node)
+        traces = ctx.traces()
+        if shown is None:
+            continue
+        read = _values_of(reads, values)
+        sites = _sites_of(node)
+        if read is not None and sites is not None and traces == before:
+            private = reads.session or any(
+                AUDIENCES.get(getattr(cls, "__scope__", "")) != "everyone" for cls in reads.fields)
+            memo.put(own if private else shared, _Cell(inputs, read, reads, node, sites))
+    return tuple(out)
 
 
-def _check(row_id: str, kept: _Kept, cells: tuple[Node, ...],
-           build: Callable[[], tuple[Node, ...]]) -> None:
+def _check(row_id: str, kept: _Cell, node: Node, build: Callable[[], Node]) -> None:
     with TRACKER.recording(TRACKER.recording_owner()):
         fresh = build()
-    if [serialize(c) for c in fresh] != [serialize(c) for c in cells]:
+    if serialize(fresh) != serialize(node):
         read = sorted(f"{cls.__name__}.{name}" for cls, name, _ in kept.values)
         raise RowMismatchError(
             f"Row {row_id!r} renders differently with the same row, the same "
             f"columns and the same state ({', '.join(read) or 'no state read'}). "
             "A column's render= depends on something the framework does not follow — "
-            "the time, a query, a global — so production would serve this row stale. "
+            "the time, a query, a global, the request read from the render context — so "
+            "production would serve this row stale, or another user's. "
             "Pass that value in the row, or read it from a state."
         )
 
@@ -280,11 +398,11 @@ def _values_of(
     return frozenset(out)
 
 
-def _sites_of(cells: tuple[Node, ...]) -> tuple[_Site, ...] | None:
-    """Every place the cells carry a render's stamp, or ``None`` when one of
+def _sites_of(cell: Node) -> tuple[_Site, ...] | None:
+    """Every place the cell carries a render's stamp, or ``None`` when one of
     them is a signature that cannot be made again (not an action's)."""
     sites: list[_Site] = []
-    stack: list[tuple[tuple[int, ...], Node]] = [((i,), cell) for i, cell in enumerate(cells)]
+    stack: list[tuple[tuple[int, ...], Node]] = [((), cell)]
     while stack:
         path, node = stack.pop()
         if isinstance(node, Element) and (DATA_BZ_TS in node.attrs or DATA_BZ_SIG in node.attrs):
@@ -297,14 +415,14 @@ def _sites_of(cells: tuple[Node, ...]) -> tuple[_Site, ...] | None:
     return tuple(sites)
 
 
-def _stamped_again(kept: _Kept, ctx: Any) -> tuple[Node, ...]:
-    """The kept cells with each stamp made for this render. Rebuilt only
-    along the paths that lead to a stamp: a row without one is returned as
+def _stamped_again(kept: _Cell, ctx: Any) -> Node:
+    """The kept cell with each stamp made for this render. Rebuilt only
+    along the paths that lead to a stamp: a cell without one is returned as
     it was kept."""
-    cells = list(kept.cells)
+    node = kept.node
     for path, action in kept.sites:
-        cells[path[0]] = _restamp(cells[path[0]], path[1:], action, ctx)
-    return tuple(cells)
+        node = _restamp(node, path, action, ctx)
+    return node
 
 
 def _restamp(node: Any, path: tuple[int, ...], action: tuple[str, str] | None, ctx: Any) -> Any:
@@ -320,4 +438,4 @@ def _restamp(node: Any, path: tuple[int, ...], action: tuple[str, str] | None, c
     return replace(node, attrs=attrs)
 
 
-__all__ = ["MAX_ROWS", "RowMemo", "RowMismatchError", "columns_print", "print_of", "row_cells"]
+__all__ = ["MAX_CELLS", "RowMemo", "RowMismatchError", "columns_print", "print_of", "row_cells"]

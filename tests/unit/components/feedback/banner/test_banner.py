@@ -44,13 +44,14 @@ class TestStructure:
         assert "Try it now" in out
 
     def test_full_width_layout(self) -> None:
-        """Banner spans edge-to-edge — ``w-full`` on the root, plus
-        the coloured left bar that's the semantic accent."""
+        """Banner spans edge-to-edge — ``w-full`` on the root, with a
+        hairline of its colour along its foot."""
         with render_isolated():
             out = serialize(Banner("msg").render())
         assert "w-full" in out
-        # border-l-(length:--bz-stroke-accent) carries the coloured accent.
-        assert "border-l-(length:--bz-stroke-accent)" in out
+        # A hairline of the colour along its foot — no side bar.
+        assert "border-b-(length:--bz-stroke)" in out
+        assert "border-l-" not in out
 
 
 class TestAutoIcons:

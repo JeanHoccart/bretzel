@@ -126,18 +126,18 @@ class TestDefaultAssets:
         assert f'href="{ROUTE_THEME_CSS}"' not in out
 
     def test_browser_pipeline_inlines_the_compiler(self) -> None:
-        from bretzel.render import vendor
+        from bretzel.render import third_party
 
         # ``browser_css`` vient de ``config.css_pipeline``, PAS du mode :
         # c'est le seul réglage qui change ce qui est rendu, il devait
         # cesser d'être une implication de ``mode=``.
         out = _shell(browser_css=True, theme_css_content="@theme { --x: 1 }")
         # ⚠️ L'URL RÉSOLUE, pas la constante : le compilateur est rapatriable
-        # depuis le 2026-09-13 (``python -m bretzel.render.vendor``), donc
+        # depuis le 2026-09-13 (``python -m bretzel.render.third_party``), donc
         # elle vaut une route locale sur une machine qui l'a fait et le CDN
         # sur une autre. Comparer à la constante rendait ce test vert ici et
         # rouge ailleurs, ce qui est pire que faux.
-        assert vendor.url_for(vendor.browser_css_asset()) in out
+        assert third_party.url_for(third_party.browser_css_asset()) in out
         assert '<style type="text/tailwindcss">' in out
         assert "@theme { --x: 1 }" in out
         # Ce pipeline n'émet aucun <link> — le compilateur navigateur
@@ -150,15 +150,15 @@ class TestDefaultAssets:
 
     def test_third_party_libs_linked(self) -> None:
         # Les trois scripts tiers sortent du CDN **ou** de
-        # ``/_bretzel/vendor/`` selon que ``.bretzel/vendor/`` a été
+        # ``/_bretzel/third-party/`` selon que ``.bretzel/third-party/`` a été
         # rempli. Le test lit donc l'URL RÉSOLUE : coder le CDN en dur ici
         # rendrait rouge un dépôt qui a lancé le rapatriement, c'est-à-dire
         # le cas rapide (DCL 644 → 110 ms, mesuré le 2026-08-27).
-        from bretzel.render import vendor
+        from bretzel.render import third_party
 
         out = _shell()
-        for asset in vendor.vendored_assets():
-            assert vendor.url_for(asset) in out, asset.filename
+        for asset in third_party.third_party_scripts():
+            assert third_party.url_for(asset) in out, asset.filename
         # Idiomorph 0.7+ ships as an htmx-2 extension — registered on
         # ``<body hx-ext="morph">`` so every swap preserves DOM
         # identity by id instead of doing an outerHTML replace.
@@ -174,10 +174,10 @@ class TestDefaultAssets:
         charger les trois scripts depuis leur origine, sinon elle demande
         trois fichiers qui n'existent pas.
         """
-        from bretzel.render import vendor
+        from bretzel.render import third_party
 
         monkeypatch.chdir(tmp_path)
-        monkeypatch.setattr(vendor, "PACKAGED_DIR", tmp_path / "rien-de-livre")
+        monkeypatch.setattr(third_party, "PACKAGED_DIR", tmp_path / "rien-de-livre")
         out = _shell()
         for url in (DEFAULT_HTMX_URL, DEFAULT_IDIOMORPH_URL, DEFAULT_ICONIFY_URL):
             assert url in out, url
@@ -192,13 +192,13 @@ class TestDefaultAssets:
         assert "x-data" not in body_open
 
     def test_js_preloaded_in_head_run_at_the_end_of_body(self) -> None:
-        from bretzel.render import vendor
+        from bretzel.render import third_party
 
         out = _shell()
         head, body = out.split("</head>", 1)
         # Fetched from the head, run once what shows is parsed — never
         # ``defer``, which waits for the whole document (render/later.py).
-        urls = [vendor.url_for(a) for a in vendor.vendored_assets()]
+        urls = [third_party.url_for(a) for a in third_party.third_party_scripts()]
         urls.append(ROUTE_RUNTIME_JS)
         for url in urls:
             assert f'<link rel="preload" as="script" href="{url}' in head
@@ -513,3 +513,49 @@ class TestNavProgress:
         out = _shell()
         bar = out[out.index('id="bz-nav-progress"') :][:400]
         assert 'style="display:none"' in bar
+
+
+class TestOfflineIndicator:
+    """The offline sign: on by default, no mechanism of its own.
+
+    What the shell emits. The behaviour — the browser's ``offline`` /
+    ``online``, a stream that stays down — is a browser's:
+    ``tests/runtime_js/test_a_lost_server_is_said.py``.
+    """
+
+    def test_on_by_default_and_pre_hidden(self) -> None:
+        out = _shell()
+        sign = out[out.index('id="bz-offline"'):][:600]
+        assert 'style="display:none"' in sign, "the server renders a page it reaches"
+        assert 'role="status"' in sign
+
+    def test_off_drops_it(self) -> None:
+        assert "bz-offline" not in _shell(offline_indicator=False)
+
+    def test_it_reads_the_live_connection_cell(self) -> None:
+        from bretzel.state import LiveConnection
+
+        assert "offline" in LiveConnection._all_fields()
+        assert 'bz-show="$bz.state.LiveConnection.default.offline"' in _shell()
+
+    def test_its_word_goes_through_the_table(self) -> None:
+        from bretzel.render.texts import DEFAULT_TEXTS
+
+        assert f"<span>{DEFAULT_TEXTS['connection.offline']}</span>" in _shell()
+
+
+def test_a_page_spares_htmx_its_history_snapshot() -> None:
+    """Le cache d'historique de htmx est à 0, et sa photo aussi.
+
+    ``historyCacheSize: 0`` vide le cache mais n'épargne PAS la photo :
+    htmx 2.0.4 clone tout le ``<body>`` et le sérialise AVANT de lire la
+    taille, à chaque requête qui pousse ou remplace l'adresse : sur une
+    page de quelques milliers d'éléments, ~40 ms de fil principal, le
+    clone réveillant chaque icône au passage.
+    Seul un élément ``hx-history="false"`` dans le document saute ce
+    travail (``saveCurrentPageToHistory``) : sans lui, la photo revient
+    en silence.
+    """
+    out = _shell()
+    assert re.search(r'<[^>]*\bhx-history="false"', out), out[:600]
+    assert '"historyCacheSize":0' in out

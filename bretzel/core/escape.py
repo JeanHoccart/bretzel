@@ -170,12 +170,22 @@ URL_ATTRS: Final[frozenset[str]] = frozenset(
 _URL_BLANKS = re.compile(r"[\x00-\x20]")
 
 
+#: The ``data:`` URLs that hold no document: a picture, a sound, a video.
+#: Any other (``data:text/html,<script>…``) is a page the browser builds
+#: and may run.
+_INERT_DATA: Final[tuple[str, ...]] = ("data:image/", "data:video/", "data:audio/")
+
+
 def is_script_url(value: str) -> bool:
-    """``javascript:`` or ``vbscript:``, as the browser reads the scheme.
+    """``javascript:``, ``vbscript:``, or a ``data:`` URL holding a
+    document, as the browser reads the scheme.
 
     Mirrored by ``scriptUrl`` in ``runtime/_src/directives.js``, for a
     URL a ``bz-attr:`` sets in the browser."""
-    return _URL_BLANKS.sub("", value).lower().startswith(("javascript:", "vbscript:"))
+    url = _URL_BLANKS.sub("", value).lower()
+    if url.startswith(("javascript:", "vbscript:")):
+        return True
+    return url.startswith("data:") and not url.startswith(_INERT_DATA)
 
 
 #: What ends an attribute's name for an HTML parser (whitespace, a quote,
@@ -197,7 +207,7 @@ def serialize_attrs(attrs: Mapping[str, Any]) -> str:
 
     A URL attribute holding a script URL is left out: an ``<a>`` without
     ``href`` is not a link, the honest rendering of one that must not be
-    followed.
+    followed. A ``srcdoc`` is cleaned (:func:`~bretzel.core.sanitize.clean_html`).
 
     A name is refused when it is not one: built from a value
     (``attrs={f"data-{col}": v}`` over a CSV header), ``x onmouseover=…``
@@ -221,6 +231,12 @@ def serialize_attrs(attrs: Mapping[str, Any]) -> str:
             continue
         if name in URL_ATTRS and is_script_url(text):
             continue
+        if name == "srcdoc":
+            # A document of its own, run with the page's origin unless the
+            # frame's sandbox says otherwise: cleaned like ``ui.html``.
+            from bretzel.core.sanitize import clean_html  # casse un cycle
+
+            text = clean_html(text, document=True)
         parts.append(f'{name}="{escape_attr(text)}"')
     if not parts:
         return ""

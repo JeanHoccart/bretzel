@@ -4,7 +4,7 @@ Visually distinct from :class:`Alert` :
 
 - **Alert** is inline (rounded, padded, sits where you put it
   inside a card or form). Use for context-local messages.
-- **Banner** is full-width edge-to-edge with a coloured left bar.
+- **Banner** is full-width edge-to-edge with a hairline of its colour along its foot.
   Use for page-level chrome announcements : "Your trial expires
   in 3 days", "Scheduled maintenance Sunday 02:00 UTC", "New
   dashboard available — try it now".

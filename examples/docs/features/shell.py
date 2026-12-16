@@ -16,6 +16,7 @@ from bretzel import Screen, __version__, layout, ui
 from bretzel.state import ClientState, field
 from bretzel.theme import ColorScheme
 from examples.docs.recipes import RECIPES
+from examples.shared.sites import HOME, SAME_TAB, SITES
 
 # Les trois modes, dans l'ordre où on les lit. MÊMES entrées que
 # ``examples/playground/app/layout.py`` — les deux coques se lisent l'une
@@ -42,13 +43,10 @@ class DocsNavigation(ClientState):
 # a crawler reads it outside any page; served by the landing.
 SHARE_IMAGE = "https://bretzel-py.dev/assets/share-card.png"
 
-# The other public Bretzel sites, for the footer menu: (label, icon, url).
-SITES: tuple[tuple[str, str, str], ...] = (
-    ("Website", "globe", "https://bretzel-py.dev"),
-    ("Component gallery", "shapes", "https://ui.bretzel-py.dev"),
-    ("Live Kanban", "kanban", "https://demo.bretzel-py.dev"),
-    ("GitHub", "github", "https://github.com/JeanHoccart/bretzel"),
-)
+# The other public Bretzel sites, for the footer menu: the website, then
+# the shared menu (``examples/shared/sites.py``) without the docs.
+OTHER_SITES = (("Website", "globe", HOME),
+               *(site for site in SITES if site[2] != "https://docs.bretzel-py.dev"))
 
 # (section, [(label, href, icon, blurb)]) — le blurb ne sert QU'au stub
 # d'un chapitre pas encore écrit ; il ne décide plus de rien (cf.
@@ -89,8 +87,8 @@ RECIPES_SECTION = "RECIPES"
 NAV = [
     ('GET STARTED', [
         ("Introduction", "/", "compass", ""),
-        ("Start with a mockup", "/mockup", "pencil-ruler", ""),
-        ('Start in 5 minutes', "/quickstart", "rocket", ""),
+        ("Start with your agent", "/mockup", "pencil-ruler", ""),
+        ('Start without an agent', "/quickstart", "rocket", ""),
         ('Understand Bretzel', "/how", "book-open", ""),
         ('How it compares', "/compare", "scale", ""),
         ('Describe the UI', "/describe", "layout-template", ""),
@@ -208,8 +206,8 @@ def shell() -> None:
                 # list, in the same order, in the gallery's footer. The
                 # docs themselves are left out: ``sidebar_title`` already
                 # leads home.
-                for label, icon, href in SITES:
-                    ui.sidebar_footer_item(label=label, icon_left=icon, href=href)
+                for label, icon, href in OTHER_SITES:
+                    ui.sidebar_footer_item(label=label, icon_left=icon, href=href, attrs=SAME_TAB)
         with ui.pane(
             gap="none",
             padding="lg",

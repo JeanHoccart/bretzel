@@ -43,7 +43,7 @@ MARKDOWN_THEME: dict[str, Any] = {
         "ul": "list-disc pl-6 mb-3 space-y-1",
         "ol": "list-decimal pl-6 mb-3 space-y-1",
         "li": "",
-        "blockquote": "border-l-(length:--bz-stroke-accent) border-current/20 pl-4 italic mb-3 text-current/70",
+        "blockquote": "border-l-(length:--bz-stroke-strong) border-current/20 pl-4 italic mb-3 text-current/70",
         "a": "text-primary underline hover:no-underline",
         # Its own chip (``bg-surface``), so its own ink.
         "code": "px-1 py-0.5 rounded bg-surface border-(length:--bz-stroke) border-line font-mono text-xs text-muted",

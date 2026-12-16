@@ -89,6 +89,10 @@ _TOPLEVEL: dict[str, str] = {
     "share": "act in the browser",
     "vibrate": "act in the browser",
     "ui": "render",
+    # A widget written in JavaScript: an AFM module the page hosts. A base
+    # class an app subclasses, not a ``ui.`` component it calls — so it
+    # sits beside ``ui``, like ``Feature`` beside ``Bretzel``.
+    "AnyWidget": "render",
     "state": "declare state",
     # The resolved language of THIS request — read from a render body,
     # like ``Screen()`` just below.
@@ -136,7 +140,6 @@ _STATE: dict[str, str] = {
     "writes": "follow data outside state",
     # The algebra: what one composes for a `bz-show` / a `visible=`.
     "ClientBinding": "compose on the client",
-    "ClientExpression": "compose on the client",
     "FormError": _ERROR,
     "ReactivityError": _ERROR,
     "ScopeConfigError": _ERROR,
@@ -222,23 +225,23 @@ _RENDER: dict[str, str] = {
     "fuse_or_wrap": "compose attributes",
     "FusionConflict": "compose attributes",
     "DEFAULT_HTMX_URL": "constant",
-    # The three third-party scripts vendored locally. Public because the
+    # The third-party scripts served by the app itself. Public because the
     # server layer serves them (it goes through `render`'s API, not
     # through the submodule) and because an auth guard must be able to
     # name them.
-    "ROUTE_VENDOR": "serve third-party scripts locally",
+    "ROUTE_THIRD_PARTY": "serve third-party scripts locally",
     "ROUTE_ICONS": "serve third-party scripts locally",
-    "VendoredAsset": "serve third-party scripts locally",
+    "ThirdPartyAsset": "serve third-party scripts locally",
     "cached_name": "serve third-party scripts locally",
-    "ensure_vendored": "serve third-party scripts locally",
+    "ensure_third_party": "serve third-party scripts locally",
     "downloadable_assets": "serve third-party scripts locally",
     "prosemirror_asset": "serve third-party scripts locally",
     "route_for": "serve third-party scripts locally",
     "served_assets": "serve third-party scripts locally",
     "icon_payload": "serve third-party scripts locally",
-    "vendored_assets": "serve third-party scripts locally",
-    "vendored_is_available": "serve third-party scripts locally",
-    "vendored_local_path": "serve third-party scripts locally",
+    "third_party_scripts": "serve third-party scripts locally",
+    "third_party_is_local": "serve third-party scripts locally",
+    "third_party_local_path": "serve third-party scripts locally",
 }
 
 _RUNTIME: dict[str, str] = {
@@ -273,6 +276,7 @@ _RUNTIME: dict[str, str] = {
     "BZ_STATE_ATTR": "transport attribute",
     "DATA_BZ_SIG": "transport attribute",
     "DATA_BZ_TS": "transport attribute",
+    "DATA_BZ_OWN_VALUE": "transport attribute",
     "DATA_SUBSCRIBE_STATE": "transport attribute",
     "DATA_SUBSCRIBE_URL": "transport attribute",
     "SERVERSYNC_KEY": "transport attribute",
@@ -291,7 +295,7 @@ _RUNTIME: dict[str, str] = {
     "ROUTE_STYLE_CSS": "runtime route",
     "ROUTE_ICONS": "runtime route",
     "ROUTE_FONTS": "runtime route",
-    "ROUTE_VENDOR": "runtime route",
+    "ROUTE_THIRD_PARTY": "runtime route",
     "is_public_asset_path": "runtime route",
     "ROUTE_ACTION": "runtime route",
     "ROUTE_SSE": "runtime route",
@@ -329,6 +333,10 @@ _CORE: dict[str, str] = {
     "HtmlNode": "render tree",
     "FragmentNode": "render tree",
     "VOID_ELEMENTS": "render tree",
+    # HTML's phrasing content: what may sit inside a line of text.
+    "PHRASING_TAGS": "render tree",
+    "is_phrasing": "render tree",
+    "in_a_line": "render tree",
     "serialize": "render tree",
     "serialize_attrs": "render tree",
     "escape_html": "escape",
@@ -431,6 +439,14 @@ _PROBE: dict[str, str] = {
     "ScopeNotReadableError": _ERROR,
 }
 
+_TESTING: dict[str, str] = {
+    "Visitor": "test the app without a browser",
+    "VisitorError": _ERROR,
+    "NoMatchError": _ERROR,
+    "AmbiguousMatchError": _ERROR,
+    "ClientOnlyGestureError": _ERROR,
+}
+
 #: module → classification table. The order is the reading order: one
 #: mounts the app, declares its state, renders, then descends towards the
 #: transport.
@@ -445,6 +461,7 @@ SECTIONS: dict[str, dict[str, str]] = {
     "bretzel.runtime": _RUNTIME,
     "bretzel.core": _CORE,
     "bretzel.probe": _PROBE,
+    "bretzel.testing": _TESTING,
 }
 
 

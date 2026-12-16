@@ -19,7 +19,8 @@ import inspect
 from functools import cache
 
 from bretzel.components.base import size_vocabulary
-from bretzel.components.base.metaclass import RESERVED_KWARGS
+from bretzel.components.base.metaclass import FOCUS_BOUND_KWARGS, RESERVED_KWARGS
+from bretzel.components.base.sent_value import sends_its_value
 from bretzel.introspect._signature import (
     REQUIRED_LABEL,
     default_label,
@@ -38,7 +39,7 @@ from bretzel.introspect.model import (
 # cards — repeating them on every entry would be noise, and the rule is
 # "no universal kwargs in an API signature". The text emitter announces
 # them **once**, at the head of the index.
-__all__ = ("RESERVED_KWARGS",)
+__all__ = ("FOCUS_BOUND_KWARGS", "RESERVED_KWARGS")
 
 # The nature of a ``ui.*`` symbol that is NOT a component.
 #
@@ -331,6 +332,7 @@ def describe_component(ui_name: str, cls: type) -> ComponentInfo:
         bindable=tuple(raw_bindable or ()),
         bindable_audited=raw_bindable is not None,
         two_way=tuple(getattr(cls, "TWO_WAY_PROPS", ()) or ()),
+        sends_its_value=sends_its_value(cls),
         events=events,
         handler_kwargs=_handler_kwargs(params, events),
         named_slots=tuple(getattr(cls, "NAMED_SLOTS", ()) or ()),
@@ -340,6 +342,7 @@ def describe_component(ui_name: str, cls: type) -> ComponentInfo:
         theme_key=getattr(cls, "THEME_KEY", "") or "",
         theme=_theme_vocabulary(cls),
         size_values=tuple(sorted(size_vocabulary(getattr(cls, "THEME", None)))),
+        refused=tuple(sorted((getattr(cls, "REFUSED_PROPS", None) or {}).items())),
     )
 
 

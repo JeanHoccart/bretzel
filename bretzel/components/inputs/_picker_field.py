@@ -37,6 +37,7 @@ from bretzel.components.base.overlay_wiring import (
 from bretzel.components.base.scope_wiring import bool_attr, server_sync_marker
 from bretzel.core.tree import Element, Node
 from bretzel.render import text
+from bretzel.state.scopes.client import ClientAction
 
 #: The pattern of a COMPLETE value, by picker granularity.
 #:
@@ -383,7 +384,8 @@ def panel_calendar(owner: Any, cal_kwargs: dict[str, Any]) -> Element:
     # Let through, the calendar's would bubble up to the picker's root
     # too, and an ``on_change`` expression would run twice per pick.
     if isinstance(cal_kwargs.get("on_change"), str):
-        cal_kwargs["on_change"] = "$event.stopPropagation(); " + cal_kwargs["on_change"]
+        cal_kwargs["on_change"] = ClientAction(
+            "$event.stopPropagation(); " + cal_kwargs["on_change"])
     # ── The displayed month follows the VALUE, not today's date ──────
     # ``Calendar`` already knows how to derive its initial month from
     # ``value`` (``calendar.py``: explicit ``month=``, else the value's

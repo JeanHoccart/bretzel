@@ -31,6 +31,11 @@ _CHECK_PATH = "M20 6 9 17l-5-5"
 class Checkbox(CheckedCommands, FocusCommands, Component):
     """Boolean toggle input with optional inline label."""
 
+    #: The element is not the caller's to choose (``tag=`` refused).
+    REFUSED_PROPS: ClassVar[dict[str, str]] = {
+        "tag": "the box is an `<input>` in its `<label>`, and what you pass lands on the input. To place it in another element, open that element around it.",
+    }
+
     THEME: ClassVar[dict[str, Any]] = CHECKBOX_THEME
     THEME_KEY: ClassVar[str] = "checkbox"
     DEFAULT_TAG: ClassVar[str] = "label"

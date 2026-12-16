@@ -50,13 +50,6 @@ class FlexPlayground(PageState):
     tooltip:     str  = field(default="")
 
 
-def server_changed(state: FlexPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    # server_panel reads the state, so it re-renders automatically.
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -102,50 +95,39 @@ def server_panel() -> None:
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("direction"):
             ui.select(value=state.direction,
-                      options=[(d, d) for d in DIRECTIONS],
-                      on_change=server_changed)
+                      options=[(d, d) for d in DIRECTIONS])
         with control("align (cross-axis)"):
             ui.select(value=state.align,
-                      options=[(a, a) for a in ALIGNS],
-                      on_change=server_changed)
+                      options=[(a, a) for a in ALIGNS])
         with control("justify (main-axis)"):
             ui.select(value=state.justify,
-                      options=[(j, j) for j in JUSTIFIES],
-                      on_change=server_changed)
+                      options=[(j, j) for j in JUSTIFIES])
         with control("gap"):
             ui.select(value=state.gap,
-                      options=[(g, g) for g in GAPS],
-                      on_change=server_changed)
+                      options=[(g, g) for g in GAPS])
         with control("wrap"):
-            ui.switch(checked=state.wrap, on_change=server_changed)
+            ui.switch(checked=state.wrap)
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!border !border-dashed",
-                     on_change=server_changed)
+                     placeholder="!border !border-dashed")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-flex",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-flex")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Toolbar",
-                     on_change=server_changed)
+                     placeholder="Toolbar")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="min-height: 80px",
-                     on_change=server_changed)
+                     placeholder="min-height: 80px")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=flex",
-                        on_change=server_changed)
+                        placeholder="data-test=flex")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Container",
-                     on_change=server_changed)
+                     placeholder="Container")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 

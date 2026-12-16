@@ -358,6 +358,19 @@ _DOSE_FLOOR: Final[int] = 50
 _STATE_GAP: Final[int] = 5
 #: A neutral step (``neutrals.py``) may climb up to the text itself.
 _NEUTRAL_CEILING: Final[int] = 100
+#: The MARK — a highlight behind a run of text (``<mark>``, the
+#: ``-mark`` named step) — carries as much of the colour as the line's
+#: ink keeps readable on it: the text at 7:1 (WCAG AAA), the muted text
+#: at 4.5:1 (AA). Between the wash and the border: never fainter than a
+#: tinted background, never stronger than the colour's own stroke.
+#:
+#: Not the wash's bar. The wash stands 4 ΔE off every ground in both
+#: modes, and on a dark page that reads as nothing behind a word: a
+#: 12 % yellow over near-black is a brown the eye does not take for a
+#: highlight, where 20 % over white is one. The ink leaves far more room
+#: on the dark side (a light text on a dark mark), so a dose bounded by
+#: the ink climbs there and barely moves in light.
+_MARK_INK: Final[dict[str, float]] = {"text": 7.0, "muted": 4.5}
 
 
 #: The same rules, as one table — what a client-side mirror of the
@@ -367,7 +380,7 @@ STEP_RULES: Final[dict[str, object]] = {
     "base": _DOSE_BASE, "from_ground": _FROM_GROUND, "apart": _APART,
     "border": _BORDER_FROM_GROUND, "ring": _RING_FROM_GROUND,
     "soft_ring": _SOFT_RING_FROM_GROUND, "ceiling": _DOSE_CEILING, "floor": _DOSE_FLOOR,
-    "gap": _STATE_GAP, "neutral_ceiling": _NEUTRAL_CEILING,
+    "gap": _STATE_GAP, "neutral_ceiling": _NEUTRAL_CEILING, "mark_ink": _MARK_INK,
     "text_base": _TEXT_STEP_BASE, "text_targets": _TEXT_STEP_TARGETS,
     "text_down": _TEXT_STEP_DOWN, "text_floor": _TEXT_STEP_FLOOR,
 }
@@ -424,7 +437,8 @@ def step_percentages(palette: Palette, color: str, mode: str = "light") -> dict[
     before the press, the border before its hover — and the text steps
     last, since they are read on the wash.
     """
-    base: dict[str, int | str] = {**_DOSE_BASE, **_TEXT_STEP_BASE, "solid_hover_to": "text"}
+    base: dict[str, int | str] = {**_DOSE_BASE, **_TEXT_STEP_BASE,
+                                  "pct_mark": _DOSE_BASE["pct_bg"], "solid_hover_to": "text"}
     if color == CURRENT_COLOR_NAME or color in _SURFACE_SLOTS:
         # Nothing resolvable to measure (``currentColor``), or a plane
         # kept out of the derivation (``_SURFACE_SLOTS``).
@@ -451,6 +465,13 @@ def step_percentages(palette: Palette, color: str, mode: str = "light") -> dict[
     d["pct_border"] = _least(d["pct_border"],
                              lambda p: _seen_on(wash(p), grounds) >= _BORDER_FROM_GROUND)
     after("pct_border_hover", "pct_border")
+    # The mark: the most of the colour, from the border down to the wash,
+    # that keeps the line's ink readable on it (``_MARK_INK``).
+    inks = ((text, _MARK_INK["text"]), (_rgb(palette, "muted", mode), _MARK_INK["muted"]))
+    d["pct_mark"] = next(
+        (p for p in range(d["pct_border"], d["pct_bg"] - 1, -1)
+         if all(_contrast_ratio(ink, wash(p)) >= bar for ink, bar in inks)),
+        d["pct_bg"])
     d["pct_focus"] = _least(d["pct_focus"],
                             lambda p: _seen_over(src, p, grounds) >= _RING_FROM_GROUND)
     d["pct_focus_soft"] = _least(d["pct_focus_soft"],
@@ -495,8 +516,11 @@ def wash_lines(palette: Palette, mode: str = "light") -> Iterable[str]:
     """The vivid colours' steps reachable BY NAME — ``bg-error-wash``,
     ``border-error-edge`` — for a variant table that writes one colour per
     row and so has no bridge class to read. The bridge's own formula and
-    doses (:func:`step_percentages`), not a second measurement."""
-    from bretzel.theme.tokens import WASH_COLOR_NAMES, WASH_STEPS
+    doses (:func:`step_percentages`), not a second measurement.
+
+    Plus the one named step no bridge carries, ``bg-warning-mark``: the
+    highlight behind a run of text, dosed by the ink (``_MARK_INK``)."""
+    from bretzel.theme.tokens import MARK_STEP, WASH_COLOR_NAMES, WASH_STEPS
 
     formulas = {name: formula for name, formula, _role in COLOR_STEPS}
     for color in WASH_COLOR_NAMES:
@@ -505,6 +529,11 @@ def wash_lines(palette: Palette, mode: str = "light") -> Iterable[str]:
             written = formulas[step].format(src=f"--color-{color}", surface="--color-surface",
                                             **values)
             yield f"--color-{color}-{suffix}: {written};"
+        # The wash's own formula, at the mark's dose.
+        marked = formulas[WASH_STEPS["wash"]].format(
+            src=f"--color-{color}", surface="--color-surface",
+            **{**values, "pct_bg": values["pct_mark"]})
+        yield f"--color-{color}-{MARK_STEP}: {marked};"
 
 
 def generate_color_bridges(

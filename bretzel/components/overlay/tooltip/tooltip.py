@@ -26,10 +26,10 @@ from bretzel.components.base import Component, reactive_prop, stamp_display_none
 from bretzel.components.base.attrs import ComponentUsageError
 from bretzel.components.base.overlay_wiring import (
     FLOATING_POSITIONS,
-    expand_fit_wrapper,
-    trigger_is_full_width,
+    fit_wrapper_class,
 )
 from bretzel.components.overlay.tooltip.theme import TOOLTIP_THEME
+from bretzel.core import in_a_line
 from bretzel.core.tree import Element, FragmentNode, Node
 from bretzel.state.scopes.client import ClientBinding
 from bretzel.theme.bridges import bridge_class
@@ -183,11 +183,10 @@ class Tooltip(Component):
         )
         # ``disabled`` keeps hover/focus from revealing the panel (R4 of
         # the API rules).
-        # ``None`` (default) → always on. Accepts a literal ``bool`` or a
-        # ``ClientBinding`` / ``ClientExpression`` — a raw guard is
-        # ``ClientExpression("window.innerWidth < 600")``. Evaluated at
-        # hover against the trigger (``$el``), so it can read ancestors
-        # via ``$el.closest``.
+        # ``None`` (default) → always on. Accepts a literal ``bool``, a
+        # binding of a ``ClientState`` field or an expression composed
+        # from one (``~ui_state.hints``). Evaluated at hover against the
+        # trigger (``$el``).
         #
         # ⚠️ A plain ``str`` is refused, by the rule « a string given to a
         # component is data » (test_a_string_is_never_code): code says it
@@ -195,10 +194,13 @@ class Tooltip(Component):
         if isinstance(disabled, str):
             raise ComponentUsageError(
                 f"ui.tooltip(disabled={disabled!r}): a string is data, not code. "
-                f"A client condition is written ClientExpression({disabled!r}) "
-                f"(from bretzel.state), or a binding of a ClientState field."
+                f"A client condition is a binding of a ClientState field, or an "
+                f"expression composed from one: ``disabled=~ui_state.hints``."
             )
         self._disabled: bool | ClientBinding | None = disabled
+        # The wrapper's element follows its trigger unless the caller chose
+        # one: decided at render, once the trigger is drawn.
+        self._tag_given = "tag" in kwargs
         # ``text`` accepts a literal string, a ``ClientBinding`` (reactive
         # panel content), or a Component. ``ClientBinding.__bool__``
         # RAISES, so the ``or ""`` is reserved for the non-binding case.
@@ -223,17 +225,20 @@ class Tooltip(Component):
         theme = self._resolved_theme()
         slots = theme.get("slots", {})
 
-        root_slot = slots.get("root", "")
-        if trigger_is_full_width(self._children):
-            # A full-width trigger must expand the ``w-fit`` wrapper or it
-            # collapses to content width. Shared with Popover / Dropdown.
-            root_slot = expand_fit_wrapper(root_slot)
+        children = list(self._render_children())
         attrs = self.emit_attrs()
-        # ``classes=`` set by the metaclass wrap — not here (duplicate).
-        attrs["class"] = root_slot
+        # Fill, hug, or hug and shrink with the trigger: shared with
+        # Popover / Dropdown. ``classes=`` set by the metaclass wrap — not
+        # here (duplicate).
+        attrs["class"] = fit_wrapper_class(slots.get("root", ""), self._children, children)
         attrs["data-bz-tip-root"] = ""
 
-        children = list(self._render_children())
+        # A trigger in a line of text (a word, a link, a badge) gets an
+        # inline anchor: a ``<div>`` inside a ``<p>`` is invalid markup,
+        # the parser closes the paragraph before it. The class keeps the
+        # box the same (``inline-flex``) whichever element carries it.
+        in_line = bool(children) and all(in_a_line(c) for c in children)
+        tag = "span" if in_line and not self._tag_given else self._tag
         # The app's own ``tabindex`` (``attrs=``) wins, as on ``ui.card``.
         if "tabindex" not in attrs:
             attrs.update(focus_for_a_disabled_control(children))
@@ -279,7 +284,7 @@ class Tooltip(Component):
         if off is not None:
             attrs["data-bz-tip-off"] = off
 
-        return Element(tag=self._tag, attrs=attrs, children=tuple(children))
+        return Element(tag=tag, attrs=attrs, children=tuple(children))
 
     def _off_expr(self) -> str | None:
         """``disabled`` as the JS expression the runtime reads at HOVER time

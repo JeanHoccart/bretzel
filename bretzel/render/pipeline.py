@@ -16,6 +16,7 @@ hand-built :class:`RenderContext`.
 from __future__ import annotations
 
 import inspect
+import warnings
 from collections.abc import Callable
 from contextlib import nullcontext
 from typing import Any
@@ -29,18 +30,20 @@ from bretzel.render.context import (
     page_scope_of,
     use_context,
 )
-from bretzel.render.decorators.page import PageMeta
+from bretzel.render.decorators.page import PageMeta, paper_style
 from bretzel.render.decorators.refreshable import drain_pending_async_zones
 from bretzel.render.icons import with_glyphs
 from bretzel.render.ids import refuse_duplicate_ids
 from bretzel.render.later import after_all, visible_first
+from bretzel.render.libraries import import_map_of
 from bretzel.render.partials import RenderResult, fingerprinter_for
 from bretzel.render.shared_parts import shared_part_templates
-from bretzel.render.shell import default_shell
+from bretzel.render.shell import default_shell, runtime_glyphs
+from bretzel.render.texts import template
 from bretzel.render.types import BretzelApp
 from bretzel.render.zone_diff import stamp_zones
 from bretzel.runtime.envelope import serialize_envelope
-from bretzel.runtime.protocol import outlet_id_for
+from bretzel.runtime.protocol import RUNTIME_TEXTS, outlet_id_for
 from bretzel.state.registry import use_registry
 from bretzel.state.scopes.client import ClientState, rendering_scope
 
@@ -146,7 +149,7 @@ async def render_page(
 
     # A full page draws its icons while parsing (``render/icons.py``);
     # a partial nav is swapped by htmx, which would not.
-    produced, preload = with_glyphs(produced)
+    produced, preload = with_glyphs(produced, runtime_glyphs())
     # What the page hides at load (a closed dialog, a menu's panel) is
     # written after what shows, at the end of ``<body>`` (``render/later.py``).
     shown, pieces = visible_first(produced)
@@ -194,6 +197,10 @@ async def render_page(
     # distinct resource while still allowing it to be cached indefinitely.
     cache_bust = getattr(app, "_cache_bust", None)
 
+    # Through ``head_extras``, so an app's own ``shell=`` carries it too.
+    if meta.paper is not None:
+        ctx.head_extras.append(paper_style(meta.paper))
+
     document = shell_fn(
         body_html,
         envelope_json,
@@ -219,11 +226,13 @@ async def render_page(
         favicon=getattr(cfg, "favicon", None),
         mobile_breakpoint=getattr(cfg, "mobile_breakpoint", 768),
         nav_progress=getattr(cfg, "nav_progress", True),
+        offline_indicator=getattr(cfg, "offline_indicator", True),
         # The pipeline does NOT know ``PWA`` (it is in ``server``, above
         # ``render`` in the DAG): it receives two strings, which is
         # enough and keeps the layers apart.
         manifest_url=getattr(cfg, "_manifest_url", None),
         theme_color=getattr(getattr(cfg, "pwa", None), "theme_color", None),
+        import_map=import_map_of(app),
     )
 
     # The pieces close ``<body>``, after the runtime's scripts: the response
@@ -542,12 +551,30 @@ async def _render_chain(
         # it outside would give them ids from another depth.
         await drain_pending_async_zones(ctx)
 
+        # Dev only: a shell that wraps its outlet cuts the height chain a
+        # page asking for the room left relies on — say what to write.
+        if getattr(getattr(ctx.app, "config", None), "is_dev", False):
+            _warn_if_the_outlet_is_cut(ctx, seed, current_outlet,
+                                       layout_chain[-1].__name__, page_fn.__name__)
+
     finally:
         # Pop everything we pushed, restore the original stack so
         # an exception doesn't leave the context in a half-state.
         ctx.layout_stack = saved_layout_stack
 
     return await call_without_blocking(_drain, ctx, roots=_roots(ctx, seed))
+
+
+def _warn_if_the_outlet_is_cut(ctx: RenderContext, seed: _PartialRoot | None,
+                               outlet: Any, layout: str, page: str) -> None:
+    """A warning, once per text (Python's own filter): the page renders,
+    only its height is wrong. Deferred import — ``render`` reaches up to
+    ``components`` at the point of use only (charter principle 5)."""
+    from bretzel.components.base.page_checks import outlet_cut_from_its_room
+
+    message = outlet_cut_from_its_room(_roots(ctx, seed), outlet, layout=layout, page=page)
+    if message is not None:
+        warnings.warn(message, RuntimeWarning, stacklevel=2)
 
 
 async def _call(
@@ -735,8 +762,9 @@ def _build_envelope_json(app: BretzelApp, ctx: RenderContext) -> str:
     """Build the ``<bz-envelope>`` JSON payload.
 
     Pulls every :class:`ClientState` instance out of the active registry.
-    The runtime hydrates from it at boot — it reads only
-    ``client_state`` / ``csrf`` / ``endpoints`` (``index.js``).
+    The runtime hydrates from it at boot (``index.js``). Its ``texts``
+    are the request's language: the table ``template`` reads, here, in
+    the page's render context.
     """
     clients: list[ClientState] = []
     if ctx.state_registry is not None:
@@ -749,6 +777,7 @@ def _build_envelope_json(app: BretzelApp, ctx: RenderContext) -> str:
     return serialize_envelope(
         clients, ctx.csrf_token, page_id=ctx.page_uuid,
         address=_corrected_address(ctx),
+        texts={key: template(key) for key in RUNTIME_TEXTS},
     )
 
 

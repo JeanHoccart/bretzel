@@ -31,15 +31,15 @@ _DROPZONE_SLOTS: dict[str, str] = {
     # The big dashed area. Padding + content scale via the ``sizes`` map
     # below ; this slot only owns the colour / focus / interactive parts.
     #
-    # Neutral at REST, like an Input : a dashed ``border-text/15`` over
-    # ``bg-interface``, no colour tint until the user engages. The
+    # Neutral at REST, like an Input : a dashed ``line-strong`` border on
+    # the panel (``bg-surface``), no colour tint until the user engages. The
     # coloured accent lives ONLY in the interactive states — hover
     # (border + faint fill), focus ring, and the drag highlights
     # (``dropzone_active`` / ``dropzone_global_drag``).
     "dropzone_wrapper": (
         "group relative flex flex-col items-center justify-center "
         "w-full rounded-box border-(length:--bz-stroke-strong) border-dashed "
-        "border-line bg-interface cursor-pointer "
+        "border-line-strong bg-surface cursor-pointer "
         "transition duration-200 "
         # Switched off, the hover tints nothing (the input inside says it,
         # bound or not): only the not-allowed cursor answers.

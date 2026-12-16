@@ -63,14 +63,14 @@ SLIDER_THEME: dict[str, Any] = {
         # consistency.
         "handle": (
             "absolute top-1/2 -translate-y-1/2 -translate-x-1/2 "
-            "rounded-full bg-(--bz-solid) shadow-md "
-            "border-(length:--bz-stroke-strong) border-background "
+            "rounded-full bg-background shadow-sm "
+            "border-(length:--bz-stroke-strong) border-(--bz-solid) "
             "cursor-grab active:cursor-grabbing "
             "outline-none "
             "transition-[left,top] duration-150 ease-out "
             "data-[dragging=true]:transition-none "
             "focus-visible:ring-4 focus-visible:ring-(--bz-focus-soft) "
-            "hover:scale-110 active:scale-110 "
+            "hover:ring-4 hover:ring-(--bz-focus-soft) "
             "disabled:opacity-50 disabled:cursor-not-allowed "
             "disabled:hover:scale-100"
         ),

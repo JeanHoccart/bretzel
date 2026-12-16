@@ -23,6 +23,8 @@ With no children, the card shows ``title`` and ``subtitle``.
 - ``end=`` — after ``start``. Optional only with ``all_day=True``, where
   it is an exclusive date (holidays from Thursday to Friday end on
   Saturday) and defaults to the next day.
+- ``resource=`` — the id of its column when the scheduler has
+  ``resources=``, and only then.
 
 ``title`` is what a screen reader announces with the day and the hours;
 give it even when the children draw the card.
@@ -66,6 +68,11 @@ def read_moment(value: Any, *, field: str, owner: str) -> datetime:
 class SchedulerItem(Component):
     """One event placed by its parent :class:`Scheduler`."""
 
+    #: The element is not the caller's to choose (``tag=`` refused).
+    REFUSED_PROPS: ClassVar[dict[str, str]] = {
+        "tag": "the scheduler places each event in its grid.",
+    }
+
     THEME_KEY: ClassVar[str] = "scheduler_item"
     #: Placed by the scheduler, refreshed with it: nothing to bind per item.
     BINDABLE_PROPS: ClassVar[tuple[str, ...]] = ()
@@ -80,6 +87,7 @@ class SchedulerItem(Component):
         color: str = "primary",
         all_day: bool = False,
         editable: bool = True,
+        resource: str | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
@@ -103,6 +111,7 @@ class SchedulerItem(Component):
         self._color = str(color)
         self._all_day = bool(all_day)
         self._editable = bool(editable)
+        self._resource = None if resource is None else str(resource)
         self._raw = (start, end)
         self._start = self._end = datetime.min
 

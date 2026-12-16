@@ -25,6 +25,10 @@ app = Bretzel(
             # permanent CSP violation in the test bench's console, where
             # "zero violations" is the useful signal.
             "https://invalid.example",
+            # ``/leaflet``'s map tiles. A library from ``vendor/`` is served
+            # by the app (``'self'``); the DATA it shows comes from a tile
+            # server, and that host is the app's to allow.
+            "https://tile.openstreetmap.org",
         ],
         # ``/iframe`` mounts a ``ui.iframe(src="data:text/html,…")``.
         # It is NOT a framework defect: Bretzel cannot know an app wants
@@ -58,8 +62,8 @@ app = Bretzel(
 # Routes / error pages are pure declarations (they import only
 # ``bretzel``). Importing runs the ``@page`` / ``@error`` marks ;
 # ``include`` registers them. This is the only place that knows the app.
-from examples.playground.app import routes      # noqa: E402 — builds routes.PAGES
-from examples.playground.infra import errors    # noqa: E402 — @error handlers
+from examples.playground.app import routes  # noqa: E402 — builds routes.PAGES
+from examples.playground.infra import errors  # noqa: E402 — @error handlers
 
 app.include(routes.PAGES, errors)
 

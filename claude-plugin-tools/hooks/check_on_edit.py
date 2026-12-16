@@ -185,19 +185,24 @@ def still_changed(project: Path, files: list[Path]) -> list[Path]:
     every file stays."""
     if not files:
         return files
-    try:
-        done = subprocess.run(
-            ["git", "status", "--porcelain", "--no-renames", "--", *map(str, files)],
-            cwd=project, capture_output=True, text=True, encoding="utf-8", timeout=15,
-        )
-    except (OSError, subprocess.TimeoutExpired):
+
+    def git(*args: str) -> subprocess.CompletedProcess[str] | None:
+        try:
+            return subprocess.run(["git", *args], cwd=project, capture_output=True, text=True,
+                                  encoding="utf-8", timeout=15)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+
+    # ``-z``: paths as they are (no quoting of accented names);
+    # ``--ignored``: a file Git ignores is not « unchanged », it is untracked.
+    done = git("status", "--porcelain", "-z", "--no-renames", "--ignored", "--", *map(str, files))
+    if done is None or done.returncode != 0:
         return files
-    if done.returncode != 0:
-        return files
-    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=project,
-                         capture_output=True, text=True, encoding="utf-8", timeout=15)
-    root = Path(top.stdout.strip()) if top.returncode == 0 else project
-    dirty = {(root / line[3:].strip().strip('"')).resolve() for line in done.stdout.splitlines()}
+    if not done.stdout:
+        return []
+    top = git("rev-parse", "--show-toplevel")
+    root = Path(top.stdout.strip()) if top and top.returncode == 0 else project
+    dirty = {(root / entry[3:]).resolve() for entry in done.stdout.split("\0") if entry}
     return [f for f in files if f.resolve() in dirty]
 
 

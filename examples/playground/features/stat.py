@@ -64,10 +64,6 @@ class StatPlayground(PageState):
     tooltip:     str = field(default="")
 
 
-def server_changed(state: StatPlayground) -> None:
-    """The typed parameter receives the changed control's value."""
-
-
 def number(typed: str) -> float | None:
     """A number typed in its field, or none."""
     try:
@@ -127,44 +123,38 @@ def server_panel() -> None:
     state = StatPlayground()
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("label"):
-            ui.input(value=state.label, on_change=server_changed)
+            ui.input(value=state.label)
         with control("value (a number; a text; empty = None)"):
-            ui.input(value=state.value, placeholder="19", on_change=server_changed)
+            ui.input(value=state.value, placeholder="19")
         with control("unit"):
-            ui.input(value=state.unit, placeholder="%", on_change=server_changed)
+            ui.input(value=state.unit, placeholder="%")
         with control("max (empty = no gauge; a number value only)"):
-            ui.input(value=state.max, placeholder="24", on_change=server_changed)
+            ui.input(value=state.max, placeholder="24")
         with control("target (empty = none; a number value only)"):
-            ui.input(value=state.target, placeholder="24", on_change=server_changed)
+            ui.input(value=state.target, placeholder="24")
         with control("good"):
-            ui.select(value=state.good, on_change=server_changed,
+            ui.select(value=state.good,
                       options=[("up", "up (default)"), ("down", "down")])
         with control("delta (a number, or a text)"):
-            ui.input(value=state.delta, placeholder="+12.4 %", on_change=server_changed)
+            ui.input(value=state.delta, placeholder="+12.4 %")
         with control("description"):
-            ui.input(value=state.description, on_change=server_changed)
+            ui.input(value=state.description)
         with control("classes"):
-            ui.input(value=state.classes, placeholder="max-w-xs",
-                     on_change=server_changed)
+            ui.input(value=state.classes, placeholder="max-w-xs")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-stat",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-stat")
         with control("aria-label"):
-            ui.input(value=state.aria_label, placeholder="Copies typed so far",
-                     on_change=server_changed)
+            ui.input(value=state.aria_label, placeholder="Copies typed so far")
         with control("style"):
-            ui.input(value=state.style, placeholder="opacity: 0.9",
-                     on_change=server_changed)
+            ui.input(value=state.style, placeholder="opacity: 0.9")
         with control("tooltip"):
-            ui.input(value=state.tooltip, placeholder="The test of 12 November",
-                     on_change=server_changed)
+            ui.input(value=state.tooltip, placeholder="The test of 12 November")
         with control("visible"):
-            ui.select(value=state.visible, on_change=server_changed,
+            ui.select(value=state.visible,
                       options=[("on", "True (default)"), ("off", "False (skip render)")])
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=stat\ndata-kind=copies",
-                        on_change=server_changed)
+                        placeholder="data-test=stat\ndata-kind=copies")
     ui.divider()
     with ui.grid(cols={"base": 1, "sm": 2}, gap="md"):
         build_preview(state)

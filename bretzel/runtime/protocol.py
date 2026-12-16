@@ -52,6 +52,10 @@ BZ_TELEPORT_PREFIX: Final[str] = "bz-teleport"  # render at another DOM location
 # HMAC action stamps (read by the bridge, forwarded as headers).
 DATA_BZ_SIG: Final[str] = "data-bz-sig"
 DATA_BZ_TS: Final[str] = "data-bz-ts"      # render timestamp, signed into the HMAC (v2)
+# On the action that sends a control's own value to its server state
+# (``components/base/sent_value.py``): the bridge holds it when the
+# element is in a form, whose submit carries the value.
+DATA_BZ_OWN_VALUE: Final[str] = "data-bz-own-value"
 # Busy state: the runtime sets ``BUSY_CLASS`` on a trigger whose request
 # is still unanswered after a short delay — a class, like the drag
 # preview's, since no component renders it. ``DATA_BZ_BUSY="off"``,
@@ -86,6 +90,12 @@ DATA_BZ_REPLACE: Final[str] = "data-bz-replace"
 # text being typed. What the server says of such a component travels by
 # its scope and its root, which morph as usual.
 DATA_BZ_CLIENT_DOM: Final[str] = "data-bz-client-dom"
+# An element whose CHILDREN the browser owns and whose attributes the
+# server keeps: a morph syncs the attributes the server rendered (the ones
+# it changed, the ones it dropped) and never descends. What a script added
+# to the element itself stays. An ``AnyWidget``'s element: its module draws
+# inside, the server sends the traits on the element.
+DATA_BZ_OWN_CHILDREN: Final[str] = "data-bz-own-children"
 # Autofocus: the element (the one carrying the component's id) whose
 # focus target takes the focus when it enters the page. Its value is the
 # JSON list of the component's ``FOCUS_TARGET`` selectors, read by
@@ -93,6 +103,10 @@ DATA_BZ_CLIENT_DOM: Final[str] = "data-bz-client-dom"
 # ``autofocus``: the browser honours it at page load only, and htmx
 # re-applies it on its own swaps without any of our rules.
 DATA_BZ_AUTOFOCUS: Final[str] = "data-bz-autofocus"
+# ``on_visible=``: the element the runtime watches (``visible.js``), which
+# fires the ``visible`` event on it each time it comes on screen. Present
+# or absent, its value unread.
+DATA_BZ_VISIBLE: Final[str] = "data-bz-visible"
 
 # ``bz-data`` scope marker read by the runtime scope engine
 # (``_src/scope.js``), not a directive. ``_serverSync`` lists the scope
@@ -119,16 +133,15 @@ HEADER_CSRF: Final[str] = "X-Bretzel-CSRF"          # CSRF token
 #: It serves one thing only, and it is a saving: excluding the tab that
 #: has just acted from its OWN broadcast. It already received its zones
 #: in its action's response; asking for them again through the real-time
-#: stream is one round trip per zone, for an identical render.
+#: stream is one round trip per zone, for an identical render. The
+#: stream is shared by a browser's tabs, so the broadcast carries the id
+#: (to the writer's session only) and that tab drops it
+#: (``MemoryBroker.publish``).
 #:
 #: ⚠️ Exclude the tab, not the SESSION. Two tabs of the same person must
 #: keep seeing each other: that is the very use case of a shared board
 #: opened twice to compare.
 HEADER_TAB: Final[str] = "X-Bretzel-Tab"
-
-#: The same identifier, carried by the stream's URL — an ``EventSource``
-#: cannot set a header.
-SSE_TAB_PARAM: Final[str] = "tab"
 
 #: The ``@refreshable`` zones the BROWSER actually has in front of it,
 #: in clear text, comma-separated. Sent on action POSTs only. An entry is
@@ -177,10 +190,10 @@ ROUTE_PREFIX: Final[str] = "/_bretzel"
 ROUTE_RUNTIME_JS: Final[str] = f"{ROUTE_PREFIX}/runtime.js"
 ROUTE_THEME_CSS: Final[str] = f"{ROUTE_PREFIX}/theme.css"
 ROUTE_STYLE_CSS: Final[str] = f"{ROUTE_PREFIX}/style.css"
-# The third-party scripts brought in-house under ``./.bretzel/vendor/``
+# The third-party scripts brought in-house under ``./.bretzel/third-party/``
 # — htmx, idiomorph, iconify. Served from here rather than from three
-# CDNs, for a shorter ``DOMContentLoaded``. Cf. ``bretzel/render/vendor.py``.
-ROUTE_VENDOR: Final[str] = f"{ROUTE_PREFIX}/vendor"
+# CDNs, for a shorter ``DOMContentLoaded``. Cf. ``bretzel/render/third_party.py``.
+ROUTE_THIRD_PARTY: Final[str] = f"{ROUTE_PREFIX}/third-party"
 # The icon DATA, relayed and cached. The iconify web component fetches
 # its glyphs from three third-party hosts (``api.iconify.design`` and two
 # fallbacks): with all three cut off it renders no glyph at all.
@@ -198,6 +211,19 @@ ROUTE_TOUCH_ICON: Final[str] = f"{ROUTE_PREFIX}/apple-touch-icon.png"
 # and served from here, never from a font CDN.
 ROUTE_FONTS: Final[str] = f"{ROUTE_PREFIX}/fonts"
 ROUTE_ACTION: Final[str] = f"{ROUTE_PREFIX}/action"
+# The browser modules a class ships beside its Python file (an
+# ``AnyWidget``'s ``_esm`` and ``_css``, and the files they import
+# relatively): ``/_bretzel/module/<module>:<qualname>/<path>``.
+ROUTE_MODULE: Final[str] = f"{ROUTE_PREFIX}/module"
+#: The class attribute naming the folder that route serves (a ``Path``,
+#: set when the class is defined), and the files it serves from there.
+MODULE_DIR_ATTR: Final[str] = "__bz_module_dir__"
+MODULE_SUFFIXES: Final[frozenset[str]] = frozenset({".js", ".mjs", ".css"})
+# The app's JavaScript libraries, from its ``vendor/`` folder:
+# ``/_bretzel/lib/<name>@<version>/<path>``, the files its manifest lists
+# (``bretzel/render/libraries.py``). Not the framework's own third-party
+# scripts, which are ``ROUTE_THIRD_PARTY``'s.
+ROUTE_LIBRARY: Final[str] = f"{ROUTE_PREFIX}/lib"
 
 
 def posted_action(attrs: Mapping[str, Any]) -> str | None:
@@ -264,7 +290,7 @@ PUBLIC_ASSET_ROUTES: Final[frozenset[str]] = frozenset({
     # A path pattern, not a URL: the route is mounted with a parameter.
     # ⚠️ A guard therefore CANNOT compare a received path to this set —
     # it needs :func:`is_public_asset_path`.
-    f"{ROUTE_VENDOR}/{{filename}}",
+    f"{ROUTE_THIRD_PARTY}/{{filename}}",
     # Same reason, same shape: a login page's glyphs are requested
     # before anyone is signed in.
     f"{ROUTE_ICONS}/{{icon_path:path}}",
@@ -388,6 +414,17 @@ LANG_COOKIE: Final[str] = "bz_lang"
 # ``sessionStorage`` key of the reload flag stays local to ``shell.py`` — no JS
 # reads it, so promoting it would be cargo-cult.
 SCREEN_SYNC_FN: Final[str] = "$bzScreenSync"
+
+#: The framework texts the RUNTIME writes itself — a request that failed
+#: (``bridge.js::requestFailed``). They are not a component's, so no prop
+#: carries them: the envelope ships them once per page, in the page's
+#: language (``render/pipeline.py``), as templates whose ``{holes}`` the
+#: browser fills (``$bz._text``). The keys live in
+#: ``render/texts.DEFAULT_TEXTS``; ``tests/unit/runtime/test_envelope.py``
+#: holds the three spellings together.
+RUNTIME_TEXTS: Final[tuple[str, ...]] = (
+    "request.failed", "request.unreachable", "request.timeout", "request.refused",
+)
 
 
 # ───────────────────────────────────────────────────────────────────────────

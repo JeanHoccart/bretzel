@@ -49,7 +49,10 @@ EDITOR_THEME: dict[str, Any] = {
             # Word or Outlook —, and nothing inside a list item: a
             # nested list follows its item's line directly (the preflight
             # already zeroes the margins of ``p``, ``ul`` and ``ol``).
-            "[&>*+*]:mt-[0.75lh] "
+            # "Every block but the first", never ``[&>*+*]``, which makes the
+            # browser restyle the parent of every element inserted in the page
+            # (traps.md, "Un `* + *`"). ``:where`` keeps one class's weight.
+            "[&>:where(:not(:first-child))]:mt-[0.75lh] "
             "[&_ul]:list-disc [&_ol]:list-decimal [&_ul]:ps-6 [&_ol]:ps-6 "
             "[&_a]:text-(--bz-solid) [&_a]:underline [&_a]:underline-offset-2 [&_a]:cursor-pointer "
             "[&_strong]:font-semibold "
@@ -63,7 +66,7 @@ EDITOR_THEME: dict[str, Any] = {
     },
     "variants": {
         "surface": (
-            "bg-interface border-(length:--bz-stroke) border-line "
+            "bg-surface border-(length:--bz-stroke) border-line-strong "
             # Lit while one TYPES, not while a button of the bar has the
             # focus: that one draws its own ring (MessageInput's rule).
             "has-[[contenteditable]:focus]:border-(--bz-solid) "

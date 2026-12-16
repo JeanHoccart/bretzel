@@ -13,6 +13,7 @@ NAV = [
     ]),
     ("PRIMITIVES", [
         ("Text",     "/text",     "type"),
+        ("Mark",     "/mark",     "highlighter"),
         ("Heading",  "/heading",  "heading-1"),
         ("Icon",     "/icon",     "smile"),
         ("Image",    "/image",    "image"),
@@ -110,6 +111,12 @@ NAV = [
         ("Pie chart",     "/pie_chart",     "pie-chart"),
         ("Scatter chart", "/scatter_chart", "scatter-chart"),
         ("Stat",          "/stat",          "gauge"),
+    ]),
+    ("CLIENT & WIDGETS", [
+        ("Client expressions", "/client-expressions", "braces"),
+        ("AnyWidget",     "/anywidget", "puzzle"),
+        ("Leaflet map",   "/leaflet",   "map"),
+        ("KaTeX formula", "/katex",     "sigma"),
     ]),
     ("META", [
         ("Title / MetaTag / Fragment", "/meta", "tags"),

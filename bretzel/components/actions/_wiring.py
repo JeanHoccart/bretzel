@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Any
 
 from bretzel.components.base import Component, ComponentUsageError
+from bretzel.components.base.attrs import has_address
 from bretzel.components.primitives.spinner import Spinner
 from bretzel.core.tree import Node
 from bretzel.runtime.protocol import BZ_ATTR_PREFIX
@@ -105,28 +106,11 @@ __all__ = [
 ]
 
 
-def anchor_tag(component: Component, *, href: Any, on_click: Any, type: Any,
-               kwargs: dict[str, Any], name: str) -> None:
-    """An ``href`` makes an action an ANCHOR — ``ui.button`` and
-    ``ui.icon_button`` alike, one rule for both.
-
-    With ``on_click=`` too, it is a link that ACTS, as a table row with
-    ``row_href=`` and ``on_item_click=``: a plain click runs the action
-    (htmx keeps the page), Ctrl/⌘/Shift+click or a middle click open the
-    address in a new tab and leave the action alone (``bridge.js``). The
-    address stays a real one: it is what a new tab, a copied link or a
-    screen reader gets — the same gesture everywhere.
-
-    The tag switches in the constructor and not in ``render``:
-    ``self._tag`` is read by introspection and by the gates, and a
-    component whose tag only knows itself at render lies to whoever asks
-    it. An explicit ``tag=`` wins — the tier-2 escape hatch.
-    """
-    if href is None:
-        return
-    if "tag" not in kwargs:
-        component._tag = "a"
-    if type is not None:
+def refuse_type_on_a_link(*, href: Any, type: Any, name: str) -> None:
+    """``href=`` makes an action an ``<a>`` (``HREF_MAKES_A_LINK``), where
+    ``type=`` names the target's MIME type and not a button's nature:
+    refused rather than written with the wrong meaning."""
+    if has_address(href) and type is not None:
         raise ComponentUsageError(
             f"ui.{name}(href=…) renders an `<a>`, where `type=` names the "
             f"target's MIME type and not a button's nature. Remove `type=`."

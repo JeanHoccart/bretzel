@@ -16,7 +16,7 @@ from bretzel.runtime.protocol import (
     BZ_ATTR_PREFIX,
     BZ_MODEL_PREFIX,
 )
-from bretzel.state.scopes.client import ClientBinding, _to_js
+from bretzel.state.scopes.client import ClientAction, ClientBinding, _to_js
 
 if TYPE_CHECKING:
     pass
@@ -126,7 +126,7 @@ class ClientWiring:
         event_name: str,
         *,
         value: Any = MISSING,
-    ) -> str:
+    ) -> ClientAction:
         """Build the client-expr source for dispatching a command event.
 
         Used by the write-only imperative API (`.open()` / `.close()` /
@@ -154,11 +154,11 @@ class ClientWiring:
         custom events. See `imperative-api.md`.
         """
         if value is MISSING:
-            return (
+            return ClientAction(
                 f"document.getElementById('{escape_js(self.id)}').dispatchEvent("
                 f"new CustomEvent('{event_name}', {{bubbles: true}}))"
             )
-        return (
+        return ClientAction(
             f"document.getElementById('{escape_js(self.id)}').dispatchEvent("
             f"new CustomEvent('{event_name}', "
             f"{{bubbles: true, detail: {{value: {_to_js(value)}}}}}))"

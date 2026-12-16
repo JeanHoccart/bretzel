@@ -20,8 +20,7 @@ from bretzel.components.navigation.sidebar import (
 from bretzel.components.overlay.dropdown import DropdownItem
 from bretzel.components.primitives.icon import Icon
 from bretzel.core.serialize import serialize
-from bretzel.state import ClientExpression
-from bretzel.state.scopes.client import ClientBinding
+from bretzel.state.scopes.client import ClientBinding, ClientExpression
 
 
 def _ctx_with_layout(name: str = "app_layout"):

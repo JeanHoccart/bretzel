@@ -31,7 +31,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from bretzel.core.tree import Element, FragmentNode, HtmlNode, Node
-from bretzel.render.vendor import packaged_glyph
+from bretzel.render.third_party import packaged_glyph
 from bretzel.runtime.protocol import ICONS_DATA_ID
 
 ICON_TAG = "iconify-icon"
@@ -46,12 +46,20 @@ _HOST_STYLE = ":host{display:inline-block;vertical-align:0}span,svg{display:bloc
 _CUSTOMISED = frozenset({"width", "height", "rotate", "flip", "mode", "inline"})
 
 
-def with_glyphs(nodes: Sequence[Node]) -> tuple[list[Node], str]:
+def with_glyphs(nodes: Sequence[Node], extra: Sequence[str] = ()) -> tuple[list[Node], str]:
     """``nodes`` with each static icon's glyph inside it, and the JSON
-    block of their data (``""`` when there is none)."""
+    block of their data (``""`` when there is none).
+
+    ``extra``: icons no node draws yet, whose data the block carries all
+    the same — those the runtime shows on its own, server unreachable
+    (the error toast's), would otherwise ask the network for their glyph
+    just when there is none, and draw an empty box."""
     glyphs: dict[str, tuple[str, int, int]] = {}
     roots: dict[str, Element] = {}
     out = [_fill(node, glyphs, roots) for node in nodes]
+    for icon in extra:
+        if icon not in glyphs and (glyph := packaged_glyph(icon)) is not None:
+            glyphs[icon] = glyph
     if not glyphs:
         return out, ""
     sets: dict[str, dict] = {}

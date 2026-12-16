@@ -174,7 +174,7 @@ def compare_page() -> None:
                         ui.button("Open the live Kanban",
                                   href="https://demo.bretzel-py.dev",
                                   icon_right="arrow-up-right")
-                        ui.button("Start in 5 minutes", href="/quickstart",
+                        ui.button("Start without an agent", href="/quickstart",
                                   variant="outline", icon_right="arrow-right")
 
             with ui.vstack(gap="xs"):

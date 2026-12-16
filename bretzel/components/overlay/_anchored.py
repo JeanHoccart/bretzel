@@ -39,11 +39,10 @@ from bretzel.components.base.overlay_wiring import (
     anchored_panel,
     anchored_trigger_wrapper,
     dispatch_root_effect,
-    expand_fit_wrapper,
+    fit_wrapper_class,
     floating_placement,
     imperative_listeners,
     teleport_to_body,
-    trigger_is_full_width,
 )
 from bretzel.components.base.scope_wiring import server_sync_marker
 from bretzel.core.tree import Element, Node
@@ -94,24 +93,24 @@ def render_anchored_overlay(
 
     # ── Trigger ──────────────────────────────────────────────────────
     trigger_nodes: list[Node] = []
+    rendered_triggers: list[Node] = []
     if component._trigger is not None:
+        rendered_triggers.append(component._trigger.render())
         trigger_nodes.append(
             anchored_trigger_wrapper(
-                component._trigger.render(),
+                rendered_triggers[0],
                 open_expr=open_expr,
                 haspopup=haspopup,
             )
         )
 
     # ── Root ─────────────────────────────────────────────────────────
-    # A full-width trigger must widen the ``w-fit`` wrapper, otherwise it
-    # folds back to the content's width (shared with Tooltip).
+    # Fill, hug, or hug and shrink with the trigger (shared with Tooltip).
     attrs = component.emit_attrs()
-    root_slot = slots.get("root", "")
-    if trigger_is_full_width([component._trigger]):
-        root_slot = expand_fit_wrapper(root_slot)
     # ``classes=`` is set by the metaclass wrap — not here (duplicate).
-    attrs["class"] = root_slot
+    attrs["class"] = fit_wrapper_class(
+        slots.get("root", ""), [component._trigger], rendered_triggers
+    )
 
     if not bound_open:
         # A server-backed ``open`` must re-adopt on refresh (``absorb``

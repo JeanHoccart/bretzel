@@ -35,12 +35,12 @@ from starlette.responses import FileResponse, Response
 
 from bretzel.core.invoke import call_without_blocking
 from bretzel.render import (
-    ROUTE_VENDOR,
+    ROUTE_THIRD_PARTY,
     cached_name,
     icon_payload,
     served_assets,
-    vendored_is_available,
-    vendored_local_path,
+    third_party_is_local,
+    third_party_local_path,
 )
 from bretzel.runtime.protocol import (
     ROUTE_FAVICON,
@@ -57,7 +57,7 @@ if TYPE_CHECKING:
     from fastapi import FastAPI
 
 
-_IMMUTABLE_CACHE = "public, max-age=31536000, immutable"
+IMMUTABLE_CACHE = "public, max-age=31536000, immutable"
 _NO_CACHE = "no-store"
 
 #: The mark, shipped with the package. Two files, two jobs: the SVG is
@@ -130,7 +130,7 @@ def register_static_routes(
             "``python -m bretzel.runtime._build``."
         )
 
-    cache_header = _NO_CACHE if dev else _IMMUTABLE_CACHE
+    cache_header = _NO_CACHE if dev else IMMUTABLE_CACHE
     bundle_path = _runtime_bundle_for(runtime_js_path, dev=dev)
 
     @fastapi.get(ROUTE_RUNTIME_JS, include_in_schema=False)
@@ -141,9 +141,9 @@ def register_static_routes(
             headers={"Cache-Control": cache_header},
         )
 
-    @fastapi.get(f"{ROUTE_VENDOR}/{{filename}}", include_in_schema=False)
-    async def _serve_vendored(filename: str) -> FileResponse:
-        """The third-party scripts vendored into ``.bretzel/vendor/``.
+    @fastapi.get(f"{ROUTE_THIRD_PARTY}/{{filename}}", include_in_schema=False)
+    async def _serve_third_party(filename: str) -> FileResponse:
+        """The third-party scripts fetched into ``.bretzel/third-party/``.
 
         ``filename`` is matched against the table of the three known
         assets, and never joined to the path as-is: a route that builds a
@@ -157,9 +157,9 @@ def register_static_routes(
         icons and its transport, with not a single server error.
         """
         for asset in served_assets():
-            if cached_name(asset) == filename and vendored_is_available(asset):
+            if cached_name(asset) == filename and third_party_is_local(asset):
                 return FileResponse(
-                    vendored_local_path(asset),
+                    third_party_local_path(asset),
                     media_type="application/javascript",
                     headers={"Cache-Control": cache_header},
                 )
@@ -176,10 +176,10 @@ def register_static_routes(
 
         ⚠️ **ONE endpoint, the component's** — ``/<prefix>.json?icons=a,b``,
         each word in Iconify's grammar. Relaying any path and query as it
-        came would let the prefix read files outside ``_vendor/`` and
+        came would let the prefix read files outside ``_third_party/`` and
         every invented query leave a file in the cache. The component
         calls nothing else; the reasons are
-        in the icon section of :mod:`bretzel.render.vendor`.
+        in the icon section of :mod:`bretzel.render.third_party`.
 
         A 404 for any other request, and when nothing answers: the component then falls back on its
         own hosts. Never do worse than doing nothing.
@@ -232,7 +232,7 @@ def register_static_routes(
         return FileResponse(
             _FONT_DIR / filename,
             media_type="font/woff2",
-            headers={"Cache-Control": _IMMUTABLE_CACHE},
+            headers={"Cache-Control": IMMUTABLE_CACHE},
         )
 
     @fastapi.get(ROUTE_THEME_CSS, include_in_schema=False)

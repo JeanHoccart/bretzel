@@ -24,6 +24,9 @@ Each command answers a concrete question:
   its table lacks, and the entries nobody calls any more.
 - ``bretzel impact`` — what a change to some files touches: the features
   importing them, their pages, the probes to run.
+- ``bretzel vendor`` — the app's JavaScript libraries, without npm:
+  ``add`` downloads one into ``vendor/`` and checks its fingerprint,
+  ``list``, ``remove``, ``verify``.
 - ``bretzel probe`` — drives a RUNNING app in a real browser and returns
   a single verdict block. The first two read text; this one is the only
   one that looks at what the user sees. Requires the ``bretzel[probe]``
@@ -148,9 +151,10 @@ def _as_dict(name: str) -> dict:
 
 
 def _vendor(args: argparse.Namespace) -> int:
-    from bretzel.render.vendor import main as vendor_main
+    from bretzel.cli.commands.vendor import run_vendor
 
-    return vendor_main(["--force"] if args.force else [])
+    return run_vendor(args.action, spec=getattr(args, "spec", None),
+                      sha256=getattr(args, "sha256", None))
 
 
 def _check(args: argparse.Namespace) -> int:
@@ -227,7 +231,10 @@ def _probe(args: argparse.Namespace) -> int:
                 headed=args.headed,
                 out=args.out,
                 serve="subprocess" if args.subprocess else "thread",
+                port=args.port,
             ) as p:
+                if args.login:
+                    p.login(args.login)
                 for window in p.windows:
                     window.goto(route)
         except ProbeFailedError:
@@ -348,10 +355,33 @@ def build_parser() -> argparse.ArgumentParser:
 
     vnd = sub.add_parser(
         "vendor",
-        help="download the third-party scripts so no page loads them from a CDN",
+        help="the app's JavaScript libraries, in vendor/, without npm",
+        description=(
+            "An AnyWidget module imports a library by name (`import * as L from "
+            "\"leaflet\"`); the app serves it from its vendor/ folder, committed, "
+            "never from a CDN. Run it in the app's folder: the first `add` creates "
+            "vendor/ there, the other commands find it going up."
+        ),
     )
-    vnd.add_argument("--force", action="store_true",
-                     help="download again, even what is already there")
+    vnd_sub = vnd.add_subparsers(dest="action", required=True)
+    vnd_add = vnd_sub.add_parser(
+        "add", help="download a library once, check its SHA-256, keep its files",
+    )
+    vnd_add.add_argument(
+        "spec", metavar="NAME|URL",
+        help="a known library (`leaflet`, `katex`), or the URL of a package archive "
+             "(.tgz) or of a pinned ES module file",
+    )
+    vnd_add.add_argument(
+        "--sha256", default=None,
+        help="the SHA-256 of what the URL serves; required for a library not known",
+    )
+    vnd_rm = vnd_sub.add_parser("remove", help="remove a library and its files")
+    vnd_rm.add_argument("spec", metavar="NAME")
+    vnd_sub.add_parser("list", help="the libraries of vendor/")
+    vnd_sub.add_parser(
+        "verify", help="check each file against its SHA-256 (exit 1 on a difference)",
+    )
     vnd.set_defaults(func=_vendor)
 
     chk = sub.add_parser(
@@ -430,9 +460,10 @@ def build_parser() -> argparse.ArgumentParser:
         "probe",
         help="probe a running app in a real browser",
         description=(
-            "Serve the app on a free port, open one or more browser windows, "
-            "scan for overflow, keyboard navigation, JavaScript errors, failed "
-            "requests, a second viewport size, and both themes, then print one "
+            "Serve the app on a free port (or --port), open one or more browser "
+            "windows, signed in with --login if the screens are behind a sign-in, "
+            "then scan for overflow, keyboard navigation, JavaScript errors, failed "
+            "requests, a second viewport size, and both themes, and print one "
             "verdict block. Returns a non-zero status if any check fails. "
             + PROBE_INSTALL.replace("`bretzel probe` drives a real browser. ", "")
         ),
@@ -459,6 +490,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--subprocess",
         action="store_true",
         help="serve the app in another process (live state inspection is unavailable)",
+    )
+    prb.add_argument(
+        "--port", type=int, default=None,
+        help="serve the app on this port (default: a free one)",
+    )
+    prb.add_argument(
+        "--login", default=None, metavar="USER",
+        help="open every window signed in as USER, as `auth.login(USER)` would "
+             "(needs the default thread mode)",
     )
     prb.set_defaults(func=_probe)
     return parser

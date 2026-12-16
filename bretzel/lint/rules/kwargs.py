@@ -24,11 +24,11 @@ name the app's class defines itself is the app's, and is not judged.
 
 ⚠️ It does NOT judge the anchor family (``href`` / ``target`` / ``rel`` /
 ``download``): those are declared raw attributes, legitimate with
-``tag="a"``, and whether they land on a link depends on the rendered
-tag. The render refuses a stray one
-(``component._refuse_stray_anchor_attrs``), gated by
+``tag="a"``, and whether they land on a link depends on the
+component's tag. The constructor refuses a stray one
+(``attrs.refuse_stray_anchor_attrs``), gated by
 ``test_a_link_attribute_lands_on_a_link``, and the rule
-``link-attribute-off-a-link`` says it at the call site.
+``link-attribute-off-a-link`` says it before anything runs.
 
 The rule is **pure**: it takes a module and the API index, it knows
 neither corpus nor floor (cf. :mod:`bretzel.lint.corpus`).
@@ -39,8 +39,10 @@ from __future__ import annotations
 import ast
 import importlib
 import inspect
+from pathlib import Path
 from typing import Any
 
+import bretzel
 from bretzel.introspect.retired import RETIRED
 from bretzel.lint.corpus import Module, catalogue, derived
 from bretzel.lint.report import Finding
@@ -48,6 +50,9 @@ from bretzel.lint.rules._app_calls import bindings, ui_name
 from bretzel.lint.symbols import symbols
 
 RULE = "unknown-kwarg"
+
+#: The framework's own files: they import its internals, an app does not.
+FRAMEWORK = Path(bretzel.__file__).resolve().parent
 
 #: The raw HTML escape hatch is NOT redeclared here: it is read from the
 #: base layer (:func:`bretzel.components.base.attrs.is_declared_raw_attr`),
@@ -87,7 +92,7 @@ def _accepted(ui_name: str) -> frozenset[str] | object | None:
 
 def _accepted_by_name() -> dict[str, frozenset[str] | object]:
     """:func:`_accepted` for every symbol, built once per pass."""
-    from bretzel.introspect import RESERVED_KWARGS, ComponentInfo
+    from bretzel.introspect import FOCUS_BOUND_KWARGS, RESERVED_KWARGS, ComponentInfo
 
     return {
         name: frozenset(
@@ -96,9 +101,13 @@ def _accepted_by_name() -> dict[str, frozenset[str] | object]:
             | set(info.handler_kwargs)
             | set(info.named_slots)
         )
-        # ``autofocus`` is reserved (the socle reads it) but refused where
-        # the component declares no ``FOCUS_TARGET``: said here before run.
-        - ({"autofocus"} if info.focus_target is None else set())
+        # ``autofocus`` and ``keyshortcuts`` are reserved (the socle reads
+        # them) but refused where the component declares no
+        # ``FOCUS_TARGET``: said here before run.
+        - (FOCUS_BOUND_KWARGS if info.focus_target is None else set())
+        # A name the component declares it does not take (``REFUSED_PROPS``):
+        # a universal one among them (``tag``) is refused at construction.
+        - {name for name, _ in info.refused}
         if isinstance(info, ComponentInfo)
         else _helper_arguments(name)
         for name, info in catalogue().items()
@@ -194,6 +203,17 @@ def _framework_names(module: Module) -> tuple[dict[str, Any], list[Finding]]:
         for alias in node.names:
             if alias.name == "*":
                 continue
+            # A retired name the framework still keeps for itself, under an
+            # internal module (``bretzel.state.scopes.client``): the import
+            # works, the name is not the app's to use.
+            if (alias.name in RETIRED and hasattr(source, alias.name)
+                    and not module.resolved.is_relative_to(FRAMEWORK)):
+                findings.append(Finding(
+                    rule=RULE, path=module.path, line=node.lineno,
+                    message=f"`{alias.name}` is internal to the framework, not an app's to import.",
+                    hint=RETIRED[alias.name],
+                ))
+                continue
             if hasattr(source, alias.name):
                 bound[alias.asname or alias.name] = getattr(source, alias.name)
                 continue
@@ -280,7 +300,8 @@ def _instances(module: Module, states: dict[str, Any]) -> dict[str, str]:
 
 def _state_method_calls(module: Module) -> list[Finding]:
     """``Todos.lock("todos")``: a framework method of a state called with an
-    argument its signature refuses — a ``TypeError`` when this line runs."""
+    argument its signature refuses — a ``TypeError`` when this line runs;
+    and a client-algebra method that was renamed (``log.push(…)``)."""
     states = symbols().states(module)
     if not states:
         return []
@@ -288,6 +309,9 @@ def _state_method_calls(module: Module) -> list[Finding]:
     findings: list[Finding] = []
     for node in module.nodes:
         if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+            continue
+        if renamed := _renamed_algebra_call(node, module, states, instances):
+            findings.append(renamed)
             continue
         state = _state_named(node.func.value, states, instances)
         if state is None:
@@ -328,6 +352,28 @@ def _state_method_calls(module: Module) -> list[Finding]:
                 if keyword.arg and keyword.arg not in named
             )
     return findings
+
+
+def _renamed_algebra_call(node: ast.Call, module: Module, states: dict[str, Any],
+                          instances: dict[str, str]) -> Finding | None:
+    """``events.log.push(…)`` on a ``ClientState`` field: a method the
+    client algebra renamed — an ``AttributeError`` when the page renders,
+    said here for the branch that never does."""
+    from bretzel.state import ClientState
+    from bretzel.state.scopes.client import RENAMED_METHODS
+
+    method = node.func.attr
+    if method not in RENAMED_METHODS or not isinstance(node.func.value, ast.Attribute):
+        return None
+    state = _state_named(node.func.value.value, states, instances)
+    if state is None or not issubclass(states[state].base, ClientState):
+        return None
+    return Finding(
+        rule=RULE, path=module.path, line=node.lineno,
+        message=(f"`{state}.{node.func.value.attr}.{method}()`: the client algebra has "
+                 f"no `.{method}` any more — an AttributeError when this line renders."),
+        hint=f"Write {RENAMED_METHODS[method]}.",
+    )
 
 
 def _is_component(ui_name: str) -> bool:

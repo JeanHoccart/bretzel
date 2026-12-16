@@ -24,6 +24,11 @@ from bretzel.core.tree import Element
 class Switch(CheckedCommands, FocusCommands, Component):
     """Boolean toggle rendered as a sliding rail."""
 
+    #: The element is not the caller's to choose (``tag=`` refused).
+    REFUSED_PROPS: ClassVar[dict[str, str]] = {
+        "tag": "the rail is an `<input>` in its `<label>`, and what you pass lands on the input. To place it in another element, open that element around it.",
+    }
+
     THEME: ClassVar[dict[str, Any]] = SWITCH_THEME
     THEME_KEY: ClassVar[str] = "switch"
     DEFAULT_TAG: ClassVar[str] = "label"

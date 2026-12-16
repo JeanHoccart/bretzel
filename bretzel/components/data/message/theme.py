@@ -4,7 +4,8 @@ A message is a row: its avatar, then a column (its author, its files,
 its words, the line under them). ``side="end"`` reverses the row, so
 mine sit on the far side with their avatar; each side stops 15 % short
 of the other edge (``pe-`` / ``ps-``, logical: a right-to-left page
-mirrors them), so a thread reads staggered. A bubble
+mirrors them), so a thread reads staggered — a ``plain`` one takes the
+whole width, which is what it is for. A bubble
 is sized to its words and tinted, not filled — its ink stays the page's,
 readable in both themes: mine in the accent, the others' neutral.
 
@@ -20,8 +21,9 @@ MESSAGE_THEME: dict[str, Any] = {
     "slots": {
         "root": (
             "bz-message group flex w-full min-w-0 items-start gap-3 "
-            "data-[side=end]:flex-row-reverse data-[side=start]:pe-[15%] "
-            "data-[side=end]:ps-[15%] data-[grouped=true]:-mt-3"
+            "data-[side=end]:flex-row-reverse "
+            "not-data-plain:data-[side=start]:pe-[15%] "
+            "not-data-plain:data-[side=end]:ps-[15%] data-[grouped=true]:-mt-3"
         ),
         "avatar": "grid size-8 shrink-0 place-items-center",
         "column": (
@@ -34,6 +36,7 @@ MESSAGE_THEME: dict[str, Any] = {
         "author": "text-xs font-semibold text-muted",
         "files": "flex flex-wrap gap-1.5",
         "plain": "whitespace-pre-wrap break-words",
+        "writing": "flex items-center gap-2 text-muted",
         "foot": "flex items-center gap-1 text-xs text-muted",
         "error": "font-medium text-error",
     },

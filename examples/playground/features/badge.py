@@ -16,7 +16,6 @@ from functools import partial
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
 from bretzel.state import (
-    ClientExpression,
     ClientState,
     PageState,
     field,
@@ -68,13 +67,6 @@ class BadgeEvents(PageState):
 
 class BadgeClientEvents(ClientState, persist="memory"):
     log: list = field(default_factory=list)
-
-
-def server_changed(state: BadgePlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    # server_panel reads the state, so it re-renders automatically.
-    pass
 
 
 def parse_extra_attrs(blob: str) -> dict:
@@ -189,61 +181,47 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("label"):
-            ui.input(value=state.label, placeholder="New",
-                     on_change=server_changed)
+            ui.input(value=state.label, placeholder="New")
         with control("variant"):
             ui.select(value=state.variant,
-                      options=[(v, v) for v in VARIANTS],
-                      on_change=server_changed)
+                      options=[(v, v) for v in VARIANTS])
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("icon_left"):
             ui.input(value=state.icon_left,
-                     placeholder="ex: check / star",
-                     on_change=server_changed)
+                     placeholder="ex: check / star")
         with control("icon_right"):
             ui.input(value=state.icon_right,
-                     placeholder="ex: arrow-right",
-                     on_change=server_changed)
+                     placeholder="ex: arrow-right")
         with control(
             "dismissible (× button — suppresses icon_right)"
         ):
-            ui.switch(checked=state.dismissible,
-                      on_change=server_changed)
+            ui.switch(checked=state.dismissible)
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!rounded-full",
-                     on_change=server_changed)
+                     placeholder="!rounded-full")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-badge",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-badge")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="3 unread items",
-                     on_change=server_changed)
+                     placeholder="3 unread items")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="letter-spacing: 0.05em",
-                     on_change=server_changed)
+                     placeholder="letter-spacing: 0.05em")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=badge",
-                        on_change=server_changed)
+                        placeholder="data-test=badge")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Recently updated",
-                     on_change=server_changed)
+                     placeholder="Recently updated")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 
@@ -627,7 +605,7 @@ def page() -> None:
                                 label,
                                 color="info",
                                 dismissible=True,
-                                on_close=cevents.log.push(label),
+                                on_close=cevents.log.append(label),
                             )
 
                     ui.divider()
@@ -640,10 +618,7 @@ def page() -> None:
                         ui.button("Clear", variant="ghost", size="xs",
                                   on_click=cevents.log.clear())
 
-                    log_text = ClientExpression(
-                        '($bz.state.BadgeClientEvents.default.log'
-                        ' || []).join("\\n") || "(no events yet)"'
-                    )
+                    log_text = cevents.log.join("\n", empty="(no events yet)")
                     ui.text(log_text,
                             color="muted", size="sm",
                             classes="font-mono whitespace-pre")
@@ -660,7 +635,7 @@ def page() -> None:
                                 "apple",
                                 color="info",
                                 dismissible=True,
-                                on_close=cevents.log.push("apple"),
+                                on_close=cevents.log.append("apple"),
                             )
                         ),
                     )

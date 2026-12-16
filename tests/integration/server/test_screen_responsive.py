@@ -83,3 +83,44 @@ class TestNoLiveMachinery:
             html = client.get("/").text
         assert "bz_screen=" in html
         assert "(max-width: 700px)" in html  # configured breakpoint
+
+
+class TestAPhoneSaysSoOnItsFirstRequest:
+    """``Sec-CH-UA-Mobile: ?1`` — sent unasked by Chromium browsers — fills
+    the absent cookie: a phone's first page is drawn for a phone, and the
+    response sets the cookie the boot script compares, so it spends no
+    reload (``server/middleware/screen_hint.py``)."""
+
+    _PHONE = {"sec-ch-ua-mobile": "?1"}
+
+    def test_a_phone_s_first_page_is_drawn_for_a_phone(self) -> None:
+        with TestClient(_app) as client:
+            response = client.get("/", headers=self._PHONE)
+        assert "TOPBAR" in response.text
+        assert "SIDEBAR" not in response.text
+        [cookie] = [c for c in response.headers.get_list("set-cookie")
+                    if c.startswith("bz_screen=")]
+        assert cookie.startswith("bz_screen=1,1;")
+        assert "Path=/" in cookie and "SameSite=Lax" in cookie
+
+    def test_a_written_cookie_wins_over_the_hint(self) -> None:
+        with TestClient(_app) as client:
+            response = client.get("/", headers=self._PHONE,
+                                  cookies={"bz_screen": "0,0"})
+        assert "SIDEBAR" in response.text
+        assert "bz_screen" not in response.headers.get("set-cookie", "")
+
+    def test_a_desktop_hint_changes_nothing(self) -> None:
+        with TestClient(_app) as client:
+            response = client.get("/", headers={"sec-ch-ua-mobile": "?0"})
+        assert "SIDEBAR" in response.text
+        assert "bz_screen" not in response.headers.get("set-cookie", "")
+
+    def test_the_other_cookies_are_kept(self) -> None:
+        """The phone's cookie joins the request's own: the session the
+        browser already holds is still read."""
+        from bretzel.server.middleware.screen_hint import _with_phone_cookie
+
+        headers = _with_phone_cookie([(b"cookie", b"a=1; b=2")])
+        assert headers == [(b"cookie", b"a=1; b=2; bz_screen=1,1")]
+        assert _with_phone_cookie([]) == [(b"cookie", b"bz_screen=1,1")]

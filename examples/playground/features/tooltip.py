@@ -103,12 +103,6 @@ def tooltip_in_a_refreshed_zone() -> None:
                 color="muted", size="sm")
 
 
-def server_changed(state: TooltipPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -151,45 +145,35 @@ def server_panel() -> None:
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("text"):
             ui.input(value=state.text,
-                     placeholder="Helpful hint",
-                     on_change=server_changed)
+                     placeholder="Helpful hint")
         with control("position"):
             ui.select(value=state.position,
-                      options=[(p, p) for p in POSITIONS],
-                      on_change=server_changed)
+                      options=[(p, p) for p in POSITIONS])
         with control("delay (ms)"):
-            ui.number_input(value=state.delay,
-                     on_change=server_changed)
+            ui.number_input(value=state.delay)
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("disabled"):
-            ui.switch(checked=state.disabled, on_change=server_changed)
+            ui.switch(checked=state.disabled)
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!max-w-xs",
-                     on_change=server_changed)
+                     placeholder="!max-w-xs")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-tooltip",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-tooltip")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Help text",
-                     on_change=server_changed)
+                     placeholder="Help text")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="font-style: italic",
-                     on_change=server_changed)
+                     placeholder="font-style: italic")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=tooltip",
-                        on_change=server_changed)
+                        placeholder="data-test=tooltip")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 

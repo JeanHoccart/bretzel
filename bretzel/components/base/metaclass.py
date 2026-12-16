@@ -12,10 +12,7 @@ from bretzel.components.base.attrs import (
 from bretzel.components.base.composition import (
     render_in_its_zone,
 )
-from bretzel.components.base.events import (
-    cross_check_events,
-    with_carriers,
-)
+from bretzel.components.base.events import cross_check_events
 from bretzel.components.base.reactive_prop import (
     ReactivePropDescriptor,
 )
@@ -50,7 +47,15 @@ RESERVED_KWARGS: Final[tuple[str, ...]] = (
     "outlet",
     "loading",
     "autofocus",
+    "keyshortcuts",
+    "on_visible",
 )
+
+#: The universal kwargs a component accepts only when it declares an
+#: element that acts (``FOCUS_TARGET``): refused elsewhere at construction
+#: (``base/focus.py``, ``base/shortcuts.py``), and so listed only on the
+#: cards of the components that declare one.
+FOCUS_BOUND_KWARGS: Final[frozenset[str]] = frozenset({"autofocus", "keyshortcuts"})
 
 
 #: Universal kwargs a component may ALSO declare as its own prop: the
@@ -195,7 +200,7 @@ class _ComponentMeta(type):
         ):
 
             def wrapped_render(self, _orig=original_render):
-                return with_carriers(self, finish_render(self, render_in_its_zone(self, _orig)))
+                return finish_render(self, render_in_its_zone(self, _orig))
 
             wrapped_render._bz_universals_wrapped = True  # type: ignore[attr-defined]
             cls.render = wrapped_render  # type: ignore[assignment]

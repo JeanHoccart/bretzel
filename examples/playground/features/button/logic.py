@@ -35,11 +35,6 @@ def clear_log() -> None:
     state.log = []
 
 
-def server_changed(state: ButtonPlayground) -> None:
-    """Typed param - the dispatcher hydrates the changed control's value
-    into ``state`` (coerced + persisted). No ``**kwargs`` / ``setattr``."""
-
-
 def playground_click_handler() -> None:
     """Server callable wired to the preview button when
     ``on_click_mode`` is ``server`` or ``both``. Appends an entry to

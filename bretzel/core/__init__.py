@@ -10,6 +10,7 @@ from bretzel.core.escape import (
 from bretzel.core.identity import IdGenerator, hash_segment, key_segment
 from bretzel.core.invoke import call_without_blocking
 from bretzel.core.payload import EventPayload
+from bretzel.core.phrasing import PHRASING_TAGS, in_a_line, is_phrasing
 from bretzel.core.serialize import VOID_ELEMENTS, serialize
 from bretzel.core.tracking import (
     TRACKER,
@@ -29,6 +30,10 @@ __all__ = [
     # serialize
     "serialize",
     "VOID_ELEMENTS",
+    # phrasing
+    "PHRASING_TAGS",
+    "is_phrasing",
+    "in_a_line",
     # escape
     "escape_html",
     "escape_attr",

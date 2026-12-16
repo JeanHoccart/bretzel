@@ -1,10 +1,10 @@
 """Rule: ``ui.html`` with anything but a literal.
 
-``ui.html`` injects markup **verbatim, never escaped**. Its node has said
-so forever (``core/tree.py``: *"every occurrence is a candidate XSS sink
-and should be auditable"*), and the component is deliberately called
-``ui.html`` and not ``ui.raw_html`` — a frightening name warns one
-person, once, at the moment they write it.
+``ui.html`` puts markup in the page **as markup**. It is
+cleaned of what would run (``bretzel.core.sanitize``), but what is left is
+still the data's: links, images loaded from anywhere, headings and layout
+a user wrote. A frightening name warns one person, once, at the moment
+they write it.
 
 What warns every time is a tool. In the framework's repository that is a
 frozen list of calls (``test_ui_html_call_sites_are_listed``); for an
@@ -12,8 +12,8 @@ app, freezing makes no sense — but **judging literalness** does.
 
 - ``ui.html("<hr>")`` → a literal, no path from user input: ignored.
 - ``ui.html(article.body)`` → the value comes from elsewhere. Reported,
-  because that is exactly the form that turns a database field into an
-  executed script.
+  because that is the form that turns a database field into the page's
+  own links and layout — and, before the cleaning, into a script.
 
 The rule does not claim to detect an XSS: it makes the choice
 **visible**, so that it is taken rather than suffered. The constructor
@@ -61,14 +61,18 @@ def check(module: Module) -> list[Finding]:
                 path=module.path,
                 line=node.lineno,
                 message=(
-                    "`ui.html(…)` receives a non-literal value: the markup "
-                    "is injected verbatim, never escaped."
+                    "`ui.html(…)` receives a non-literal value: its markup "
+                    "reaches the page as markup — cleaned of scripts, but "
+                    "its links, images and layout are the data's."
                 ),
                 hint=(
-                    "Sanitise (bleach/nh3) first, or go through "
-                    "`ui.markdown`, which escapes embedded HTML and rewrites "
-                    "dangerous URLs. If the value is safe, say so at the "
-                    "call site: `# bretzel: allow non-literal-html — <why>`."
+                    "Text is `ui.text(value)`, which escapes it; formatted "
+                    "text a user wrote is `ui.markdown`. A highlighted or "
+                    "bold run inside a line "
+                    "is composed, not written: `with ui.text(): "
+                    "ui.text(...); ui.mark(...)`. If the markup is meant "
+                    "(a CMS body), say so at the call site: `# bretzel: allow non-literal-html "
+                    "— <why>`."
                 ),
             )
         )

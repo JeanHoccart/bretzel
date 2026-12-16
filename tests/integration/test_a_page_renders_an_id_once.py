@@ -47,8 +47,8 @@ def _app(mode: str, body) -> Bretzel:
 
 
 def _dup() -> None:
-    ui.input(id="dup")
-    ui.input(id="dup")
+    ui.input(id="dup", attrs={"aria-label": "Doublon"})
+    ui.input(id="dup", attrs={"aria-label": "Doublon"})
 
 
 def test_a_page_in_dev_refuses_an_id_written_twice() -> None:

@@ -75,11 +75,6 @@ class HtmlPlayground(PageState):
     tooltip: str = field(default="")
 
 
-def server_changed(state: HtmlPlayground) -> None:
-    # A typed param → the dispatcher hydrates the changed control's value.
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -121,37 +116,28 @@ def server_panel() -> None:
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control('content — injected VERBATIM'):
             ui.textarea(value=state.content, rows=4,
-                        placeholder="<b>gras</b>",
-                        on_change=server_changed)
+                        placeholder="<b>gras</b>")
         with control("tag (kwarg universel)"):
             ui.select(value=state.tag,
                       options=[("div", 'div (default)'), ("span", "span"),
-                               ("section", "section"), ("figure", "figure")],
-                      on_change=server_changed)
+                               ("section", "section"), ("figure", "figure")])
         with control("classes"):
-            ui.input(value=state.classes, placeholder="text-sm italic",
-                     on_change=server_changed)
+            ui.input(value=state.classes, placeholder="text-sm italic")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-embed",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-embed")
         with control("aria-label"):
-            ui.input(value=state.aria_label, placeholder='Embedded content',
-                     on_change=server_changed)
+            ui.input(value=state.aria_label, placeholder='Embedded content')
         with control("style"):
-            ui.input(value=state.style, placeholder="opacity: 0.8",
-                     on_change=server_changed)
+            ui.input(value=state.style, placeholder="opacity: 0.8")
         with control('extra_attrs (one per line, key=value)'):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=embed",
-                        on_change=server_changed)
+                        placeholder="data-test=embed")
         with control("tooltip"):
-            ui.input(value=state.tooltip, placeholder="Contenu tiers",
-                     on_change=server_changed)
+            ui.input(value=state.tooltip, placeholder="Contenu tiers")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", 'True (default)'),
-                               ("off", 'False (nothing rendered)')],
-                      on_change=server_changed)
+                               ("off", 'False (nothing rendered)')])
 
     ui.divider()
 

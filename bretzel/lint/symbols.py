@@ -186,8 +186,10 @@ class Symbols:
         for base in node.bases:
             if isinstance(base, ast.Name):
                 # ``from bretzel import AppState as Base``: the name imported.
-                parent = (self._state_named(module, base.id, seen)
-                          or _framework(self.imported(module, base.id)))
+                # A class of the corpus with a framework's name is the app's.
+                parent = self._state_named(module, base.id, seen)
+                if parent is None and self.origin(module, base.id) is None:
+                    parent = _framework(self.imported(module, base.id))
             elif isinstance(base, ast.Attribute):
                 parent = _framework(base.attr)
             if parent is not None:

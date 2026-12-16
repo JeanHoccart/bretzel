@@ -54,12 +54,6 @@ class LinkClient(ClientState, persist="memory"):
     href:  str = field(default="/button")
 
 
-def server_changed(state: LinkPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -105,55 +99,43 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("label"):
-            ui.input(value=state.label, placeholder="Documentation",
-                     on_change=server_changed)
+            ui.input(value=state.label, placeholder="Documentation")
         with control("href"):
-            ui.input(value=state.href, placeholder="/button",
-                     on_change=server_changed)
+            ui.input(value=state.href, placeholder="/button")
         with control("variant"):
             ui.select(value=state.variant,
-                      options=[(v, v) for v in VARIANTS],
-                      on_change=server_changed)
+                      options=[(v, v) for v in VARIANTS])
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s or "the parent's") for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s or "the parent's") for s in SIZES])
         with control("external"):
-            ui.switch(checked=state.external, on_change=server_changed)
+            ui.switch(checked=state.external)
         with control("disabled"):
-            ui.switch(checked=state.disabled, on_change=server_changed)
+            ui.switch(checked=state.disabled)
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!font-bold",
-                     on_change=server_changed)
+                     placeholder="!font-bold")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="docs-link",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="docs-link")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Open documentation",
-                     on_change=server_changed)
+                     placeholder="Open documentation")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="letter-spacing: 0.05em",
-                     on_change=server_changed)
+                     placeholder="letter-spacing: 0.05em")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=link",
-                        on_change=server_changed)
+                        placeholder="data-test=link")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Read the docs",
-                     on_change=server_changed)
+                     placeholder="Read the docs")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 

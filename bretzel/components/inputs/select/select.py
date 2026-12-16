@@ -339,7 +339,8 @@ class Select(ChoiceCommands, FocusCommands, Component):
         relocate_aria(root_attrs, relocated_to_trigger)
 
         # Common keyboard handler — Enter picks/toggles depending on
-        # mode ; ArrowDown/Up navigate, Space opens, Escape closes.
+        # mode ; ArrowDown/Up navigate, Space opens. Escape is the
+        # ``escapeKey`` round's (``anchored_dismiss_init``), as for every overlay.
         # ``bz-on`` has no modifier grammar, so every per-key handler is
         # fused into ONE ``bz-on:keydown`` with explicit ``$event.key``
         # guards + inlined ``preventDefault()``. Reused for both single
@@ -363,8 +364,7 @@ class Select(ChoiceCommands, FocusCommands, Component):
             "else { _step(1); } } "
             "else if (k === 'ArrowUp') { "
             "$event.preventDefault(); "
-            "if (open) { _step(-1); } } "
-            "else if (k === 'Escape') { open = false; }"
+            "if (open) { _step(-1); } }"
         )
         common_trigger_attrs: dict[str, Any] = {
             "class": trigger_class,

@@ -1,15 +1,17 @@
 """The shell: the catalogue on the left, the theme bar above the page.
 
-The shell is where the whole app gets its paint: ``ui.viewport`` carries
-:func:`repaint_effect`, which reads the ``Studio`` store. An identity
-picked here, or a knob moved in ``/studio``, repaints every page.
+The shell is where the whole app gets its paint: it carries
+:class:`~examples.showcase.lib.studio.StudioPaint`, which follows the
+``Studio`` store. An identity picked here, or a knob moved in
+``/studio``, repaints every page.
 """
 
 from bretzel import Screen, __version__, ui
 from bretzel.theme import ColorScheme
+from examples.shared.sites import HOME, SAME_TAB, SITES
 from examples.showcase.app.catalog import CATALOG
 from examples.showcase.lib.identities import IDENTITIES
-from examples.showcase.lib.studio import Studio, repaint_effect
+from examples.showcase.lib.studio import Studio, paint
 
 GITHUB = "https://github.com/JeanHoccart/bretzel"
 DOCS = "https://docs.bretzel-py.dev"
@@ -23,12 +25,8 @@ SCHEMES: tuple[tuple[str, str, str], ...] = (
     ("dark", "Dark theme", "moon"),
     ("system", "System theme", "monitor"),
 )
-SITES: tuple[tuple[str, str, str], ...] = (
-    ("Website", "globe", "https://bretzel-py.dev"),
-    ("Documentation", "book-open", DOCS),
-    ("Live Kanban", "kanban", "https://demo.bretzel-py.dev"),
-    ("GitHub", "github", GITHUB),
-)
+OTHER_SITES = (("Website", "globe", HOME),
+               *(site for site in SITES if site[2] != "https://ui.bretzel-py.dev"))
 
 
 def identity_menu() -> None:
@@ -68,8 +66,9 @@ def shell() -> None:
     ui.meta_tag(name="twitter:card", content="summary_large_image")
     ui.meta_tag(name="twitter:image", content=SHARE_IMAGE)
     Studio()
+    paint()
     mobile = Screen().is_mobile
-    with ui.viewport(attrs={"bz-effect": repaint_effect()}):
+    with ui.viewport():
         # Desktop: a rail. Phone: an overlay that slides in over the page —
         # a rail would eat a fifth of a 390 px screen for good.
         sidebar = ui.sidebar(collapsible="overlay" if mobile else "rail",
@@ -80,6 +79,7 @@ def shell() -> None:
             with ui.sidebar_section():
                 ui.sidebar_item("Overview", icon="house", href="/")
                 ui.sidebar_item("Theme studio", icon="palette", href="/studio")
+                ui.sidebar_item("Testing", icon="flask-conical", href="/testing")
             for group, entries in CATALOG:
                 with ui.sidebar_section(label=group):
                     for slug, label, icon in entries:
@@ -90,8 +90,8 @@ def shell() -> None:
                                            checked=ColorScheme().mode == value,
                                            on_click=ColorScheme.set(value))
                 ui.divider(classes="my-1")
-                for label, icon, href in SITES:
-                    ui.sidebar_footer_item(label=label, icon_left=icon, href=href)
+                for label, icon, href in OTHER_SITES:
+                    ui.sidebar_footer_item(label=label, icon_left=icon, href=href, attrs=SAME_TAB)
         with ui.pane(gap="lg", padding="lg", classes="max-md:p-4"):
             theme_bar(sidebar if mobile else None)
             # The outlet is the page's own column: its sections are its

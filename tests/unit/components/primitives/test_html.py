@@ -1,4 +1,4 @@
-"""``Html`` — le contenu sort verbatim, et le constructeur refuse deux choses.
+"""``Html`` — le balisage sort tel quel, moins ce qui s'exécuterait.
 
 Le contrat, pas la chaîne : on n'épingle pas la classe marqueur ailleurs
 que là où elle EST le contrat (le sélecteur d'ancrage de l'audit).
@@ -34,20 +34,16 @@ class TestVerbatim:
         assert "<b>gras</b>" in out
         assert "&lt;b&gt;" not in out
 
-    def test_a_script_tag_would_reach_the_page_verbatim(self) -> None:
-        """Le danger, figé explicitement plutôt que laissé implicite.
-
-        Ce test ne réclame pas un changement : il DOCUMENTE que rien
-        n'assainit. Le jour où quelqu'un ajoute un filtre « pour la
-        sécurité », il rougira — et ce sera la bonne conversation, parce
-        qu'un assainissement à moitié fait est pire que pas
-        d'assainissement (il donne confiance sans garantir)."""
-        out = render("<script>x=1</script>")
-        assert "<script>x=1</script>" in out
+    def test_a_script_tag_is_dropped_whole(self) -> None:
+        """Un texte venu des données ne fait pas planter la page : le
+        ``<script>`` part avec son contenu (``bretzel.core.sanitize``) ; le
+        corpus hostile est dans ``test_no_script_survives_the_page``."""
+        out = render("<p>a</p><script>x=1</script>")
+        assert "<p>a</p>" in out and "script" not in out and "x=1" not in out
 
     def test_attributes_inside_the_content_survive(self) -> None:
         out = render("<iframe title='Carte' srcdoc='<p>hi</p>'></iframe>")
-        assert "srcdoc='<p>hi</p>'" in out
+        assert 'title="Carte" srcdoc="&lt;p&gt;hi&lt;/p&gt;"' in out
 
     def test_empty_content_still_renders_the_wrapper(self) -> None:
         """Les kwargs universels ont besoin d'un porteur, même sans

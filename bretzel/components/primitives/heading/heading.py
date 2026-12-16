@@ -18,7 +18,7 @@ from bretzel.state.scopes.client import ClientBinding
 
 #: The weight a heading takes when none is given — read by ``ui.markdown``
 #: too, whose ``#`` titles are headings.
-DEFAULT_WEIGHT = "bold"
+DEFAULT_WEIGHT = "semibold"
 
 
 def heading_classes(theme: dict[str, Any], level: int, *, size: str | None = None,
@@ -43,6 +43,11 @@ class Heading(Component):
     """Semantic heading. Pass text positionally, set ``level=`` (int
     1–6) for the HTML tag, ``size=`` to override the auto-derived
     visual size."""
+
+    #: The element is not the caller's to choose (``tag=`` refused).
+    REFUSED_PROPS: ClassVar[dict[str, str]] = {
+        "tag": "the element is its level: `level=1` … `level=6` render `<h1>` … `<h6>`.",
+    }
 
     THEME: ClassVar[dict[str, Any]] = HEADING_THEME
     THEME_KEY: ClassVar[str] = "heading"

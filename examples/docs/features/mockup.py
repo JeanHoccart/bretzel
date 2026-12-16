@@ -1,4 +1,4 @@
-"""Start with a mockup: describe a screen, see it, validate it, then wire it.
+"""Start with your agent: describe a screen, see it, validate it, then wire it.
 
 The mockup on this page is not a picture. ``repair_jobs`` is a real
 Bretzel screen on invented data, rendered live, and the code shown under
@@ -88,7 +88,7 @@ def step(number: str, title: str, who: str, text: str) -> None:
             ui.text(text, color="muted", size="sm")
 
 
-@page(PATH, layout=shell, title="Start with a mockup · Bretzel docs",
+@page(PATH, layout=shell, title="Start with your agent · Bretzel docs",
       description="The Bretzel workflow: describe a screen, get a real mockup on invented data built from the components the app ships, validate it on screenshots, then wire the same code.")
 def mockup_page() -> None:
     with ui.container(width="xl"):
@@ -97,7 +97,7 @@ def mockup_page() -> None:
                 with ui.hstack(align="center", gap="sm", wrap=True):
                     ui.badge("Workflow", color="primary", variant="soft")
                     ui.badge("Mockup first", color="muted", variant="outline")
-                ui.heading("Start with a mockup", level=1, size="4xl")
+                ui.heading("Start with your agent", level=1, size="4xl")
                 ui.text(
                     "Before any real logic exists, you see the screen. A Bretzel "
                     "mockup is a throwaway page on invented data, made of the very "
@@ -239,14 +239,16 @@ def mockup_page() -> None:
                     ui.text(
                         "The Bretzel plugin brings this workflow to your agent: ask "
                         "for a screen, get the mockup and its screenshots, answer "
-                        "with changes, then let it wire the screen. Its hook runs "
-                        "bretzel check on every Python file the agent writes, once "
-                        "bretzel is installed in the project, and hands the findings back.",
+                        "with changes, then let it wire the screen. Its companion, "
+                        "bretzel-tools, runs bretzel check on every Python file the "
+                        "agent writes, once bretzel is installed in the project, and "
+                        "hands the findings back.",
                         color="muted",
                     )
                     ui.code(
                         "claude plugin marketplace add JeanHoccart/bretzel\n"
-                        "claude plugin install bretzel@bretzel",
+                        "claude plugin install bretzel@bretzel\n"
+                        "claude plugin install bretzel-tools@bretzel",
                         lang="bash",
                     )
                     ui.text(
@@ -257,5 +259,5 @@ def mockup_page() -> None:
                     )
 
             with ui.hstack(gap="sm", wrap=True):
-                ui.button("Start in 5 minutes", href="/quickstart", icon_right="arrow-right")
+                ui.button("Start without an agent", href="/quickstart", icon_right="arrow-right")
                 ui.button("Describe the UI", href="/describe", variant="outline")

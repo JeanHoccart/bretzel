@@ -27,6 +27,12 @@ In a BLOCK parent, it takes the whole height: it must then be the only
 child. A header sibling would overflow, for want of remaining space to
 compute — it is a property of the block, not of the component.
 
+What it gives the outlet it holds
+----------------------------------
+The room left: a page whose root writes ``flex-1 min-h-0`` fills it,
+under the shell's top bar, without a ``calc()`` — cf. the theme,
+``[&>main]``.
+
 Why no ``wrap``
 ----------------
 :class:`VStack` exposes it, it does not. A column that scrolls does not
@@ -49,6 +55,10 @@ class Pane(VStack):
 
     THEME: ClassVar[dict[str, Any]] = PANE_THEME
     THEME_KEY: ClassVar[str] = "pane"
+    #: Its theme makes a DIRECT ``ui.outlet()`` a column that grows
+    #: (``[&>main]``); ``base/page_checks.outlet_cut_from_its_room`` warns,
+    #: in dev, when a shell wraps the outlet and a page asks for that room.
+    GIVES_ROOM_TO_OUTLET: ClassVar[bool] = True
 
     #: ``direction`` comes from :class:`VStack` (a pane is a column);
     #: ``wrap`` is sealed here. Declare rather than keep quiet: an
@@ -65,7 +75,7 @@ class Pane(VStack):
     }
 
     #: Inner breathing room. ``none`` by default: half the sites do not
-    #: want any (a shell puts its padding lower down, around the outlet),
+    #: want any (a shell puts its padding lower down, on the outlet),
     #: and a non-zero default would be removed more often than set.
     padding: str = reactive_prop(default="none", emit_attr=False)
 

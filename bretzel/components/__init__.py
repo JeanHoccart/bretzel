@@ -141,6 +141,7 @@ from bretzel.components.primitives.html import Html
 from bretzel.components.primitives.icon import Icon
 from bretzel.components.primitives.iframe import SANDBOX_BASELINE, Iframe
 from bretzel.components.primitives.image import Image
+from bretzel.components.primitives.mark import Mark
 from bretzel.components.primitives.markdown import Markdown
 from bretzel.components.primitives.spinner import Spinner
 from bretzel.components.primitives.text import Text
@@ -158,6 +159,7 @@ class _UI:
 
     # Primitives
     text = Text
+    mark = Mark
     heading = Heading
     icon = Icon
     image = Image
@@ -392,6 +394,7 @@ __all__ = [
     "Input",
     "LineChart",
     "Link",
+    "Mark",
     "Markdown",
     "MonthPicker",
     "MetaTag",

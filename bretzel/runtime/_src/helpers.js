@@ -13,6 +13,9 @@
  *   autofocusMounted(els)      autofocus= on entering the page ($bz._scan)
  *   autofocusOpen(panel)       autofocus= when an anchored overlay opens
  *   escapeKey(handler, el?)    Escape, the deepest overlay first ; returns unsubscribe
+ *   topModal()                 the open modal on top, or null
+ *   typing() / shown(el)       someone types in a field / el is rendered
+ *   writable(el) / inactive(el) el is a field one types in / nothing acts on el
  *   modal(el, open)            report a modal root opening / closing:
  *                              scroll lock, paint and Escape order
  *   settleModals()             after a swap: drop the gone modals,
@@ -175,9 +178,20 @@
   function typing() {
     const a = document.activeElement;
     if (!a || a === document.body || !a.isConnected) return false;
-    if (a.isContentEditable || a.tagName === "TEXTAREA" || a.tagName === "SELECT") return true;
-    return a.tagName === "INPUT" &&
-      !/^(button|submit|reset|checkbox|radio|range|color|file|image)$/i.test(a.type);
+    return writable(a);
+  }
+
+  // A field the keyboard writes in. ``range`` is not one: its keys move it.
+  function writable(el) {
+    if (el.isContentEditable || el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
+    return el.tagName === "INPUT" &&
+      !/^(button|submit|reset|checkbox|radio|range|color|file|image)$/i.test(el.type);
+  }
+
+  // Nothing acts on this element: disabled, under ``inert``, or under
+  // ``aria-disabled`` (``$bz._inert``).
+  function inactive(el) {
+    return el.matches(":disabled") || !!el.closest("[inert]") || $bz._inert(el);
   }
 
   /* Rule 1 — a field takes the focus when its MARK APPEARS: it enters
@@ -279,6 +293,12 @@
   // popover inside a drawer does not take the drawer with it on one
   // Escape. A handler without an element, or that returns nothing, never
   // stops the round.
+  //
+  // What takes Escape says so with ``preventDefault()``, here and in every
+  // other handler of the key (a select's own list, a drag, the scheduler's
+  // gesture): the round skips an Escape already taken, so a list open in
+  // a dialog does not close the dialog too, and ``keyshortcuts="Escape"``
+  // (``shortcuts.js``) does not act on it.
   const escapes = [];
 
   function deeperFirst(a, b) {
@@ -292,10 +312,13 @@
   }
 
   function onEscape(e) {
-    if (e.key !== "Escape") return;
+    if (e.key !== "Escape" || e.defaultPrevented) return;
     const round = escapes.slice().sort(deeperFirst);
     for (const entry of round) {
-      if (entry.handler(e) === true && entry.el) return;
+      if (entry.handler(e) === true && entry.el) {
+        e.preventDefault();
+        return;
+      }
     }
   }
 
@@ -308,6 +331,11 @@
       if (at >= 0) escapes.splice(at, 1);
       if (!escapes.length) document.removeEventListener("keydown", onEscape);
     });
+  }
+
+  // The modal on top, where a key acts while it is open; ``null`` without.
+  function topModal() {
+    return modals.length ? modals[modals.length - 1] : null;
   }
 
   /* Listen for a window-level event (V3 replacement for Alpine's
@@ -718,6 +746,12 @@
     autofocusOpen: autofocusOpen,
     pageGivesFocus: pageGivesFocus,
     escapeKey: escapeKey,
+    topModal: topModal,
+    typing: typing,
+    writable: writable,
+    inactive: inactive,
+    shown: shown,
+    within: within,
     onWindow: onWindow,
     pushUrl: pushUrl,
     urlParam: urlParam,

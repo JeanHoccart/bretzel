@@ -9,7 +9,7 @@ standard on_click flow).
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
+from bretzel.state import ClientState, PageState, field
 
 from examples.playground.features.inspection import control, emitted_html_block
 
@@ -68,12 +68,6 @@ def clear_log() -> None:
     state.log = []
 
 
-def server_changed(state: DropdownPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -117,48 +111,37 @@ def server_panel() -> None:
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("position"):
             ui.select(value=state.position,
-                      options=[(p, p) for p in POSITIONS],
-                      on_change=server_changed)
+                      options=[(p, p) for p in POSITIONS])
         with control("align"):
             ui.select(value=state.align,
-                      options=[(a, a) for a in ALIGNS],
-                      on_change=server_changed)
+                      options=[(a, a) for a in ALIGNS])
         with control("dismissible"):
-            ui.switch(checked=state.dismissible,
-                      on_change=server_changed)
+            ui.switch(checked=state.dismissible)
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!min-w-48",
-                     on_change=server_changed)
+                     placeholder="!min-w-48")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-dropdown",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-dropdown")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Actions menu",
-                     on_change=server_changed)
+                     placeholder="Actions menu")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="min-width: 240px",
-                     on_change=server_changed)
+                     placeholder="min-width: 240px")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=dropdown",
-                        on_change=server_changed)
+                        placeholder="data-test=dropdown")
         with control("tooltip (on trigger)"):
             ui.input(value=state.tooltip,
-                     placeholder="Open menu",
-                     on_change=server_changed)
+                     placeholder="Open menu")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
         with control("checked (items) — the choice made"):
             ui.select(value=state.checked,
                       options=[("none", "None (action rows)"),
-                               *((name, name) for name in ITEMS)],
-                      on_change=server_changed)
+                               *((name, name) for name in ITEMS)])
 
     ui.divider()
 
@@ -755,15 +738,15 @@ def page() -> None:
                     with ui.flex(justify="center", classes="min-h-32"):
                         with ui.dropdown(
                             trigger=ui.button("Open client logger"),
-                            on_open=cevents.log.push("open"),
-                            on_close=cevents.log.push("close"),
+                            on_open=cevents.log.append("open"),
+                            on_close=cevents.log.append("close"),
                         ):
                             ui.dropdown_item(
                                 label="Item A",
-                                on_click=cevents.log.push("pick:A"))
+                                on_click=cevents.log.append("pick:A"))
                             ui.dropdown_item(
                                 label="Item B",
-                                on_click=cevents.log.push("pick:B"))
+                                on_click=cevents.log.append("pick:B"))
 
                     ui.divider()
 
@@ -775,10 +758,7 @@ def page() -> None:
 
                     ui.divider()
 
-                    log_text = ClientExpression(
-                        '($bz.state.DropdownClientEvents.default.log'
-                        ' || []).join("\\n") || "(no events yet)"'
-                    )
+                    log_text = cevents.log.join("\n", empty="(no events yet)")
                     ui.text(log_text,
                             color="muted", size="sm",
                             classes="font-mono whitespace-pre")
@@ -787,13 +767,13 @@ def page() -> None:
 
                     preview = ui.dropdown(
                         trigger=ui.button("Open client logger"),
-                        on_open=cevents.log.push("open"),
-                        on_close=cevents.log.push("close"),
+                        on_open=cevents.log.append("open"),
+                        on_close=cevents.log.append("close"),
                     )
                     with preview:
                         ui.dropdown_item(
                             label="Item A",
-                            on_click=cevents.log.push("pick:A"))
+                            on_click=cevents.log.append("pick:A"))
                     emitted_html_block(
                         "Emitted HTML — @bz-opened / @bz-closed on "
                         "the root ; per-item bz-on:click on each "

@@ -37,7 +37,7 @@ from __future__ import annotations
 from bretzel import refreshable, ui
 from bretzel.components import DatatableState, Query, apply_query
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
+from bretzel.state import ClientState, PageState, field
 from examples.playground.features.inspection import control, emitted_html_block
 
 PATH = "/datatable"
@@ -338,12 +338,6 @@ class DatatablePlayground(PageState):
     tooltip: str = field(default="")
 
 
-def server_changed(state: DatatablePlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed control's value
-    # into ``state`` (coerced + persisted) ; the zone reading it re-renders.
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -415,61 +409,45 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("size (density + child sizes)"):
-            ui.select(value=state.size, options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+            ui.select(value=state.size, options=[(s, s) for s in SIZES])
         with control("color (header tint + pager)"):
-            ui.select(value=state.color, options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+            ui.select(value=state.color, options=[(c, c) for c in COLORS])
         with control("search (show the box)"):
             ui.select(value=state.search,
-                      options=[("on", "True (default)"), ("off", "False")],
-                      on_change=server_changed)
+                      options=[("on", "True (default)"), ("off", "False")])
         with control("search_placeholder"):
-            ui.input(value=state.search_placeholder, placeholder="Search…",
-                     on_change=server_changed)
+            ui.input(value=state.search_placeholder, placeholder="Search…")
         with control("max_height (→ scroll + sticky header)"):
-            ui.input(value=state.max_height, placeholder="18rem",
-                     on_change=server_changed)
+            ui.input(value=state.max_height, placeholder="18rem")
         with control("data"):
             ui.select(value=state.data,
                       options=[("populated", "Populated"),
-                               ("empty", "Empty (EmptyState)")],
-                      on_change=server_changed)
+                               ("empty", "Empty (EmptyState)")])
         with control("empty_text (when empty)"):
-            ui.input(value=state.empty_text, placeholder="No data.",
-                     on_change=server_changed)
+            ui.input(value=state.empty_text, placeholder="No data.")
         with control("empty_icon (when empty)"):
             ui.select(value=state.empty_icon,
-                      options=[(i, i) for i in EMPTY_ICONS],
-                      on_change=server_changed)
+                      options=[(i, i) for i in EMPTY_ICONS])
         with control("empty_description (when empty)"):
             ui.input(value=state.empty_description,
-                     placeholder="Try adjusting your filters.",
-                     on_change=server_changed)
+                     placeholder="Try adjusting your filters.")
         with control("classes"):
-            ui.input(value=state.classes, placeholder="!gap-6",
-                     on_change=server_changed)
+            ui.input(value=state.classes, placeholder="!gap-6")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-datatable",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-datatable")
         with control("aria-label"):
-            ui.input(value=state.aria_label, placeholder="Issues",
-                     on_change=server_changed)
+            ui.input(value=state.aria_label, placeholder="Issues")
         with control("style"):
-            ui.input(value=state.style, placeholder="font-family: monospace",
-                     on_change=server_changed)
+            ui.input(value=state.style, placeholder="font-family: monospace")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=datatable",
-                        on_change=server_changed)
+                        placeholder="data-test=datatable")
         with control("tooltip"):
-            ui.input(value=state.tooltip, placeholder="Issue tracker",
-                     on_change=server_changed)
+            ui.input(value=state.tooltip, placeholder="Issue tracker")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 
@@ -547,14 +525,13 @@ def client_events_panel() -> None:
             ' forms of an ``on_*`` hold here as they do there.',
         color="muted", size="sm",
     )
-    clicked = ClientExpression("new Date().toLocaleTimeString() + ' — ' + 'row ' + $event.detail.key")
     ui.datatable(
         state=ClientEventsQuery,
         columns=[ui.column("name", label="Name")],
         rows=[{"id": 1, "name": "Ada"}, {"id": 2, "name": "Linus"}],
         row_key="id",
         search=False,
-        on_item_click=events.log.push(clicked),
+        on_item_click=events.log.append("item_click"),
         # Ctrl/⌘+click or a middle click opens the row's address in a new
         # tab; a plain click still runs the action above.
         row_href=lambda row: f"/datatable?person={row['id']}",
@@ -567,10 +544,7 @@ def client_events_panel() -> None:
                 color="muted", size="sm")
         ui.button("Clear", variant="ghost", size="xs",
                   on_click=events.log.clear())
-    log_text = ClientExpression(
-        "($bz.state.DatatableClientEvents.default.log || []).join('\\n') "
-            "|| '(no events yet — click the demo above)'"
-    )
+    log_text = events.log.join("\n", empty="(no events yet — click the demo above)")
     ui.text(log_text, color="muted", size="sm",
             classes="font-mono whitespace-pre")
 
@@ -584,7 +558,7 @@ def client_events_panel() -> None:
             rows=[{"id": 1, "name": "Ada"}],
             row_key="id",
             search=False,
-            on_item_click=events.log.push(clicked),
+            on_item_click=events.log.append("item_click"),
         )),
     )
 

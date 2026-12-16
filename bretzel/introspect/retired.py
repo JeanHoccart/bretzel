@@ -18,4 +18,12 @@ RETIRED: dict[str, str] = {
         "functions that read it and `@writes(TOPIC)` on those that write it "
         "(`bretzel describe Topic`)."
     ),
+    "ClientExpression": (
+        "`ClientExpression(\"<js>\")` is no longer public: an app does not "
+        "write the browser's code. Compose from a `ClientState` field — "
+        "`state.n > 3`, `(state.n > 0).then_else(\"yes\", \"no\")`, "
+        "`state.subject.strip().length()`, `state.total.format(\",.2f\")`, "
+        "`state.status.lookup({\"open\": \"Open\"}, \"?\")` — the whole "
+        "algebra: `bretzel describe ClientBinding`."
+    ),
 }

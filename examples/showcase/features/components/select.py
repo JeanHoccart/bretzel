@@ -81,7 +81,8 @@ def live_filter() -> None:
             ui.heading("Invoices", level=3, size="md")
             ui.select([("all", "All statuses"), ("paid", "Paid"),
                        ("pending", "Pending"), ("overdue", "Overdue")],
-                      value=status, size="sm", classes="w-48")
+                      value=status, size="sm", classes="w-48",
+                      attrs={"aria-label": "Status"})
         with ui.vstack(gap="sm"):
             for number, customer, amount, state in INVOICES:
                 shown = (status == "all") | (status == state)
@@ -101,7 +102,8 @@ def sizes_and_states() -> None:
         for size in ("xs", "sm", "md", "lg", "xl"):
             ui.select(["Daily", "Weekly", "Monthly"], size=size,
                       placeholder=f"Report frequency ({size})")
-        ui.select(["Daily", "Weekly", "Monthly"], value="Weekly", disabled=True)
+        ui.select(["Daily", "Weekly", "Monthly"], value="Weekly", disabled=True,
+                  attrs={"aria-label": "Report frequency"})
 
 
 def page() -> None:

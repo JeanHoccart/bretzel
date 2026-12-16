@@ -46,12 +46,6 @@ class BreadcrumbPlayground(PageState):
     tooltip:     str = field(default="")
 
 
-def server_changed(state: BreadcrumbPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -96,45 +90,35 @@ def server_panel() -> None:
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("separator (icon name or literal text)"):
             ui.input(value=state.separator,
-                     placeholder="chevron-right / slash / /",
-                     on_change=server_changed)
+                     placeholder="chevron-right / slash / /")
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!gap-3",
-                     on_change=server_changed)
+                     placeholder="!gap-3")
         with control("id"):
             ui.input(value=state.custom_id,
-                     placeholder="my-breadcrumb",
-                     on_change=server_changed)
+                     placeholder="my-breadcrumb")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="You are here",
-                     on_change=server_changed)
+                     placeholder="You are here")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="font-style: italic",
-                     on_change=server_changed)
+                     placeholder="font-style: italic")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=breadcrumb",
-                        on_change=server_changed)
+                        placeholder="data-test=breadcrumb")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Page trail",
-                     on_change=server_changed)
+                     placeholder="Page trail")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 

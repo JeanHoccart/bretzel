@@ -143,6 +143,16 @@ class TestWhatIsInside:
         assert "data-bz-voice" in out and 'aria-pressed="false"' in out
         assert "[[data-bz-can-dictate]_&amp;]:contents" in out
 
+    def test_the_dictation_has_its_words_from_the_server(self) -> None:
+        out = html(voice=True)
+        assert "data-bz-voice-status" in out and 'data-bz-say-listening="Listening…"' in out
+        assert "data-bz-voice-status" not in html()
+
+    def test_echo_carries_the_message_to_come(self) -> None:
+        out = html(echo=True)
+        assert "data-bz-echo" in out and "<template data-bz-message-echo" in out
+        assert 'data-side="end"' in out and "<template" not in html()
+
     def test_a_tool_goes_to_the_bar_anything_else_to_the_top(self) -> None:
         with render_isolated():
             box = MessageInput(on_submit=send)

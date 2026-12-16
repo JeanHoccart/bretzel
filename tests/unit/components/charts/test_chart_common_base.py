@@ -29,6 +29,7 @@ from bretzel.components.charts.scatter_chart.scatter_chart import ScatterChart
 from bretzel.components.charts.series import Series, with_series
 from bretzel.components.charts.sparkline.sparkline import Sparkline
 from bretzel.core.serialize import serialize
+from bretzel.state.scopes.client import ClientAction
 
 
 def picked(x, y) -> None:
@@ -116,14 +117,14 @@ class TestAClickSaysItsSeries:
         {"variant": "stacked", "orientation": "horizontal"}, {"variant": "stacked_100", "orientation": "horizontal"},
     ])
     def test_bars_name_their_series(self, options) -> None:
-        out = html(BarChart, self.TWO, on_item_click="go($event.detail)", **options)
+        out = html(BarChart, self.TWO, on_item_click=ClientAction("go($event.detail)"), **options)
         assert "5A" in out and "series" in out
 
     def test_points_name_their_series(self) -> None:
-        assert "series" in html(ScatterChart, self.POINTS, on_item_click="go($event.detail)")
+        assert "series" in html(ScatterChart, self.POINTS, on_item_click=ClientAction("go($event.detail)"))
 
     def test_one_series_keeps_two_arguments(self) -> None:
-        out = html(BarChart, [("T1", 2)], on_item_click="go($event.detail)")
+        out = html(BarChart, [("T1", 2)], on_item_click=ClientAction("go($event.detail)"))
         assert "series" not in out.split("bz-on:item_click", 1)[-1].split(">", 1)[0]
 
     def test_with_series_only_adds_it_when_there_are_several(self) -> None:

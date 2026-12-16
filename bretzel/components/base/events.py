@@ -9,8 +9,11 @@ Three flavours of event handler are recognised, in this order :
   the signature stamped in ``data-bz-sig`` (the runtime bridge forwards
   it as the ``X-Bz-Sig`` header) and partial-bound args riding as
   form-data via ``hx-vals``.
-- **String** — a client-only JS expression, emitted as
-  ``bz-on:<event>="<expression>"`` for the V3 runtime evaluator.
+- **Client action** — a :class:`~bretzel.state.scopes.client.ClientAction`
+  the framework wrote (``state.x.set(1)``, ``dialog.open()``,
+  ``bretzel.copy(…)``, ``widget.send(…)``), emitted as
+  ``bz-on:<event>="<expression>"`` for the runtime evaluator. JavaScript
+  an app wrote, a plain ``str``, is refused (:func:`refuse_raw_script`).
 - **None** — silently dropped (the kwarg was passed but nil).
 
 Handler addressability is the spec 07 ``module::qualname`` form.
@@ -48,7 +51,7 @@ from bretzel.runtime.protocol import (
     WIRE_ID_SEP,
     posted_action,
 )
-from bretzel.state import ClientExpression
+from bretzel.state.scopes.client import ClientAction, ClientExpression
 
 #: The rule of a server handler, in the words every reader gets: the
 #: ``describe`` index states it before a first draft, the
@@ -59,6 +62,25 @@ SERVER_HANDLER_RULE = (
     "module-level function, or `functools.partial(fn, value)` of one; never "
     "a lambda nor a closure: the framework signs it by its importable name."
 )
+
+
+def refuse_raw_script(owner: str, kwarg: str, value: Any) -> None:
+    """Refuse JavaScript an app wrote into an ``on_*``.
+
+    A client action is a :class:`ClientAction` the framework built; a
+    plain ``str`` is code nobody checks — a quote in a pasted value breaks
+    it, a crafted one runs. Two actions joined with ``+`` are a plain
+    ``str`` too: a list runs them in order."""
+    if isinstance(value, str) and not isinstance(value, ClientAction):
+        shown = value if len(value) <= 60 else value[:57] + "..."
+        raise ComponentUsageError(
+            f"{owner}: {kwarg}= received JavaScript ({shown!r}). An `on_*` "
+            f"takes a Python function (a server action), a client action — "
+            f"`state.x.set(1)`, `state.flag.toggle()`, `dialog.open()`, "
+            f"`bretzel.copy(...)`, `widget.send(...)` — or a list of them, run "
+            f"in order: `{kwarg}=[a, b, handler]`. JavaScript of your own goes "
+            f"in an AnyWidget module (`bretzel describe AnyWidget`)."
+        )
 
 
 class HandlerError(TypeError):
@@ -172,6 +194,29 @@ def client_event_attr(event: str) -> str:
     return f"{BZ_ON_PREFIX}{event}"
 
 
+def split_handlers(owner: str, kwarg: str, value: Any) -> tuple[Any, str | None]:
+    """An ``on_<event>=`` as written — a server callable, a client
+    expression, or a list of both — split into its server part (one
+    callable at most, ``None`` without) and its client part (the
+    expressions joined with ``;``, run in order; ``None`` without). A
+    single value that is not a string is the server part: an unaddressable
+    one is refused when it is registered (:func:`encode_handler_id`)."""
+    if not isinstance(value, (list, tuple)):
+        refuse_raw_script(owner, kwarg, value)
+        return (None, value) if isinstance(value, str) else (value, None)
+    for item in value:
+        refuse_raw_script(owner, kwarg, item)
+    callables = [x for x in value if callable(x) and not isinstance(x, str)]
+    strings = [str(x) for x in value if isinstance(x, str)]
+    if len(callables) > 1:
+        raise ComponentUsageError(
+            f"{owner}: only one server callable is allowed in {kwarg} "
+            f"(got {len(callables)})."
+        )
+    joined = ClientAction("; ".join(strings)) if strings else None
+    return (callables[0] if callables else None), joined
+
+
 def auto_busy(owner: str, value: Any, *, declared: bool) -> bool:
     """Whether the runtime may show this component's triggers as busy
     (:data:`~bretzel.runtime.protocol.DATA_BZ_BUSY`, ``bridge.js``)
@@ -271,6 +316,11 @@ def action_attrs(
     return attrs
 
 
+def posts_an_action(attrs: dict[str, str]) -> bool:
+    """Whether ``attrs`` already carry a server action (:func:`action_attrs`)."""
+    return "hx-post" in attrs
+
+
 def item_action_attrs(
     handler: Any,
     *,
@@ -347,13 +397,14 @@ def item_action_attrs(
         if one is None:
             continue
         if isinstance(one, str):
+            refuse_raw_script(owner_id, f"on_{event}", one)
             client.append(one)
             continue
         if not callable(one):
             raise HandlerError(
                 f"on_{event}= received {type(one).__name__}. Expected: a "
-                f"module-level callable (server action), a string (client "
-                f"expression), or a list of both."
+                f"module-level callable (server action), a client action, or "
+                f"a list of both."
             )
         if ctx is None:
             continue
@@ -471,17 +522,19 @@ def carrier_attrs(
     return attrs
 
 
-def with_carriers(component: Any, node: Any) -> Any:
-    """The rendered root with its carriers — placed here, once, for every
-    component: inside the root, or right after it when the root keeps no
-    child. A carrier the component placed itself (the overlays) is left."""
+def place_carriers(node: Any, carriers: list[Any]) -> Any:
+    """``node`` with those of ``carriers`` it does not hold yet (by id):
+    inside the root, or right after it when the root keeps no child. Every
+    component's carriers are placed by ``finish_render``; one the component
+    placed itself (an overlay, in its panel) is left where it is."""
+    if not carriers:
+        return node
     from dataclasses import replace
 
     from bretzel.core.tree import Element, FragmentNode
 
-    if not getattr(component, "_event_carriers", None) or not isinstance(node, Element):
+    if not isinstance(node, Element):
         return node
-    carriers = component._event_carrier_nodes()
     placed: set[str] = set()
     stack = [node]
     while stack:

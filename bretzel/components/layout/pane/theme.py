@@ -1,7 +1,7 @@
 """Default theme for :class:`Pane` — the region that scrolls.
 
-The ``root`` slot carries five utilities, and **two of them cannot be
-guessed**. That is the component's reason to be.
+The ``root`` slot carries five utilities of its own, and **two of them
+cannot be guessed**. That is the component's reason to be.
 
 ``flex-1`` **and** ``h-full``
     Both, because the parent can have two shapes and the component does
@@ -24,6 +24,18 @@ guessed**. That is the component's reason to be.
     ZERO: as soon as the list fills the column, the cards compress below
     their content — invisibly on a page with too few rows to fill it.
     ``traps.md`` § *Une colonne qui défile ÉCRASE ses items*.
+
+``[&>main]:…`` — the outlet it holds
+    A shell writes ``ui.outlet()`` in its pane, under a top bar. The
+    ``<main>`` becomes a column that grows to the room left
+    (``flex flex-col grow``): a page whose root writes ``flex-1 min-h-0``
+    takes exactly that room, and an ordinary page grows with its content
+    — the pane scrolls it, as before. ``basis-0`` on the ``flex-1``
+    children is load-bearing, cf. ``traps.md`` §
+    *`flex-1` pousse dans une colonne dont la hauteur suit son contenu*.
+    The second form reaches a
+    root rendered inside a ``@refreshable`` zone's ``contents`` wrapper.
+    Gate: ``tests/runtime_js/test_a_page_fills_the_room_under_its_bar.py``.
 
 What is **not** here, and why
 ------------------------------
@@ -53,6 +65,10 @@ PANE_THEME: dict[str, Any] = {
         # the ``ui.viewport`` around it (``/screen-demo``, bretzel probe).
         "root": (
             "flex flex-1 h-full min-h-0 overflow-y-auto [&>*]:shrink-0 "
+            # The outlet a shell puts under its top bar: cf. the module's
+            # docstring, ``[&>main]``.
+            "[&>main]:flex [&>main]:flex-col [&>main]:grow "
+            "[&>main>.flex-1]:basis-0 [&>main>.contents>.flex-1]:basis-0 "
             "focus-visible:outline-none focus-visible:ring-2 "
             "focus-visible:ring-inset focus-visible:ring-(--bz-focus)"
         ),

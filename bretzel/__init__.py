@@ -7,11 +7,12 @@ from importlib.metadata import version as _pkg_version
 
 from bretzel import state as state
 from bretzel.components import ui
+from bretzel.components.meta.anywidget import AnyWidget
 
 try:
     __version__ = _pkg_version("bretzel")
 except PackageNotFoundError:  # raw source tree, not installed as a distribution
-    __version__ = "0.1.0a10"
+    __version__ = "0.1.0a11"
 from bretzel.render import Language
 from bretzel.render.decorators import (
     download,
@@ -90,6 +91,7 @@ __all__ = [
     "ColorScheme",
     "LiveConnection",
     "ui",
+    "AnyWidget",
     "state",
     "auth",
     "oauth",

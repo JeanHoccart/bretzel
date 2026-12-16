@@ -583,7 +583,8 @@
         // ProseMirror rewrites the node's class and attributes: they are
         // handed to it, read once from the server's paint.
         const own = {};
-        ["class", "role", "aria-multiline", "aria-label", "data-bz-placeholder"].forEach(function (name) {
+        ["class", "role", "aria-multiline", "aria-label", "aria-keyshortcuts",
+         "data-bz-placeholder"].forEach(function (name) {
           if (surface.hasAttribute(name)) own[name] = surface.getAttribute(name);
         });
         surface.replaceChildren();

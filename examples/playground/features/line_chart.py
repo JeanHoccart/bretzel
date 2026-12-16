@@ -15,7 +15,7 @@ from datetime import date, datetime, timedelta
 from bretzel import refreshable, ui
 from bretzel.components import Reference, Series
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
+from bretzel.state import ClientState, PageState, field
 
 from examples.playground.features.inspection import control, emitted_html_block
 
@@ -124,12 +124,6 @@ class LineChartPlayground(PageState):
     tooltip:     str = field(default="")
 
 
-def server_changed(state: LineChartPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -230,109 +224,86 @@ def server_panel() -> None:
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("width (px)"):
-            ui.number_input(value=state.width, min=200, max=1200, step=40,
-                            on_change=server_changed)
+            ui.number_input(value=state.width, min=200, max=1200, step=40)
         with control("smooth"):
-            ui.switch(checked=state.smooth, on_change=server_changed)
+            ui.switch(checked=state.smooth)
         with control("area_fill"):
-            ui.switch(checked=state.area_fill, on_change=server_changed)
+            ui.switch(checked=state.area_fill)
         with control("show_dots"):
-            ui.switch(checked=state.show_dots, on_change=server_changed)
+            ui.switch(checked=state.show_dots)
         with control("show_axis"):
-            ui.switch(checked=state.show_axis, on_change=server_changed)
+            ui.switch(checked=state.show_axis)
         with control("show_gridlines"):
-            ui.switch(checked=state.show_gridlines, on_change=server_changed)
+            ui.switch(checked=state.show_gridlines)
         with control("show_legend"):
-            ui.switch(checked=state.show_legend, on_change=server_changed)
+            ui.switch(checked=state.show_legend)
         with control("y_format"):
             ui.select(value=state.y_format,
                       options=[(f or "(default)", f or "(default)")
-                               for f in Y_FORMATS],
-                      on_change=server_changed)
+                               for f in Y_FORMATS])
         with control("y_unit"):
             ui.input(value=state.y_unit,
-                     placeholder="ms / users / req",
-                     on_change=server_changed)
+                     placeholder="ms / users / req")
         with control("x_unit"):
             ui.input(value=state.x_unit,
-                     placeholder="day / hour",
-                     on_change=server_changed)
+                     placeholder="day / hour")
         with control("empty_text (dataset='empty')"):
-            ui.input(value=state.empty_text, placeholder="No data.",
-                     on_change=server_changed)
+            ui.input(value=state.empty_text, placeholder="No data.")
         with control("empty_icon (dataset='empty')"):
-            ui.input(value=state.empty_icon, placeholder="line-chart",
-                     on_change=server_changed)
+            ui.input(value=state.empty_icon, placeholder="line-chart")
         with control("empty_description (dataset='empty')"):
-            ui.input(value=state.empty_desc, placeholder='Pick a range.',
-                     on_change=server_changed)
+            ui.input(value=state.empty_desc, placeholder='Pick a range.')
         with control("empty= (escape hatch, dataset='empty')"):
-            ui.switch(checked=state.empty_escape, on_change=server_changed)
+            ui.switch(checked=state.empty_escape)
         with control("dataset (single-series)"):
             ui.select(value=state.dataset,
                       options=[("sample",   "smooth wave (20 pts)"),
                                ("noisy",    "noisy (30 pts)"),
                                ("sharp",    "sharp jumps (15 pts)"),
                                ("negative", "mixed +/- (12 pts)"),
-                               ("empty",    "empty (0 pts)")],
-                      on_change=server_changed)
+                               ("empty",    "empty (0 pts)")])
         with control("multi-series (2 × 15 pts)"):
-            ui.switch(checked=state.multi, on_change=server_changed)
+            ui.switch(checked=state.multi)
         with control("show_data (« Show the data »)"):
-            ui.switch(checked=state.show_data, on_change=server_changed)
+            ui.switch(checked=state.show_data)
         with control("y_min (empty = none)"):
-            ui.input(value=state.y_min, placeholder="20",
-                     on_change=server_changed)
+            ui.input(value=state.y_min, placeholder="20")
         with control("y_max (empty = none)"):
-            ui.input(value=state.y_max, placeholder="20",
-                     on_change=server_changed)
+            ui.input(value=state.y_max, placeholder="20")
         with control("x_min (empty = none)"):
-            ui.input(value=state.x_min, placeholder="20",
-                     on_change=server_changed)
+            ui.input(value=state.x_min, placeholder="20")
         with control("x_max (empty = none)"):
-            ui.input(value=state.x_max, placeholder="20",
-                     on_change=server_changed)
+            ui.input(value=state.x_max, placeholder="20")
         with control("x_label"):
-            ui.input(value=state.x_label, placeholder="Month",
-                     on_change=server_changed)
+            ui.input(value=state.x_label, placeholder="Month")
         with control("y_label"):
-            ui.input(value=state.y_label, placeholder="Orders",
-                     on_change=server_changed)
+            ui.input(value=state.y_label, placeholder="Orders")
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="border rounded-xl p-4",
-                     on_change=server_changed)
+                     placeholder="border rounded-xl p-4")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-line",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-line")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Daily activity",
-                     on_change=server_changed)
+                     placeholder="Daily activity")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="opacity: 0.9",
-                     on_change=server_changed)
+                     placeholder="opacity: 0.9")
         with control("extra_attrs (one per line)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=line",
-                        on_change=server_changed)
+                        placeholder="data-test=line")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Hover for details",
-                     on_change=server_changed)
+                     placeholder="Hover for details")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 
@@ -380,21 +351,17 @@ def client_events_panel() -> None:
     events = LineChartClientEvents()
     ui.text("``on_item_click`` wired to a client expression that pushes onto "
             "a ClientState. Zero requests.", color="muted", size="sm")
-    clicked = ClientExpression("new Date().toLocaleTimeString() + ' — ' + 'x=' + $event.detail.x + ', y=' + $event.detail.y")
-    ui.line_chart(data=[(1, 12), (2, 18), (3, 9), (4, 15)], on_item_click=events.log.push(clicked), width=480)
+    ui.line_chart(data=[(1, 12), (2, 18), (3, 9), (4, 15)], on_item_click=events.log.append("item_click"), width=480)
     ui.divider()
     with ui.hstack(justify="between", align="center"):
         ui.text("Live log (client-side — no refresh)", color="muted", size="sm")
         ui.button("Clear", variant="ghost", size="xs", on_click=events.log.clear())
-    log_text = ClientExpression(
-        "($bz.state.LineChartClientEvents.default.log || []).join('\\n') ||"
-        " '(no events yet — click the demo above)'"
-    )
+    log_text = events.log.join("\n", empty="(no events yet — click the demo above)")
     ui.text(log_text, color="muted", size="sm", classes="font-mono whitespace-pre")
     ui.divider()
     emitted_html_block(
         "Emitted HTML (click client)",
-        serialize_html(ui.line_chart(data=[(1, 12), (2, 18)], on_item_click=events.log.push(clicked))),
+        serialize_html(ui.line_chart(data=[(1, 12), (2, 18)], on_item_click=events.log.append("item_click"))),
     )
 
 

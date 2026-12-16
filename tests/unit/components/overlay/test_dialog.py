@@ -9,6 +9,7 @@ from bretzel.components.overlay.dialog import Dialog
 from bretzel.components.primitives.text import Text
 from bretzel.core.serialize import serialize
 from bretzel.state import field
+from bretzel.state.scopes.client import ClientAction
 
 
 def _make(*, title="Confirm", width="md", dismissible=True, persistent=False):
@@ -192,11 +193,10 @@ class TestOpenBinding:
         class UI(ClientState, persist="memory"):
             is_open: bool = field(default=False)
 
-        with render_isolated():
-            with rendering_scope():
-                ui_state = UI()
-                d = Dialog(title="X", open=ui_state.is_open)
-                el = d.render()
+        with render_isolated(), rendering_scope():
+            ui_state = UI()
+            d = Dialog(title="X", open=ui_state.is_open)
+            el = d.render()
         # No local scope — the binding owns the state, expressions
         # address the global store directly.
         assert "bz-data" not in el.attrs
@@ -215,14 +215,13 @@ class TestOpenBinding:
         class UI(ClientState, persist="memory"):
             is_open: bool = field(default=False)
 
-        with render_isolated():
-            with rendering_scope():
-                ui_state = UI()
-                d = Dialog(title="X", open=ui_state.is_open)
-                # Serialise to a string then count occurrences of the
-                # raw expression escaped — the serializer encodes ``=``
-                # as ``=`` in attribute values.
-                out = serialize(d.render())
+        with render_isolated(), rendering_scope():
+            ui_state = UI()
+            d = Dialog(title="X", open=ui_state.is_open)
+            # Serialise to a string then count occurrences of the
+            # raw expression escaped — the serializer encodes ``=``
+            # as ``=`` in attribute values.
+            out = serialize(d.render())
         path = "$bz.state.UI.default.is_open"
         # Backdrop click closes the dialog → binding path written.
         assert path in out
@@ -242,7 +241,7 @@ class TestComposedClickHandlers:
     def test_list_with_callable_and_string_emits_both_attrs(self) -> None:
         from bretzel.components.actions.button import Button
         with render_isolated():
-            b = Button("X", on_click=[self._handler, "x = 1"], size="sm")
+            b = Button("X", on_click=[self._handler, ClientAction("x = 1")], size="sm")
             out = serialize(b.render())
         # Server route (hx-post) AND client expression (bz-on:),
         # both on the same button — V3 wire.
@@ -252,7 +251,7 @@ class TestComposedClickHandlers:
     def test_list_with_only_strings_emits_only_client_expr(self) -> None:
         from bretzel.components.actions.button import Button
         with render_isolated():
-            b = Button("X", on_click=["x = 1"], size="sm")
+            b = Button("X", on_click=[ClientAction("x = 1")], size="sm")
             out = serialize(b.render())
         assert "bz-on:click=" in out
         assert "hx-post=" not in out
@@ -262,19 +261,18 @@ class TestComposedClickHandlers:
         # evaluator runs the statements in order.
         from bretzel.components.actions.button import Button
         with render_isolated():
-            b = Button("X", on_click=["foo = 1", "bar = 2"], size="sm")
+            b = Button("X", on_click=[ClientAction("foo = 1"), ClientAction("bar = 2")], size="sm")
         assert b.render().attrs.get("bz-on:click") == "foo = 1; bar = 2"
 
     def test_two_callables_in_list_raises(self) -> None:
         from bretzel.components.actions.button import Button
         from bretzel.components.base.attrs import ComponentUsageError
-        with render_isolated():
-            with pytest.raises(ComponentUsageError):
-                Button(
-                    "X",
-                    on_click=[self._handler, self._handler],
-                    size="sm",
-                )
+        with render_isolated(), pytest.raises(ComponentUsageError):
+            Button(
+                "X",
+                on_click=[self._handler, self._handler],
+                size="sm",
+            )
 
 
 class TestDualServerEvents:
@@ -319,7 +317,7 @@ class TestDualServerEvents:
         # ``bz-on:close`` on the root, no carrier, single hx-post.
         with render_isolated():
             d = Dialog(title="X", id="dlg", on_open=self._open,
-                       on_close="x = 1")
+                       on_close=ClientAction("x = 1"))
             with d:
                 Text("body")
             out = serialize(d.render())
@@ -381,11 +379,10 @@ class TestImperativeAPI:
         class UI(ClientState, persist="memory"):
             flag: bool = field(default=False)
 
-        with render_isolated():
-            with rendering_scope():
-                ui_state = UI()
-                d = Dialog(title="X", open=ui_state.flag)
-                out = d.open()
+        with render_isolated(), rendering_scope():
+            ui_state = UI()
+            d = Dialog(title="X", open=ui_state.flag)
+            out = d.open()
         # Write-through : returns the binding setter, no DOM dispatch.
         assert "$bz.state.UI.default.flag" in out
         assert "= true" in out
@@ -398,11 +395,10 @@ class TestImperativeAPI:
         class UI(ClientState, persist="memory"):
             flag: bool = field(default=False)
 
-        with render_isolated():
-            with rendering_scope():
-                ui_state = UI()
-                d = Dialog(title="X", open=ui_state.flag)
-                out = d.close()
+        with render_isolated(), rendering_scope():
+            ui_state = UI()
+            d = Dialog(title="X", open=ui_state.flag)
+            out = d.close()
         assert "$bz.state.UI.default.flag" in out
         assert "= false" in out
         assert "dispatchEvent" not in out
@@ -414,11 +410,10 @@ class TestImperativeAPI:
         class UI(ClientState, persist="memory"):
             flag: bool = field(default=False)
 
-        with render_isolated():
-            with rendering_scope():
-                ui_state = UI()
-                d = Dialog(title="X", open=ui_state.flag)
-                out = d.toggle()
+        with render_isolated(), rendering_scope():
+            ui_state = UI()
+            d = Dialog(title="X", open=ui_state.flag)
+            out = d.toggle()
         path = "$bz.state.UI.default.flag"
         # ClientBinding.toggle returns "<path> = !<path>".
         assert out == f"{path} = !{path}"
@@ -443,11 +438,10 @@ class TestImperativeAPI:
         class UI(ClientState, persist="memory"):
             flag: bool = field(default=False)
 
-        with render_isolated():
-            with rendering_scope():
-                ui_state = UI()
-                d = Dialog(title="X", open=ui_state.flag)
-                el = d.render()
+        with render_isolated(), rendering_scope():
+            ui_state = UI()
+            d = Dialog(title="X", open=ui_state.flag)
+            el = d.render()
         path = "$bz.state.UI.default.flag"
         assert el.attrs.get("bz-on:bz-open") == f"$event.stopPropagation(); {path} = true"
         assert el.attrs.get("bz-on:bz-close") == f"$event.stopPropagation(); {path} = false"

@@ -8,8 +8,9 @@ from bretzel.components.base.testing import render_isolated
 from bretzel.components.inputs.slider import Slider
 from bretzel.core.serialize import serialize
 from bretzel.state import ClientState, field
-from bretzel.state.scopes.client import rendering_scope
+from bretzel.state.scopes.client import ClientAction, rendering_scope
 from bretzel.state.scopes.server import _BoundFloat
+
 
 def _synced_keys(out: str) -> set[str]:
     """Les clés réellement re-semées.
@@ -519,7 +520,7 @@ class TestUserHandlerDoesNotClobberInternalWiring:
 
     def test_on_focus_preserves_internal_tracking(self) -> None:
         with render_isolated():
-            out = serialize(Slider(value=30, on_focus="console.log(2)").render())
+            out = serialize(Slider(value=30, on_focus=ClientAction("console.log(2)")).render())
         handle = out[out.index('role="slider"'):]
         handle_opening = handle[:handle.index(">")]
         marker = "_focused = &quot;value&quot;"
@@ -531,7 +532,7 @@ class TestUserHandlerDoesNotClobberInternalWiring:
 
     def test_on_blur_preserves_internal_tracking(self) -> None:
         with render_isolated():
-            out = serialize(Slider(value=30, on_blur="console.log(1)").render())
+            out = serialize(Slider(value=30, on_blur=ClientAction("console.log(1)")).render())
         handle = out[out.index('role="slider"'):]
         handle_opening = handle[:handle.index(">")]
         assert "_focused = null" in handle_opening

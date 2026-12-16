@@ -12,7 +12,7 @@ from __future__ import annotations
 from bretzel import refreshable, ui
 from bretzel.components import Reference, Series
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
+from bretzel.state import ClientState, PageState, field
 
 from examples.playground.features.inspection import control, emitted_html_block
 
@@ -93,12 +93,6 @@ class BarChartPlayground(PageState):
 
 class BarChartEvents(PageState):
     log: list = field(default_factory=list)
-
-
-def server_changed(state: BarChartPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
 
 
 def log_click(label: str, value: float) -> None:
@@ -203,94 +197,74 @@ def server_panel() -> None:
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("width (px)"):
-            ui.number_input(value=state.width, min=200, max=1200, step=40,
-                            on_change=server_changed)
+            ui.number_input(value=state.width, min=200, max=1200, step=40)
         with control("show_values"):
-            ui.switch(checked=state.show_values, on_change=server_changed)
+            ui.switch(checked=state.show_values)
         with control("show_axis"):
-            ui.switch(checked=state.show_axis, on_change=server_changed)
+            ui.switch(checked=state.show_axis)
         with control("show_gridlines"):
-            ui.switch(checked=state.show_gridlines, on_change=server_changed)
+            ui.switch(checked=state.show_gridlines)
         with control("show_legend"):
-            ui.switch(checked=state.show_legend, on_change=server_changed)
+            ui.switch(checked=state.show_legend)
         with control("y_format"):
             ui.select(value=state.y_format,
                       options=[(f or "(default)", f or "(default)")
-                               for f in Y_FORMATS],
-                      on_change=server_changed)
+                               for f in Y_FORMATS])
         with control("y_unit (suffix)"):
-            ui.input(value=state.y_unit, placeholder="units",
-                     on_change=server_changed)
+            ui.input(value=state.y_unit, placeholder="units")
         with control("empty_text (dataset='empty')"):
-            ui.input(value=state.empty_text, placeholder="No data.",
-                     on_change=server_changed)
+            ui.input(value=state.empty_text, placeholder="No data.")
         with control("empty_icon (dataset='empty')"):
-            ui.input(value=state.empty_icon, placeholder="bar-chart-3",
-                     on_change=server_changed)
+            ui.input(value=state.empty_icon, placeholder="bar-chart-3")
         with control("empty_description (dataset='empty')"):
-            ui.input(value=state.empty_desc, placeholder='Pick a range.',
-                     on_change=server_changed)
+            ui.input(value=state.empty_desc, placeholder='Pick a range.')
         with control("empty= (escape hatch, dataset='empty')"):
-            ui.switch(checked=state.empty_escape, on_change=server_changed)
+            ui.switch(checked=state.empty_escape)
         with control("dataset (single-series)"):
             ui.select(value=state.dataset,
                       options=[("months",   "months (6 cats)"),
                                ("weekdays", "weekdays (7 cats)"),
                                ("mixed",    "mixed +/- values"),
                                ("percent",  "percent shares"),
-                               ("empty",    "empty (0 cats)")],
-                      on_change=server_changed)
+                               ("empty",    "empty (0 cats)")])
         with control("multi-series (3 × 4 cats)"):
-            ui.switch(checked=state.multi, on_change=server_changed)
+            ui.switch(checked=state.multi)
         with control("show_data (« Show the data »)"):
-            ui.switch(checked=state.show_data, on_change=server_changed)
+            ui.switch(checked=state.show_data)
         with control("y_min (empty = none)"):
-            ui.input(value=state.y_min, placeholder="20",
-                     on_change=server_changed)
+            ui.input(value=state.y_min, placeholder="20")
         with control("y_max (empty = none)"):
-            ui.input(value=state.y_max, placeholder="20",
-                     on_change=server_changed)
+            ui.input(value=state.y_max, placeholder="20")
         with control("x_label"):
-            ui.input(value=state.x_label, placeholder="Month",
-                     on_change=server_changed)
+            ui.input(value=state.x_label, placeholder="Month")
         with control("y_label"):
-            ui.input(value=state.y_label, placeholder="Orders",
-                     on_change=server_changed)
+            ui.input(value=state.y_label, placeholder="Orders")
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="border rounded-xl p-4",
-                     on_change=server_changed)
+                     placeholder="border rounded-xl p-4")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-bar",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-bar")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Revenue by month",
-                     on_change=server_changed)
+                     placeholder="Revenue by month")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="opacity: 0.9",
-                     on_change=server_changed)
+                     placeholder="opacity: 0.9")
         with control("extra_attrs (one per line)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=bar",
-                        on_change=server_changed)
+                        placeholder="data-test=bar")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Monthly breakdown",
-                     on_change=server_changed)
+                     placeholder="Monthly breakdown")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 
@@ -357,9 +331,8 @@ def client_events_panel() -> None:
             'a ClientState. Zero requests.',
         color="muted", size="sm",
     )
-    clicked = ClientExpression("new Date().toLocaleTimeString() + ' — ' + $event.detail.label + ' = ' + $event.detail.value")
     ui.bar_chart(data=[("Q1", 12), ("Q2", 18), ("Q3", 9)],
-                 on_item_click=events.log.push(clicked))
+                 on_item_click=events.log.append("item_click"))
 
     ui.divider()
 
@@ -368,10 +341,7 @@ def client_events_panel() -> None:
                 color="muted", size="sm")
         ui.button("Clear", variant="ghost", size="xs",
                   on_click=events.log.clear())
-    log_text = ClientExpression(
-        "($bz.state.BarChartClientEvents.default.log || []).join('\\n') ||"
-            " '(no events yet — click the demo above)'"
-    )
+    log_text = events.log.join("\n", empty="(no events yet — click the demo above)")
     ui.text(log_text, color="muted", size="sm",
             classes="font-mono whitespace-pre")
 
@@ -380,7 +350,7 @@ def client_events_panel() -> None:
     emitted_html_block(
         "Emitted HTML (click client)",
         serialize_html(ui.bar_chart(data=[("Q1", 12)],
-                          on_item_click=events.log.push(clicked))),
+                          on_item_click=events.log.append("item_click"))),
     )
 
 

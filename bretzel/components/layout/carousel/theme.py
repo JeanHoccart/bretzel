@@ -99,7 +99,7 @@ CAROUSEL_THEME: dict[str, Any] = {
             "absolute top-1/2 -translate-y-1/2 z-10 "
             "flex items-center justify-center rounded-full "
             "bg-glass backdrop-blur-sm text-text "
-            "border-(length:--bz-stroke) border-line shadow-md "
+            "border-(length:--bz-stroke) border-line shadow-sm "
             "transition-[opacity,background-color] duration-200 ease-out "
             "not-disabled:cursor-pointer not-disabled:active:scale-95 "
             "not-disabled:hover:bg-surface "

@@ -151,7 +151,9 @@ def page() -> None:
     example("Slides out of the way", slide_away, full=True,
             note='collapsible="offcanvas" hides the whole column. '
                  "ui.sidebar_trigger is the button that brings it back — "
-                 "put it wherever your top bar is.")
+                 "put it wherever your top bar is. Its label= is what a "
+                 "screen reader says; left out, the app's "
+                 'texts["sidebar.toggle"], shared with the rail\'s own toggle.')
     example("Three widths", widths,
             note='width= sets the open width; collapsible="none" keeps the '
                  "column open for good.")

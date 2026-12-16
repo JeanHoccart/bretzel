@@ -31,6 +31,9 @@ class Link(Component):
     FOCUS_TARGET: ClassVar[tuple[str, ...] | None] = ()
     THEME_KEY: ClassVar[str] = "link"
     DEFAULT_TAG: ClassVar[str] = "a"
+    #: With an address, the ``<a>`` is kept against a ``tag=`` that could
+    #: not carry it (the socle refuses it).
+    HREF_MAKES_A_LINK: ClassVar[bool] = True
     # with status (counter, dynamic string). href changes when the
     # target depends on state. variant/color are design-time.
     BINDABLE_PROPS: ClassVar[tuple[str, ...]] = ("href", "disabled")

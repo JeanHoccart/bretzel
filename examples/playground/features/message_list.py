@@ -34,10 +34,6 @@ class Chat(PageState):
     said: list = field(default_factory=list)
 
 
-def server_changed(state: ListPlayground) -> None:
-    pass
-
-
 def ask(message: str = "") -> None:
     """A question in, an answer out — the list follows them."""
     chat = Chat()
@@ -106,21 +102,18 @@ def server_panel() -> None:
                           on_click=add_one)
                 ui.button("Reset", variant="ghost", on_click=reset)
         with control("writing (an answer at the end)"):
-            ui.switch(checked=state.writing, on_change=server_changed)
+            ui.switch(checked=state.writing)
         with control("classes"):
-            ui.input(value=state.classes, placeholder="px-4", on_change=server_changed)
+            ui.input(value=state.classes, placeholder="px-4")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="thread", on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="thread")
         with control("aria-label"):
-            ui.input(value=state.aria_label, placeholder="Conversation with Marie",
-                     on_change=server_changed)
+            ui.input(value=state.aria_label, placeholder="Conversation with Marie")
         with control("style"):
-            ui.input(value=state.style, placeholder="background: …",
-                     on_change=server_changed)
+            ui.input(value=state.style, placeholder="background: …")
         with control("visible"):
             ui.select(value=state.visible,
-                      options=[("on", "True (default)"), ("off", "False (skip render)")],
-                      on_change=server_changed)
+                      options=[("on", "True (default)"), ("off", "False (skip render)")])
     ui.divider()
     ui.text("Add messages : the list follows. Scroll up, add one : it stays where "
             "you read, and « back to the latest message » appears.",

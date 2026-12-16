@@ -57,8 +57,8 @@ BUTTON_THEME: dict[str, Any] = {
         # Solid : full background + foreground colour, hover lifts via
         # brightness + a subtle shadow rather than a flat alpha bump.
         "solid": (
-            "bg-(--bz-solid) text-(--bz-on-solid) shadow-sm "
-            "not-disabled:hover:brightness-110 not-disabled:hover:shadow-md"
+            "bg-(--bz-solid) text-(--bz-on-solid) "
+            "not-disabled:hover:brightness-110"
         ),
         # Outline : 2px border so the click target reads as a button
         # even before hover. Hover fills with /10 alpha of the colour.
@@ -96,15 +96,15 @@ BUTTON_THEME: dict[str, Any] = {
         # as ``ui.input``. It is what was missing for a toolbar mixing a
         # search and buttons to read as ONE family: `soft` gives a wash
         # with no border, `outline` an accented 2 px border, and neither
-        # of the two resembles the neighbouring field (`bg-interface` +
-        # `border-text/10`).
+        # of the two resembles the neighbouring field (`bg-surface` +
+        # `border-line-strong`).
         #
         # The colour stays a hook (`text-(--bz-text)`) so the "the accent
         # marks the ACTIVE peer" rule goes on applying without changing
         # the box: at rest `current`, active the accent — the geometry
         # does not move.
         "surface": (
-            "bg-interface border-(length:--bz-stroke) border-line text-(--bz-text) "
+            "bg-surface border-(length:--bz-stroke) border-line-strong text-(--bz-text) "
             "not-disabled:hover:bg-hover"
         ),
         # Soft : muted background, hover bumps to /20.

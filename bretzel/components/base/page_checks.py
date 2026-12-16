@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from bretzel.components.base.attrs import ComponentUsageError
+from bretzel.state.scopes.client import ClientAction
 
 #: The flex directions that make a full-width bar a COLUMN of the frame
 #: instead of a row at the bottom.
@@ -134,7 +135,7 @@ _VANISHING_MODES = frozenset({"overlay", "offcanvas"})
 #: stable marker set by ``Sidebar.render``, resolved at CLICK time and
 #: not at construction. The ``?.`` avoids raising if the page really has
 #: none.
-TOGGLE_NEAREST_SIDEBAR = (
+TOGGLE_NEAREST_SIDEBAR = ClientAction(
     "document.querySelector('[data-bz-sidebar]')?.dispatchEvent("
     "new CustomEvent('bz-toggle', {bubbles: true}))"
 )
@@ -209,6 +210,70 @@ def check_sidebars_are_reachable(sidebars: Iterable[Any]) -> None:
             f"the state, pass `open=` a ClientState: the guard keeps "
             f"quiet."
         )
+
+
+def outlet_cut_from_its_room(roots: Iterable[Any], outlet: Any, *,
+                             layout: str, page: str) -> str | None:
+    """What to write when a shell cuts the height chain a page relies on.
+
+    A ``ui.pane`` gives the room under the shell's top bar to its DIRECT
+    ``ui.outlet()`` only (the pane's theme, ``[&>main]``), and a page whose
+    root writes ``flex-1`` (``flex-1 min-h-0``: take the room left) takes
+    it. Wrapped in a ``ui.vstack`` — for padding, a reading width — the
+    outlet is a block again: the page grows with its content instead, and
+    nothing says so (``tests/runtime_js/test_a_page_fills_the_room_under_its_bar.py``).
+
+    Quiet when nothing claims the room: a shell whose outlet sits in a
+    plain column is legitimate as long as its pages grow with their
+    content. Quiet too when the outlet is outside every pane (the chain is
+    the app's own, ``outlet.py``), or when the outlet carries ``flex``
+    itself — the chain wired by hand.
+
+    Returns the message, or ``None``. A warning and not a refusal: the
+    page renders, only its height is wrong.
+    """
+    paths: dict[int, list[Any]] = {}
+    _index_tree(roots, [], [], paths, {id(outlet)})
+    path = paths.get(id(outlet))
+    if path is None:
+        return None
+    givers = [i for i, a in enumerate(path) if getattr(type(a), "GIVES_ROOM_TO_OUTLET", False)]
+    if not givers or givers[-1] == len(path) - 1:
+        return None
+    if "flex" in _class_tokens(outlet):
+        return None
+    if not any("flex-1" in _class_tokens(root) for root in _page_roots(outlet)):
+        return None
+    wrapper = path[givers[-1] + 1]
+    moved = " ".join(_class_tokens(wrapper, ordered=True)) or "p-4"
+    return (
+        f"page `{page}` asks for the room left under its bar "
+        f"(`flex-1` on its root), but `{layout}` writes its `ui.outlet()` "
+        f"inside `{_call_name(wrapper)}`, not directly in the "
+        f"`{_call_name(path[givers[-1]])}`: "
+        f"the pane gives that room to its DIRECT outlet only, so the page "
+        f"grows with its content instead. Write `ui.outlet()` directly in "
+        f"the pane, and put the wrapper's padding or width on the outlet "
+        f'itself: `ui.outlet(classes="{moved}")`.'
+    )
+
+
+def _page_roots(outlet: Any) -> Iterable[Any]:
+    """The page's root components, seen through a ``@refreshable`` zone or a
+    fragment: the pane's theme reaches a ``flex-1`` root inside one too."""
+    for child in getattr(outlet, "_children", None) or ():
+        if getattr(type(child), "IS_TRANSPARENT_WRAPPER", False):
+            yield from getattr(child, "_children", None) or ()
+        else:
+            yield child
+
+
+def _class_tokens(component: Any, *, ordered: bool = False) -> Any:
+    """The literal ``classes=`` of ``component``, list form flattened
+    (``_user_classes_str``): a set, or the tokens in order."""
+    reader = getattr(component, "_user_classes_str", None)
+    tokens = reader().split() if reader else []
+    return tokens if ordered else set(tokens)
 
 
 def _index_tree(

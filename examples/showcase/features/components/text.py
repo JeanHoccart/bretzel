@@ -4,8 +4,9 @@ from bretzel import ui
 from bretzel.state import ClientState, field
 from examples.showcase.lib.example import example, page_header
 
-SUMMARY = ("Ten sizes, four weights, every semantic colour, truncation — "
-           "and text that follows the browser's state live.")
+SUMMARY = ("Ten sizes, four weights, every semantic colour, truncation, lines "
+           "composed of several styles — and text that follows the browser's "
+           "state live.")
 
 
 def type_scale() -> None:
@@ -68,10 +69,21 @@ def live_text() -> None:
         ui.text("Workspace name", size="sm", weight="medium")
         ui.input(value=workspace.slug, suffix=".bretzel.app",
                  attrs={"aria-label": "Workspace address"})
-        with ui.hstack(gap="xs"):
-            ui.text("Your team will sign in at", size="sm", color="muted")
-            ui.text(workspace.slug + ".bretzel.app", size="sm", weight="medium",
-                    classes="font-mono")
+        with ui.text(size="sm", color="muted"):
+            ui.text("Your team will sign in at ")
+            ui.text(workspace.slug + ".bretzel.app", weight="medium",
+                    color="text", classes="font-mono")
+
+
+def composed_line() -> None:
+    with ui.text(tag="p", color="muted", classes="max-w-md"):
+        ui.text("Invoice ")
+        ui.text("INV-2041", weight="semibold", color="text")
+        ui.text(" for ")
+        ui.mark("Northwind Traders")
+        ui.text(" is ")
+        ui.text("overdue by 12 days", color="error", weight="medium")
+        ui.text(". A reminder goes out tomorrow at 9:00.")
 
 
 def page() -> None:
@@ -86,6 +98,9 @@ def page() -> None:
             note="truncate=True cuts with an ellipsis instead of breaking the row.")
     example("Paragraphs", paragraph,
             note="tag=\"p\" for real paragraphs; align= for centred or justified copy.")
+    example("A line of several styles", composed_line,
+            note="Without a text, a with block composes the line: each run keeps "
+                 "its own weight or colour, and the line wraps as one paragraph.")
     example("Text that follows the browser", live_text, uses=[Workspace],
             note="Pass a ClientState field instead of a string: the text follows "
                  "every keystroke, with no request to the server.")

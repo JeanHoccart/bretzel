@@ -1,7 +1,8 @@
 """``FormField`` — wraps an input with label / hint / error display.
 
 Error inference is **implemented**: ``_infer_child_error()`` reads
-``owner.errors[field_name]`` through the child's ``AUTONAME_FROM`` stamp,
+the error of the bound field (``owner.errors.get(field_name)``)
+through the child's ``AUTONAME_FROM`` stamp,
 and ``render()`` calls it — so a ``ui.input(value=form.email)`` inside a
 ``form_field`` surfaces ``form.errors["email"]`` by itself, with no
 explicit ``error=``. ``error`` and ``hint`` are bindable besides
@@ -26,9 +27,11 @@ from typing import Any, ClassVar
 from bretzel.components.base import Component, reactive_prop, stamp_display_none
 from bretzel.components.base.arguments import has_content, shown
 from bretzel.components.base.attrs import ComponentUsageError
+from bretzel.components.base.field_wiring import is_a_field_control
 from bretzel.components.inputs.form_field.theme import FORM_FIELD_THEME
 from bretzel.core.tree import Element
 from bretzel.core.tree import TextNode as TextNode
+from bretzel.state import ServerState
 
 
 class FormField(Component):
@@ -37,6 +40,9 @@ class FormField(Component):
 
     THEME: ClassVar[dict[str, Any]] = FORM_FIELD_THEME
     THEME_KEY: ClassVar[str] = "form_field"
+    #: Its label names the controls inside it: it takes ``required``, but
+    #: is no control itself (``field_wiring.is_a_field_control``).
+    NAMES_ITS_CONTROLS: ClassVar[bool] = True
     # both change at runtime. label/required/name are design-time.
     BINDABLE_PROPS: ClassVar[tuple[str, ...]] = ()
 
@@ -70,7 +76,7 @@ class FormField(Component):
         The child carries its field via the autoname stamp : the value
         bound to ``AUTONAME_FROM`` (``value=form.amount``) is a server-
         state scalar wrapper exposing ``field_name`` (which field) and
-        ``owner`` (which state instance). ``owner.errors[field_name]`` is
+        ``owner`` (which state instance). ``owner.errors.get(field_name)`` is
         the message the action dispatcher collected when hydrating the
         form. Mirrors the autoname lookup in
         :meth:`Component.emit_attrs` — so no ``error=form.errors.get(...)``
@@ -85,11 +91,13 @@ class FormField(Component):
             owner = getattr(raw, "owner", None)
             if not field_name or owner is None:
                 continue
-            errors = getattr(owner, "errors", None)
-            if isinstance(errors, dict):
-                message = errors.get(field_name)
-                if message:
-                    return str(message)
+            # By key: a read of that field, not of the state
+            # (``State.errors``). A client state has no messages.
+            if not isinstance(owner, ServerState):
+                continue
+            message = owner.errors.get(field_name)
+            if message:
+                return message
         return None
 
     def _descendants(self) -> list[Any]:
@@ -102,7 +110,7 @@ class FormField(Component):
         while stack:
             node = stack.pop()
             found.append(node)
-            if hasattr(node, "_descendants"):   # a nested field names its own
+            if getattr(type(node), "NAMES_ITS_CONTROLS", False):  # a nested field names its own
                 continue
             stack.extend(reversed(getattr(node, "_children", None) or []))
         return found
@@ -129,7 +137,7 @@ class FormField(Component):
         # Done BEFORE children render so we can stamp aria-invalid /
         # aria-describedby on the bound form-control. When no explicit
         # ``error=`` was passed, the wrapped input's bound server-state
-        # field supplies the message via ``owner.errors[field]`` (zero
+        # field supplies the message via ``owner.errors.get(field)`` (zero
         # call-site wiring). Explicit ``error=`` (literal or binding) wins.
         inferred_error = False
         if (self._reactive_values.get("error") is None
@@ -180,16 +188,11 @@ class FormField(Component):
         label = shown(self, "label")
         label_id = f"{self.id}-label" if has_content(label) else None
         for child in self._descendants():
-            descriptors = getattr(type(child), "__reactive_props__", {})
-            # The label names every control of the field — what takes the
-            # focus and holds a value, a switch or a tags input too, which
-            # have no ``required`` (a button or a link keeps its own words);
-            # required and error go to the controls that take them.
-            control = "required" in descriptors or (
-                getattr(type(child), "FOCUS_TARGET", None) is not None
-                and "value" in descriptors)
-            if not control:
+            # The label names every control of the field; required and error
+            # go to the controls that take them.
+            if not is_a_field_control(type(child)):
                 continue
+            descriptors = getattr(type(child), "__reactive_props__", {})
             if label_id is not None and "aria-labelledby" not in child._raw_attrs:
                 child._raw_attrs["aria-labelledby"] = label_id
             if "required" not in descriptors:

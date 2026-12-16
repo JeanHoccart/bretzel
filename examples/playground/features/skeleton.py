@@ -38,12 +38,6 @@ class SkeletonPlayground(PageState):
     tooltip:     str = field(default="")
 
 
-def server_changed(state: SkeletonPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -90,44 +84,34 @@ def server_panel() -> None:
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("variant"):
             ui.select(value=state.variant,
-                      options=[(v, v) for v in VARIANTS],
-                      on_change=server_changed)
+                      options=[(v, v) for v in VARIANTS])
         with control("width"):
-            ui.input(value=state.width, placeholder="200px / 50%",
-                     on_change=server_changed)
+            ui.input(value=state.width, placeholder="200px / 50%")
         with control("height"):
-            ui.input(value=state.height, placeholder="1rem / 80px",
-                     on_change=server_changed)
+            ui.input(value=state.height, placeholder="1rem / 80px")
         with control("animated"):
-            ui.switch(checked=state.animated, on_change=server_changed)
+            ui.switch(checked=state.animated)
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!rounded-2xl",
-                     on_change=server_changed)
+                     placeholder="!rounded-2xl")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-skeleton",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-skeleton")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Loading content",
-                     on_change=server_changed)
+                     placeholder="Loading content")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="opacity: 0.7",
-                     on_change=server_changed)
+                     placeholder="opacity: 0.7")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=skeleton",
-                        on_change=server_changed)
+                        placeholder="data-test=skeleton")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Loading…",
-                     on_change=server_changed)
+                     placeholder="Loading…")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 

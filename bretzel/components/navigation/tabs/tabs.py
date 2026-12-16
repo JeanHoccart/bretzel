@@ -58,6 +58,7 @@ from bretzel.components.base.field_wiring import hidden_carrier_attrs, relocate_
 from bretzel.components.base.scope_wiring import bool_attr, scope_literal
 from bretzel.components.base.universals import finish_render
 from bretzel.components.navigation.tabs.theme import TABS_THEME
+from bretzel.core import TRACKER
 from bretzel.core.tree import Element
 
 
@@ -78,6 +79,7 @@ def _tab_from_url(param: str) -> str:
 
     ctx = maybe_current_context()
     request = getattr(ctx, "request", None) if ctx is not None else None
+    TRACKER.note_session()
     params = getattr(request, "query_params", None)
     if params is None:
         return ""
@@ -404,6 +406,11 @@ class Tab(Component):
     with it — caveat caller).
     """
 
+    #: The element is not the caller's to choose (``tag=`` refused).
+    REFUSED_PROPS: ClassVar[dict[str, str]] = {
+        "tag": 'the tab strip draws each tab as a `<button role="tab">`.',
+    }
+
     THEME_KEY: ClassVar[str] = "tab"
     DEFAULT_TAG: ClassVar[str] = "button"
     IS_CONTAINER: ClassVar[bool] = False
@@ -535,6 +542,11 @@ class Tab(Component):
 
 class TabPanel(Component):
     """Content shown when its ``tab`` matches the active id."""
+
+    #: The element is not the caller's to choose (``tag=`` refused).
+    REFUSED_PROPS: ClassVar[dict[str, str]] = {
+        "tag": "the tabs draw each panel. Put your element inside the panel's `with` block.",
+    }
 
     THEME_KEY: ClassVar[str] = "tab_panel"
     # Show/hide derived from Tabs.value at the parent level.

@@ -1,8 +1,9 @@
 """Two CLI rough edges reported by the comparison's builder (2026-10-25).
 
-- ``python -m bretzel.render.vendor --help`` STARTED the download: its
-  arguments were not read. ``bretzel vendor`` now exists, and both read
-  ``--help`` / ``--force``.
+- ``python -m bretzel.render.third_party --help`` STARTED the download: its
+  arguments were not read. It reads ``--help`` / ``--force`` now. (The
+  ``bretzel vendor`` command it once had is the app's libraries since
+  2026-12-06: ``vendor add``, ``list``, ``remove``, ``verify``.)
 - ``bretzel check --deep helpdesk.main:app`` (and ``bretzel dev``) could
   not import an app that is not installed — a uv "virtual" project —
   without ``PYTHONPATH=.``; the ASGI runners put the app's directory first.
@@ -18,7 +19,6 @@ import sys
 
 import pytest
 
-from bretzel.cli.main import main
 from bretzel.introspect._target import load_target
 from bretzel.probe._server import resolve
 
@@ -27,29 +27,22 @@ def _no_download(*args, **kwargs):
     raise AssertionError("--help must not download anything")
 
 
-@pytest.mark.parametrize("argv", [["vendor", "--help"]])
-def test_bretzel_vendor_help_prints_and_downloads_nothing(argv, monkeypatch, capsys) -> None:
-    monkeypatch.setattr("bretzel.render.vendor.download_all", _no_download)
+def test_the_module_entry_point_reads_its_arguments(monkeypatch) -> None:
+    from bretzel.render import third_party
+
+    monkeypatch.setattr(third_party, "download_all", _no_download)
     with pytest.raises(SystemExit) as stop:
-        main(argv)
-    assert stop.value.code == 0
-    assert "--force" in capsys.readouterr().out
-
-
-def test_the_module_entry_point_reads_its_arguments(monkeypatch, capsys) -> None:
-    from bretzel.render import vendor
-
-    monkeypatch.setattr(vendor, "download_all", _no_download)
-    with pytest.raises(SystemExit) as stop:
-        vendor.main(["--help"])
+        third_party.main(["--help"])
     assert stop.value.code == 0
 
 
-def test_bretzel_vendor_downloads_with_force(monkeypatch) -> None:
+def test_the_module_entry_point_downloads_with_force(monkeypatch) -> None:
+    from bretzel.render import third_party
+
     seen = {}
-    monkeypatch.setattr("bretzel.render.vendor.download_all",
+    monkeypatch.setattr(third_party, "download_all",
                         lambda force=False: seen.setdefault("force", force) and [])
-    assert main(["vendor", "--force"]) == 0
+    assert third_party.main(["--force"]) == 0
     assert seen["force"] is True
 
 

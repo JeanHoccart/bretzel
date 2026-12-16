@@ -12,7 +12,7 @@ v1, lean scope).
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
+from bretzel.state import ClientState, PageState, field
 
 from examples.playground.features.inspection import control, emitted_html_block
 
@@ -88,12 +88,6 @@ def clear_log() -> None:
     SliderEvents().log = []
 
 
-def server_changed(state: SliderPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 # ── Helpers ───────────────────────────────────────────────────────────
 
 
@@ -162,60 +156,49 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("range"):
-            ui.switch(checked=state.range, on_change=server_changed)
+            ui.switch(checked=state.range)
         with control("min"):
-            ui.input(value=state.min, on_change=server_changed)
+            ui.input(value=state.min)
         with control("max"):
-            ui.input(value=state.max, on_change=server_changed)
+            ui.input(value=state.max)
         with control("step"):
-            ui.input(value=state.step, on_change=server_changed)
+            ui.input(value=state.step)
         with control("disabled"):
-            ui.switch(checked=state.disabled,
-                      on_change=server_changed)
+            ui.switch(checked=state.disabled)
         with control("required"):
-            ui.switch(checked=state.required,
-                      on_change=server_changed)
+            ui.switch(checked=state.required)
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control(
             "initial (single: '50' / range: '20,80')"
         ):
-            ui.input(value=state.initial, on_change=server_changed)
+            ui.input(value=state.initial)
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!w-72",
-                     on_change=server_changed)
+                     placeholder="!w-72")
         with control("id"):
             ui.input(value=state.custom_id,
-                     placeholder="my-slider",
-                     on_change=server_changed)
+                     placeholder="my-slider")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Volume",
-                     on_change=server_changed)
+                     placeholder="Volume")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="--track-width: 200px",
-                     on_change=server_changed)
+                     placeholder="--track-width: 200px")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=slider",
-                        on_change=server_changed)
+                        placeholder="data-test=slider")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Drag to set",
-                     on_change=server_changed)
+                     placeholder="Drag to set")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 
@@ -555,13 +538,12 @@ def page() -> None:
                         color="muted", size="sm",
                     )
                     cevents = SliderClientEvents()
-                    _new_value = ClientExpression("$event.target.value")
                     with ui.flex(justify="center"):
                         ui.slider(
                             value=50,
-                            on_change=cevents.log.push(_new_value),
-                            on_focus=cevents.log.push("focus"),
-                            on_blur=cevents.log.push("blur"),
+                            on_change=cevents.log.append("change"),
+                            on_focus=cevents.log.append("focus"),
+                            on_blur=cevents.log.append("blur"),
                         )
 
                     ui.divider()
@@ -576,10 +558,7 @@ def page() -> None:
 
                     ui.divider()
 
-                    log_text = ClientExpression(
-                        '($bz.state.SliderClientEvents.default.log'
-                        ' || []).join("\\n") || "(no events yet)"'
-                    )
+                    log_text = cevents.log.join("\n", empty="(no events yet)")
                     ui.text(log_text,
                             color="muted", size="sm",
                             classes="font-mono whitespace-pre")
@@ -594,7 +573,7 @@ def page() -> None:
                         serialize_html(
                             ui.slider(
                                 value=50,
-                                on_change=cevents.log.push(_new_value),
+                                on_change=cevents.log.append("change"),
                             )
                         ),
                     )

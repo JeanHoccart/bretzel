@@ -47,6 +47,7 @@ from bretzel.introspect.capabilities import (
     render_capabilities,
 )
 from bretzel.introspect.components import (
+    FOCUS_BOUND_KWARGS,
     RESERVED_KWARGS,
     describe_component,
     describe_components,
@@ -105,6 +106,7 @@ from bretzel.introspect.symbols import (
     symbol_owners,
 )
 from bretzel.introspect.theme_sheet import theme_sheet
+from bretzel.introspect.widgets import WidgetDetail, describe_widget, render_widget
 
 __all__ = (
     "CAPABILITIES",
@@ -112,6 +114,7 @@ __all__ = (
     "Capability",
     "capability_names",
     "render_capabilities",
+    "FOCUS_BOUND_KWARGS",
     "RESERVED_KWARGS",
     "SCHEMA_VERSION",
     "SOURCE_REACTIVE_PROP",
@@ -171,7 +174,9 @@ def index(*, full: bool = True) -> str:
     return render_index(full=full)
 
 
-def resolve(name: str) -> ModuleSection | ComponentInfo | HelperInfo | SymbolDetail:
+def resolve(
+    name: str,
+) -> ModuleSection | ComponentInfo | HelperInfo | SymbolDetail | WidgetDetail:
     """The symbol designated by ``name``, in its dataclass form.
 
     **The order of the tiers lives HERE and nowhere else.** It was
@@ -191,13 +196,21 @@ def resolve(name: str) -> ModuleSection | ComponentInfo | HelperInfo | SymbolDet
     - a component (``button`` or ``ui.button`` — the real call site
       carries the prefix, requiring it would be needless friction);
     - **any other public symbol** (``page``, ``PageState``,
-      ``ClientBinding``, ``ROUTE_ACTION``), bare or qualified.
+      ``ClientBinding``, ``ROUTE_ACTION``), bare or qualified;
+    - an app's widget, ``module:Class`` — an ``AnyWidget`` subclass, its
+      traits and what its module listens to.
 
     The ``ui.`` prefix forces the second family: it is the only way to
     ask for the component when a name is carried by both surfaces.
     """
     if name in module_names():
         return describe_module(name)
+
+    # An app's widget: ``module:Class``, the way an app object is named
+    # everywhere (``bretzel dev examples.kanban.main:app``). A bare class
+    # name cannot be found — nothing says which module declares it.
+    if ":" in name:
+        return describe_widget(name)
 
     # An UNCLASSIFIED package — tested after the table, which is more
     # precise when it exists (it groups by need, the tree does not).
@@ -252,6 +265,8 @@ def describe(name: str) -> str:
         return rendered
     if isinstance(found, SymbolDetail):
         return render_symbol(found)
+    if isinstance(found, WidgetDetail):
+        return render_widget(found)
     if isinstance(found, PackageNode):
         return render_package(found)
     return render_detail(found) + _homonym_note(found.ui_name)

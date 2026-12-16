@@ -54,22 +54,22 @@ from bretzel.render.texts import (
     template,
     text,
 )
-from bretzel.render.types import BretzelApp
-from bretzel.render.vendor import (
+from bretzel.render.third_party import (
     ROUTE_ICONS,
-    ROUTE_VENDOR,
-    VendoredAsset,
+    ROUTE_THIRD_PARTY,
+    ThirdPartyAsset,
     cached_name,
     downloadable_assets,
-    ensure_vendored,
+    ensure_third_party,
     icon_payload,
     prosemirror_asset,
     route_for,
     served_assets,
-    vendored_assets,
-    vendored_is_available,
-    vendored_local_path,
+    third_party_is_local,
+    third_party_local_path,
+    third_party_scripts,
 )
+from bretzel.render.types import BretzelApp
 from bretzel.render.zone_diff import ZoneMaps
 
 __all__ = [
@@ -100,22 +100,22 @@ __all__ = [
     "template",
     "text",
     "DEFAULT_HTMX_URL",
-    # Third-party scripts brought in-house (``.bretzel/vendor/``) — the
+    # Third-party scripts brought in-house (``.bretzel/third-party/``) — the
     # server layer serves them, so it comes through here and not through
     # the submodule.
     "ROUTE_ICONS",
-    "ROUTE_VENDOR",
-    "VendoredAsset",
+    "ROUTE_THIRD_PARTY",
+    "ThirdPartyAsset",
     "cached_name",
     "downloadable_assets",
     "prosemirror_asset",
     "route_for",
     "served_assets",
-    "ensure_vendored",
+    "ensure_third_party",
     "icon_payload",
-    "vendored_assets",
-    "vendored_is_available",
-    "vendored_local_path",
+    "third_party_scripts",
+    "third_party_is_local",
+    "third_party_local_path",
     # Inspection helper
     "serialize_html",
     # No-div-soup fusion

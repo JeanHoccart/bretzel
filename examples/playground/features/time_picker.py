@@ -9,8 +9,12 @@ import datetime as dt
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
-from examples.playground.features.inspection import control, emitted_html_block
+from bretzel.state import ClientState, PageState, field
+from examples.playground.features.inspection import (
+    client_handler,
+    control,
+    emitted_html_block,
+)
 
 PATH = "/time_picker"
 
@@ -88,17 +92,8 @@ def clear_log() -> None:
     state.log = []
 
 
-def server_changed(state: TimePickerPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed control's value
-    # into ``state`` (coerced + persisted).
-    pass
-
-
 def playground_change_handler(value: str = "") -> None:
     log(f"playground-server-change(value={value!r})")
-
-
-_CLIENT_CHANGE_EXPR = "$el.classList.toggle('ring-4')"
 
 
 def parse_extra_attrs(blob: str) -> dict:
@@ -152,10 +147,10 @@ def build_preview(state: TimePickerPlayground) -> dict:
     if state.on_change_mode == "server":
         kwargs["on_change"] = playground_change_handler
     elif state.on_change_mode == "client":
-        kwargs["on_change"] = _CLIENT_CHANGE_EXPR
+        kwargs["on_change"] = client_handler()
     elif state.on_change_mode == "both":
         kwargs["on_change"] = [playground_change_handler,
-                               _CLIENT_CHANGE_EXPR]
+                               client_handler()]
     return kwargs
 
 
@@ -165,73 +160,58 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("value"):
-            ui.input(value=state.value, placeholder="09:30",
-                     on_change=server_changed)
+            ui.input(value=state.value, placeholder="09:30")
         with control("step (minutes)"):
             ui.select(value=state.step,
-                      options=[(s, str(s)) for s in STEPS],
-                      on_change=server_changed)
+                      options=[(s, str(s)) for s in STEPS])
         with control('min (empty = no floor)'):
-            ui.input(value=state.min, placeholder="09:00",
-                     on_change=server_changed)
+            ui.input(value=state.min, placeholder="09:00")
         with control('max (empty = no ceiling)'):
-            ui.input(value=state.max, placeholder="18:00",
-                     on_change=server_changed)
+            ui.input(value=state.max, placeholder="18:00")
         with control("placeholder"):
-            ui.input(value=state.placeholder, on_change=server_changed)
+            ui.input(value=state.placeholder)
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("hour_label / minute_label"), ui.hstack(gap="xs"):
-            ui.input(value=state.hour_label, on_change=server_changed)
-            ui.input(value=state.minute_label, on_change=server_changed)
+            ui.input(value=state.hour_label)
+            ui.input(value=state.minute_label)
         with control("disabled"):
-            ui.switch(checked=state.disabled, on_change=server_changed)
+            ui.switch(checked=state.disabled)
         with control("required"):
-            ui.switch(checked=state.required, on_change=server_changed)
+            ui.switch(checked=state.required)
         with control("clearable"):
-            ui.switch(checked=state.clearable, on_change=server_changed)
+            ui.switch(checked=state.clearable)
         with control("close_on_pick"):
-            ui.switch(checked=state.close_on_pick, on_change=server_changed)
+            ui.switch(checked=state.close_on_pick)
         with control("name (overrides autoname)"):
-            ui.input(value=state.name, placeholder="start_at",
-                     on_change=server_changed)
+            ui.input(value=state.name, placeholder="start_at")
         with control("classes"):
-            ui.input(value=state.classes, placeholder="!max-w-xs",
-                     on_change=server_changed)
+            ui.input(value=state.classes, placeholder="!max-w-xs")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-time",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-time")
         with control("aria-label"):
-            ui.input(value=state.aria_label, placeholder='Start time',
-                     on_change=server_changed)
+            ui.input(value=state.aria_label, placeholder='Start time')
         with control("style"):
-            ui.input(value=state.style, placeholder="max-width: 200px",
-                     on_change=server_changed)
+            ui.input(value=state.style, placeholder="max-width: 200px")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=time",
-                        on_change=server_changed)
+                        placeholder="data-test=time")
         with control("tooltip"):
-            ui.input(value=state.tooltip, placeholder="Quand ?",
-                     on_change=server_changed)
+            ui.input(value=state.tooltip, placeholder="Quand ?")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
         with control("on_change mode"):
             ui.select(value=state.on_change_mode,
                       options=[("none", "None (no handler)"),
                                ("server", "Server callable"),
                                ("client", "Client string"),
-                               ("both", "Both (list)")],
-                      on_change=server_changed)
+                               ("both", "Both (list)")])
 
     ui.divider()
 
@@ -589,11 +569,7 @@ def page() -> None:
                                    disabled=client.locked)
                 with control("miroir"):
                     ui.text(
-                        ClientExpression(
-                            "'value: ' + "
-                            "($bz.state.TimePickerClient"
-                            ".default.picked || '(empty)')"
-                        ),
+                        "value: " + (client.picked | "(empty)"),
                         color="muted", size="sm",
                         classes="font-mono",
                     )
@@ -669,10 +645,7 @@ def page() -> None:
                     with ui.hstack(gap="md", align="center"):
                         ui.time_picker(value=lie.picked)
                         ui.text(
-                            ClientExpression(
-                                "'Valeur : ' + ($bz.state.TimePickerClient"
-                                ".ext_binding.picked || '(aucune)')"
-                            ),
+                            "Valeur : " + (lie.picked | "(aucune)"),
                             color="muted", size="sm", classes="font-mono",
                         )
 
@@ -697,10 +670,7 @@ def page() -> None:
                         ui.button("Clear", size="xs", variant="ghost",
                                   on_click=m3.clear())
                         ui.text(
-                            ClientExpression(
-                                "'Store : ' + ($bz.state.TimePickerClient"
-                                ".ext_both.picked || '(empty)')"
-                            ),
+                            "Store : " + (deux.picked | "(empty)"),
                             color="muted", size="sm", classes="font-mono",
                         )
 
@@ -709,11 +679,10 @@ def page() -> None:
                 ' onto a ClientState. Zero network.',
                     color="muted", size="sm")
             cevents = TimePickerClientEvents()
-            _new_value = ClientExpression("$event.target.value")
             with ui.flex(classes="max-w-xs"):
                 ui.time_picker(
                     value=dt.time(9, 0),
-                    on_change=cevents.log.push(_new_value),
+                    on_change=cevents.log.append("change"),
                 )
 
             ui.divider()
@@ -727,10 +696,7 @@ def page() -> None:
             ui.divider()
 
             ui.text(
-                ClientExpression(
-                    '($bz.state.TimePickerClientEvents.default.log'
-                    ' || []).join("\\n") || "(no events yet)"'
-                ),
+                cevents.log.join("\n", empty="(no events yet)"),
                 color="muted", size="sm",
                 classes="font-mono whitespace-pre",
             )
@@ -744,7 +710,7 @@ def page() -> None:
                 serialize_html(
                     ui.time_picker(
                         value=dt.time(9, 0),
-                        on_change=cevents.log.push(_new_value),
+                        on_change=cevents.log.append("change"),
                     )
                 ),
             )

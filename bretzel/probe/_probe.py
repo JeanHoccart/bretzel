@@ -152,30 +152,68 @@ class Probe:
         finally:
             net._close(tuple(s for w, m in marks for s in w.since(m)))
 
+    # ── signing a window in ───────────────────────────────────────────
+    def login(self, user_id: str, *, window: Window | None = None) -> None:
+        """Sign every window — or ``window`` — in as ``user_id``.
+
+        The window gets the cookies ``auth.login(user_id)`` would have set,
+        in a fresh session: the next page it opens is the signed-in one.
+        Like ``auth.login``, nothing is checked — the proof (a password, a
+        door) is the app's, and the probe skips it to reach the screens
+        behind it. An app that names its users through ``@auth.source``
+        only (a header, a proxy) is not reached this way.
+        """
+        from bretzel.server.auth import identity_cookies
+
+        app = self._in_process("login()")
+        cookies = identity_cookies(app.config, user_id)
+        for target in (window,) if window is not None else self.windows:
+            target.page.context.add_cookies([
+                {"name": name, "value": value, "url": self.base_url,
+                 "httpOnly": True, "sameSite": "Lax"}
+                for name, value in cookies.items()
+            ])
+
     # ── reading what the SERVER believes ──────────────────────────────
     def state[S](self, klass: type[S], *, of: Window | None = None) -> S:
-        """Return the shared backend state at the current instant."""
-        from bretzel.state import AppState, StateRegistry
+        """Return the state the server holds at the current instant.
 
-        if self._app is None:
-            raise ScopeNotReadableError(
-                "state() needs thread mode: in subprocess mode the app "
-                "lives elsewhere, so its state backend is not in this "
-                "process. Re-run without serve=\"subprocess\"."
-            )
-        if of is not None:
-            raise ScopeNotReadableError(
-                "of= is not shipped yet: reading a session scope requires "
-                "decrypting the window's signed cookie."
-            )
-        if not (isinstance(klass, type) and issubclass(klass, AppState)):
-            raise ScopeNotReadableError(
-                f"{klass.__name__} is not an AppState. Only the shared "
-                "scope can be read without a request: a PageState is indexed "
-                "by a render uuid, a SessionState by a cookie."
-            )
+        An ``AppState`` needs nothing; a ``SessionState`` or a ``UserState``
+        is the one of the window ``of=`` — its session, its signed-in user
+        — read from its cookies as the app reads them. A ``PageState`` is
+        indexed by a render, which no window names: it is refused.
+        """
+        from bretzel.state import StateRegistry
+        from bretzel.state.scopes import AUDIENCES
 
-        backend = self._app.state_backend
+        app = self._in_process("state()")
+        scope = getattr(klass, "__scope__", None)
+        if scope not in AUDIENCES:
+            raise ScopeNotReadableError(
+                f"{klass.__name__} is no server state of the app, the "
+                "session or the user: a PageState is indexed by a render "
+                "uuid, which no window names, and a ClientState lives in the "
+                "browser. Read what the page shows."
+            )
+        session_id = user_id = None
+        if scope != "app":
+            if of is None:
+                raise ScopeNotReadableError(
+                    f"{klass.__name__} belongs to a session: say whose, "
+                    "`p.state(…, of=p.windows[0])`."
+                )
+            session_id, user_id = self._identity_of(of, app)
+            if session_id is None:
+                raise ScopeNotReadableError(
+                    f"window {of.name} has no session yet: open a page in it first."
+                )
+            if scope == "user" and user_id is None:
+                raise ScopeNotReadableError(
+                    f"window {of.name} is not signed in, so it has no "
+                    f"{klass.__name__}: `p.login(…)` first."
+                )
+
+        backend = app.state_backend
         if backend is None:
             raise ScopeNotReadableError(
                 "the app has no state backend yet — it is wired at "
@@ -189,13 +227,32 @@ class Probe:
         # version of this body copied all three: that is exactly the
         # divergence ``_build`` carries the scar of.
         #
-        # A throwaway registry is enough: the ``app`` scope depends on no
-        # request identity, and its instance cache dies with it.
-        resolved = StateRegistry(backend).try_sync_resolve(klass)
+        # A throwaway registry is enough: it carries the window's identity
+        # as the request's would, and its instance cache dies with it.
+        resolved = StateRegistry(
+            backend, session_id=session_id, user_id=user_id,
+        ).try_sync_resolve(klass)
         # ``None`` = the backend carries nothing yet, so the state IS
         # its defaults. Outside a registry, ``klass()`` builds without
         # hydrating.
         return resolved if resolved is not None else klass()
+
+    def _in_process(self, what: str) -> Any:
+        """The app object — only thread mode has it in this process."""
+        if self._app is None:
+            raise ScopeNotReadableError(
+                f"{what} needs thread mode: in subprocess mode the app "
+                "lives elsewhere, with its keys and its state backend. "
+                "Re-run without serve=\"subprocess\"."
+            )
+        return self._app
+
+    def _identity_of(self, window: Window, app: Any) -> tuple[str | None, str | None]:
+        """``(session id, user id)`` the window's cookies carry."""
+        from bretzel.server.auth import identity_of_cookies
+
+        jar = {c["name"]: c["value"] for c in window.page.context.cookies(self.base_url)}
+        return identity_of_cookies(app.config, jar)
 
     # ── rendre le verdict ─────────────────────────────────────────────
     def report(self) -> None:
@@ -216,8 +273,13 @@ def probe(
     headed: bool = False,
     out: Path | str | None = None,
     serve: str = "thread",
+    port: int | None = None,
 ) -> Iterator[Probe]:
-    """Serve an application, open browser windows, and run checks on exit."""
+    """Serve an application, open browser windows, and run checks on exit.
+
+    ``port`` serves it there instead of on a free port — for a machine
+    where only some ports are open.
+    """
     out_dir = (
         Path(out)
         if out
@@ -226,7 +288,7 @@ def probe(
     out_dir.mkdir(parents=True, exist_ok=True)
 
     with (
-        _serve_app(app, mode=serve) as (base_url, served),
+        _serve_app(app, mode=serve, port=port) as (base_url, served),
         contexts(windows, size=size, headed=headed) as ctxs,
     ):
         opened = tuple(

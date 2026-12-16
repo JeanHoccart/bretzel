@@ -8,7 +8,6 @@ Events: ``change`` / ``focus`` / ``blur`` / ``search``.
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression
 from examples.playground.features.inspection import control, emitted_html_block
 from examples.playground.features.tags_input.logic import (
     clear_log,
@@ -18,7 +17,6 @@ from examples.playground.features.tags_input.logic import (
     log_search,
     matching_contacts,
     search_addresses,
-    server_changed,
 )
 from examples.playground.features.tags_input.state import (
     COLORS,
@@ -124,45 +122,38 @@ def server_panel() -> None:
     state = TagsInputPlayground()
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("placeholder"):
-            ui.input(value=state.placeholder, on_change=server_changed)
+            ui.input(value=state.placeholder)
         with control("pattern (an e-mail address)"):
-            ui.switch(checked=state.pattern, on_change=server_changed)
+            ui.switch(checked=state.pattern)
         with control("options + render (the address book)"):
-            ui.switch(checked=state.suggestions, on_change=server_changed)
+            ui.switch(checked=state.suggestions)
         with control("disabled"):
-            ui.switch(checked=state.disabled, on_change=server_changed)
+            ui.switch(checked=state.disabled)
         with control("color"):
-            ui.select(value=state.color, options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+            ui.select(value=state.color, options=[(c, c) for c in COLORS])
         with control("size"):
-            ui.select(value=state.size, options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+            ui.select(value=state.size, options=[(s, s) for s in SIZES])
         with control("variant (surface / ghost)"):
             ui.select(value=state.variant,
-                      options=[("surface", "surface"), ("ghost", "ghost")],
-                      on_change=server_changed)
+                      options=[("surface", "surface"), ("ghost", "ghost")])
         with control("initial (comma-separated)"):
-            ui.input(value=state.initial, on_change=server_changed)
+            ui.input(value=state.initial)
         with control("classes"):
-            ui.input(value=state.classes, placeholder="max-w-md",
-                     on_change=server_changed)
+            ui.input(value=state.classes, placeholder="max-w-md")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="recipients",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="recipients")
         with control("aria-label"):
-            ui.input(value=state.aria_label, placeholder="Destinataires",
-                     on_change=server_changed)
+            ui.input(value=state.aria_label, placeholder="Destinataires")
         with control("style"):
-            ui.input(value=state.style, on_change=server_changed)
+            ui.input(value=state.style)
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=to", on_change=server_changed)
+                        placeholder="data-test=to")
         with control("tooltip"):
-            ui.input(value=state.tooltip, on_change=server_changed)
+            ui.input(value=state.tooltip)
         with control("visible"):
             ui.select(value=state.visible,
-                      options=[("on", "True (default)"), ("off", "False (skip render)")],
-                      on_change=server_changed)
+                      options=[("on", "True (default)"), ("off", "False (skip render)")])
     ui.divider()
     kwargs = build_preview(state)
     ui.tags_input(**kwargs)
@@ -202,7 +193,7 @@ def events_panel() -> None:
     ui.divider()
     emitted_html_block(
         "Emitted HTML — on_change relocated onto the hidden input",
-        serialize_html(ui.tags_input(TAGS[:3], on_change=log_change)),
+        serialize_html(ui.tags_input(TAGS[:3], placeholder="Tags", on_change=log_change)),
     )
 
 
@@ -353,8 +344,7 @@ def page() -> None:
             bound = TagsInputClient(key="binding_only")
             with ui.hstack(align="center", gap="sm"):
                 ui.text("Value:", color="muted", size="sm")
-                ui.text(ClientExpression(
-                    "JSON.stringify($bz.state.TagsInputClient.binding_only.picked)"),
+                ui.text(bound.picked.join(", "),
                     classes="font-mono", size="sm")
             ui.tags_input(TAGS, value=bound.picked, attrs={"aria-label": 'Mode 2 — ClientBinding only'})
             with ui.hstack(wrap=True, gap="sm"):
@@ -378,24 +368,21 @@ def page() -> None:
         with ui.card(), ui.vstack():
             ui.heading("Client events", level=2)
             cevents = TagsInputClientEvents()
-            typed = ClientExpression("$event.target.value")
             ui.tags_input(
                 TAGS, placeholder="Type, add, remove",
-                on_change=cevents.log.push(typed),
-                on_focus=cevents.log.push("focus"),
-                on_blur=cevents.log.push("blur"),
-                on_search=cevents.log.push(typed),
+                on_change=cevents.log.append("change"),
+                on_focus=cevents.log.append("focus"),
+                on_blur=cevents.log.append("blur"),
+                on_search=cevents.log.append("search"),
             )
             with ui.hstack(justify="between", align="center"):
                 ui.text("Live log (client-reactive — no refresh)", color="muted", size="sm")
                 ui.button("Clear", variant="ghost", size="xs", on_click=cevents.log.clear())
-            ui.text(ClientExpression(
-                '($bz.state.TagsInputClientEvents.default.log || []).join("\\n")'
-                ' || "(no events yet)"'), color="muted", size="sm",
+            ui.text(cevents.log.join("\n", empty="(no events yet)"), color="muted", size="sm",
                 classes="font-mono whitespace-pre")
             ui.divider()
             emitted_html_block(
                 "Emitted HTML — the change handler on the hidden input",
                 serialize_html(ui.tags_input(TAGS[:3],
-                                             on_change=cevents.log.push(typed), attrs={"aria-label": 'Client events'})),
+                                             on_change=cevents.log.append("change"), attrs={"aria-label": 'Client events'})),
             )

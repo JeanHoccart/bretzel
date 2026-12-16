@@ -312,6 +312,11 @@ class Stepper(IndexCommands, Component):
 class Step(Component):
     """Describe one step in a stepper."""
 
+    #: The element is not the caller's to choose (``tag=`` refused).
+    REFUSED_PROPS: ClassVar[dict[str, str]] = {
+        "tag": "the stepper draws each step of its list.",
+    }
+
     THEME_KEY: ClassVar[str] = "step"
     IS_CONTAINER: ClassVar[bool] = False
     # The current index lives at the parent's: one binding per step
@@ -533,6 +538,11 @@ class Step(Component):
 
 class StepPanel(Component):
     """Render content when its step is active."""
+
+    #: The element is not the caller's to choose (``tag=`` refused).
+    REFUSED_PROPS: ClassVar[dict[str, str]] = {
+        "tag": "the stepper draws each panel. Put your element inside the panel's `with` block.",
+    }
 
     THEME_KEY: ClassVar[str] = "step_panel"
     BINDABLE_PROPS: ClassVar[tuple[str, ...]] = ()

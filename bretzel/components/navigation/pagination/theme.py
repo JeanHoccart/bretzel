@@ -1,7 +1,7 @@
 """Default :class:`Pagination` theme.
 
-The visual language — rounded squares, subtle hover, scale-up on the
-active page — is the design-system identity.
+The visual language — rounded squares, subtle hover, the active page in
+the colour's solid fill, at the size of its neighbours.
 
 Slots :
 - ``root``     : the ``<nav>`` flex container, items + ellipsis spaced
@@ -48,7 +48,7 @@ PAGINATION_THEME: dict[str, Any] = {
         # over ``item``'s ``not-disabled:hover:bg-text/5`` — the server's
         # class merge never sees the two together.
         "active": (
-            "bg-(--bz-solid) text-(--bz-on-solid) shadow-sm scale-110 z-10 "
+            "bg-(--bz-solid) text-(--bz-on-solid) z-10 "
             "not-disabled:hover:!bg-(--bz-solid-hover)"
         ),
         # Composed on top of ``item``: no flex/centring and no size here.

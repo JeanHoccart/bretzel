@@ -53,13 +53,13 @@ SCATTER_CHART_THEME: dict[str, Any] = {
             "transition-colors duration-150 ease-out "
             "hover:fill-(--bz-solid)"
         ),
-        "axis":         "stroke-line-strong",
+        "axis":         "stroke-line",
         "axis_label":   "fill-muted",
         # The axis titles, level: the vertical axis's above the plot at
         # its left, the horizontal axis's below it at its right.
         "title_top":    "self-start text-muted",
         "title_bottom": "self-end text-muted",
-        "gridline":     "stroke-line",
+        "gridline":     "stroke-tint",
         "reference_line":  "stroke-(--bz-border-hover)",
         # Painted OVER the dots: a halo in the page colour keeps it
         # readable, and it gives the hover back to the dots beneath.

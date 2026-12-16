@@ -53,10 +53,10 @@ def home() -> None:
     draft = Draft()
     for handler in (by_state, by_bare_name, partial(by_partial, 7)):
         with ui.form(on_submit=handler):
-            ui.input(value=draft.title)
+            ui.input(value=draft.title, attrs={"aria-label": "Titre"})
     with ui.form(on_submit=by_written_name):
-        ui.input(name="note")
-        ui.number_input(name="count")
+        ui.input(name="note", attrs={"aria-label": "Note"})
+        ui.number_input(name="count", attrs={"aria-label": "Nombre"})
 
 
 _app.include(home)

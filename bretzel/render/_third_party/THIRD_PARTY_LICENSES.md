@@ -1,6 +1,6 @@
 # Third-party files shipped with Bretzel
 
-These five files are served by the app itself (`/_bretzel/vendor/`, `/_bretzel/icons/`), so a production page talks to no third-party host. Their SHA-256 are pinned in `bretzel/render/vendor.py` and checked by `tests/consistency/test_vendored_scripts_stay_pinned.py`.
+These five files are served by the app itself (`/_bretzel/third-party/`, `/_bretzel/icons/`), so a production page talks to no third-party host. Their SHA-256 are pinned in `bretzel/render/third_party.py` and checked by `tests/consistency/test_third_party_scripts_stay_pinned.py`.
 
 | File | Upstream | License |
 |---|---|---|

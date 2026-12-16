@@ -22,7 +22,7 @@ def seat_calculator() -> None:
         ui.divider()
         with ui.hstack(justify="between"):
             ui.text(seats + f" × €{SEAT_PRICE:.0f} / month", color="muted")
-            ui.heading("€" + (seats * SEAT_PRICE).to_fixed(2), level=3, size="xl")
+            ui.heading("€" + (seats * SEAT_PRICE).format(",.2f"), level=3, size="xl")
 
 
 def bounds_and_steps() -> None:

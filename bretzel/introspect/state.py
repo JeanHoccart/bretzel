@@ -1,16 +1,16 @@
 """The state classes, read live.
 
 Scope / persistence, every field with its type, its default and its
-validators, the computed ones. It is the anti-rust mirror of the living
-documentation's State chapter: adding a field, wiring a validator or
-changing a default is reflected on the next render, with no edit here.
+validators, the computed ones, how long it is kept and which tabs hear
+it change. It is the anti-rust mirror of the living documentation's
+State chapter: adding a field, wiring a validator or changing a default
+is reflected on the next render, with no edit here. The lifetime and the
+audience are read from the tables the registry and the broadcast obey
+(``DEFAULT_TTLS``, ``AUDIENCES``), not written here.
 
 ⚠️ This module describes **a given class**. The ``bretzel.state``
 *module* itself — the four server scopes, ``field`` / ``computed`` /
-``validator`` — is classified by :mod:`bretzel.introspect.modules`, and
-which persistence backend serves which scope is not derived anywhere.
-Neither is **here**. Do not read the absence of those sections as "this
-is not introspectable".
+``validator`` — is classified by :mod:`bretzel.introspect.modules`.
 """
 
 from __future__ import annotations
@@ -34,6 +34,8 @@ def describe_state(cls: type) -> StateInfo:
     reflects the code as written.
     """
     from bretzel.state import MISSING, ClientState
+    from bretzel.state.registry import DEFAULT_TTLS
+    from bretzel.state.scopes import AUDIENCES
     from bretzel.state.url import (
         AddressableFieldError,
         addressable_fields,
@@ -69,7 +71,8 @@ def describe_state(cls: type) -> StateInfo:
         )
 
     persist = getattr(cls, "__persist__", "memory") if is_client else None
-    scope_label = f"persist={persist!r}" if is_client else getattr(cls, "__scope__", "?")
+    scope = None if is_client else getattr(cls, "__scope__", None)
+    scope_label = f"persist={persist!r}" if is_client else scope or "?"
 
     # Addressability reads in TWO steps because it is declared in two
     # steps: ``field(url="sort")`` NAMES, ``addressable=True`` LIGHTS UP.
@@ -102,6 +105,8 @@ def describe_state(cls: type) -> StateInfo:
         url_params=url_params,
         url_named=url_named,
         url_error=url_error,
+        lifetime=DEFAULT_TTLS.get(scope),
+        audience=AUDIENCES.get(scope),
     )
 
 

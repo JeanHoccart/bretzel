@@ -6,7 +6,7 @@ already carries. The values are decided in
 :mod:`bretzel.server.security`; this file only sets them.
 
 **The policy is built once, lazily.** It depends on the URLs the shell
-emits — so on knowing whether ``python -m bretzel.render.vendor`` has run
+emits — so on knowing whether ``python -m bretzel.render.third_party`` has run
 — and on the resolved theme. Both are known from the first response,
 never before; computing it when the middleware is built would freeze it
 too early. The cost is a single computation per process.
@@ -55,6 +55,7 @@ class SecurityHeadersMiddleware:
         """The policy, computed on the first pass then memoised."""
         if self._policy_cache is None:
             from bretzel.render import shell_sources
+            from bretzel.render.libraries import import_map_of
 
             app = self._bretzel_app
             # ``_css_browser_fallback`` is set by ``Bretzel.__init__``
@@ -71,6 +72,7 @@ class SecurityHeadersMiddleware:
             sources = shell_sources(
                 browser_css=app._css_browser_fallback,
                 mobile_breakpoint=app.config.mobile_breakpoint,
+                import_map=import_map_of(app),
             )
             self._policy_cache = build_policy(
                 inline_bodies=sources.inline,

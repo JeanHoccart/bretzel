@@ -39,7 +39,7 @@ def revoke_keys() -> None:
                 with ui.hstack(gap="sm", justify="end"):
                     ui.button("Keep it", variant="ghost", on_click=dialog.close())
                     ui.button("Revoke", color="error",
-                              on_click=[keys.revoked.push(name), dialog.close()])
+                              on_click=[keys.revoked.append(name), dialog.close()])
             with (ui.card(padding="sm", visible=~keys.revoked.contains(name)),
                   ui.hstack(justify="between")):
                 with ui.hstack(gap="sm"):

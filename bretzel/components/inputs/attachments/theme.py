@@ -80,7 +80,7 @@ ATTACHMENTS_THEME: dict[str, Any] = {
         "file_item": (
             "group relative shrink-0 flex flex-col items-center "
             "justify-start w-28 p-2 rounded-box border-(length:--bz-stroke) border-line "
-            "bg-interface shadow-sm hover:border-(--bz-border-hover) "
+            "bg-surface hover:border-(--bz-border-hover) "
             "hover:bg-(--bz-bg) transition snap-start"
         ),
         "file_thumb": (
@@ -93,7 +93,7 @@ ATTACHMENTS_THEME: dict[str, Any] = {
         ),
         # The size of the text is the step's (``sizes``).
         "file_name": (
-            "w-full truncate text-center font-semibold text-text"
+            "w-full truncate text-center font-medium text-text"
         ),
         "file_size": (
             "w-full text-center text-xs text-muted"
@@ -132,9 +132,10 @@ ATTACHMENTS_THEME: dict[str, Any] = {
         # ``z-10``: above the link that covers the card (``file_link``).
         "remove_btn": (
             "absolute z-10 -top-2 -right-2 inline-flex items-center "
-            "justify-center rounded-full bg-text text-background "
-            "shadow-md hover:bg-error hover:text-white "
-            "active:scale-90 active:bg-error active:text-white "
+            "justify-center rounded-full bg-surface text-muted "
+            "border-(length:--bz-stroke) border-line shadow-sm "
+            "hover:bg-error-wash hover:text-error "
+            "active:scale-90 active:bg-error-wash active:text-error "
             "focus-visible:outline-none "
             "focus-visible:ring-2 focus-visible:ring-error-ring "
             "transition"
@@ -150,7 +151,7 @@ ATTACHMENTS_THEME: dict[str, Any] = {
         "grid_item": (
             "group relative flex flex-col items-center justify-start "
             "w-40 p-2 rounded-box border-(length:--bz-stroke) border-line "
-            "bg-interface shadow-sm hover:border-(--bz-border-hover) "
+            "bg-surface hover:border-(--bz-border-hover) "
             "hover:bg-(--bz-bg) transition"
         ),
         "grid_thumb": (
@@ -177,7 +178,7 @@ ATTACHMENTS_THEME: dict[str, Any] = {
         "chip_item": (
             "group relative inline-flex flex-row items-center "
             "max-w-full rounded-full border-(length:--bz-stroke) border-line "
-            "bg-interface hover:border-(--bz-border-hover) "
+            "bg-surface hover:border-(--bz-border-hover) "
             "hover:bg-(--bz-bg) transition"
         ),
         "chip_icon": (
@@ -203,8 +204,8 @@ ATTACHMENTS_THEME: dict[str, Any] = {
         # An INLINE ×, in the chip's flow.
         "chip_remove_btn": (
             "relative z-10 shrink-0 inline-flex items-center justify-center "
-            "rounded-full text-muted hover:bg-error hover:text-white "
-            "active:scale-90 active:bg-error active:text-white "
+            "rounded-full text-muted hover:bg-error-wash hover:text-error "
+            "active:scale-90 active:bg-error-wash active:text-error "
             "transition-colors"
         ),
         # A file the server holds, with a link (``files=[{"href": …}]``):

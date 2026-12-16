@@ -42,6 +42,8 @@ class MenuItem(Component):
     """Base clickable menu row. Subclasses provide ``THEME``/``THEME_KEY``."""
 
     DEFAULT_TAG: ClassVar[str] = "button"
+    #: A row that navigates renders an ``<a>`` (the socle switches it).
+    HREF_MAKES_A_LINK: ClassVar[bool] = True
     IS_CONTAINER: ClassVar[bool] = False
     EVENTS: ClassVar[tuple[str, ...]] = ("click",)
     # Curated reactive surface — disabled (item locked), checked (the
@@ -246,7 +248,7 @@ class MenuItem(Component):
             # ``disabled`` links carry no ``href`` (inert), enabled ones do.
             if not disabled:
                 attrs["href"] = self._href
-            return Element(tag="a", attrs=attrs, children=tuple(children))
+            return Element(tag=self._tag, attrs=attrs, children=tuple(children))
         # Only if the tag is still a button. ``type`` set here and not
         # by ``emit_attrs`` — so out of reach of the central guard —
         # landed as is on a custom ``tag=``, where it names a MIME type.

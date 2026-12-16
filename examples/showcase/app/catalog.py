@@ -98,6 +98,7 @@ CATALOG: list[tuple[str, list[tuple[str, str, str]]]] = [
     ]),
     ("Content", [
         ("text", "Text", "type"),
+        ("mark", "Mark", "highlighter"),
         ("heading", "Heading", "heading"),
         ("icon", "Icon", "smile"),
         ("image", "Image", "image"),

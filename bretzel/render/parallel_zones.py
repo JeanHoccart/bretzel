@@ -46,7 +46,7 @@ from collections.abc import Iterable
 from dataclasses import fields
 from typing import Any
 
-from bretzel.render.context import RenderContext
+from bretzel.render.context import COLLECTIONS, RenderContext
 
 #: Zones whose nesting is remembered, for the whole app.
 MAX_ZONES = 4096
@@ -54,10 +54,7 @@ MAX_ZONES = 4096
 #: The collections a zone keeps for itself while it renders apart, and
 #: hands over when it is taken (:func:`merge`): every list, dict and set
 #: of the context.
-_OWN = tuple(
-    f.name for f in fields(RenderContext)
-    if f.default_factory in (list, dict, set)
-)
+_OWN = COLLECTIONS
 #: Rendered into a fresh list by ``_render_one`` and restored: never
 #: handed over.
 _SCRATCH = frozenset({"root_children", "parent_stack", "pending_async_zones"})

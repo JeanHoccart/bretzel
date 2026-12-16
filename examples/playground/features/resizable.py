@@ -8,8 +8,12 @@ Imperative: ``.set([30, 70])`` / ``.reset()``.
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
-from examples.playground.features.inspection import control, emitted_html_block
+from bretzel.state import ClientState, PageState, field
+from examples.playground.features.inspection import (
+    client_handler,
+    control,
+    emitted_html_block,
+)
 
 PATH = "/resizable"
 
@@ -118,17 +122,8 @@ def clear_log() -> None:
     state.log = []
 
 
-def server_changed(state: ResizablePlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed control's value
-    # into ``state`` (coerced + persisted).
-    pass
-
-
 def playground_change_handler(split: str = "") -> None:
     log(f"playground-server-change(sizes={split!r})")
-
-
-_CLIENT_CHANGE_EXPR = "$el.classList.toggle('ring-4')"
 
 
 def parse_extra_attrs(blob: str) -> dict:
@@ -174,10 +169,10 @@ def build_preview(state: ResizablePlayground) -> dict:
     if state.on_change_mode == "server":
         kwargs["on_change"] = playground_change_handler
     elif state.on_change_mode == "client":
-        kwargs["on_change"] = _CLIENT_CHANGE_EXPR
+        kwargs["on_change"] = client_handler()
     elif state.on_change_mode == "both":
         kwargs["on_change"] = [playground_change_handler,
-                               _CLIENT_CHANGE_EXPR]
+                               client_handler()]
     return kwargs
 
 
@@ -189,64 +184,49 @@ def server_panel() -> None:
         with control('sizes (the weights, empty = equal shares)'):
             ui.select(value=state.split,
                       options=[(s, s or 'None (equal shares)')
-                               for s in SPLITS],
-                      on_change=server_changed)
+                               for s in SPLITS])
         with control("panels (combien en rendre)"):
             ui.select(value=state.panels,
-                      options=[(i, str(i)) for i in (1, 2, 3, 4)],
-                      on_change=server_changed)
+                      options=[(i, str(i)) for i in (1, 2, 3, 4)])
         with control('min_size (on EVERY panel, in %)'):
             ui.select(value=state.min_size,
-                      options=[(i, f"{i} %") for i in (0, 10, 20, 30)],
-                      on_change=server_changed)
+                      options=[(i, f"{i} %") for i in (0, 10, 20, 30)])
         with control("orientation"):
             ui.select(value=state.orientation,
-                      options=[(o, o) for o in ORIENTATIONS],
-                      on_change=server_changed)
+                      options=[(o, o) for o in ORIENTATIONS])
         with control("disabled"):
-            ui.switch(checked=state.disabled, on_change=server_changed)
+            ui.switch(checked=state.disabled)
         with control('size (grip size)'):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("name (overrides autoname)"):
-            ui.input(value=state.name, placeholder="split",
-                     on_change=server_changed)
+            ui.input(value=state.name, placeholder="split")
         with control("classes"):
-            ui.input(value=state.classes, placeholder="!max-w-md",
-                     on_change=server_changed)
+            ui.input(value=state.classes, placeholder="!max-w-md")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-split",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-split")
         with control("aria-label"):
-            ui.input(value=state.aria_label, placeholder="Editor split",
-                     on_change=server_changed)
+            ui.input(value=state.aria_label, placeholder="Editor split")
         with control("style"):
-            ui.input(value=state.style, placeholder="height: 240px",
-                     on_change=server_changed)
+            ui.input(value=state.style, placeholder="height: 240px")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=split",
-                        on_change=server_changed)
+                        placeholder="data-test=split")
         with control("tooltip"):
-            ui.input(value=state.tooltip, placeholder='Drag the handle',
-                     on_change=server_changed)
+            ui.input(value=state.tooltip, placeholder='Drag the handle')
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
         with control("on_change mode"):
             ui.select(value=state.on_change_mode,
                       options=[("none", "None (no handler)"),
                                ("server", "Server callable"),
                                ("client", "Client string"),
-                               ("both", "Both (list)")],
-                      on_change=server_changed)
+                               ("both", "Both (list)")])
 
     ui.divider()
 
@@ -706,10 +686,7 @@ def page() -> None:
                 panel_block(1)
 
             ui.text(
-                ClientExpression(
-                    "'poids courants : ' + JSON.stringify("
-                    "$bz.state.ResizableClient.default.split ?? [])"
-                ),
+                "poids courants : " + client.split.join(", "),
                 color="muted", size="sm", classes="font-mono",
             )
 
@@ -784,11 +761,7 @@ def page() -> None:
                 panel_block(0, height="h-28")
                 panel_block(1, height="h-28")
             ui.text(
-                ClientExpression(
-                    "'gauche : ' + Math.round(("
-                    "$bz.state.ResizableClient.binding_only.split "
-                    "?? [50])[0]) + ' %'"
-                ),
+                "gauche : " + round(bound.split[0] | 50) + " %",
                 color="muted", size="sm",
             )
 
@@ -804,10 +777,7 @@ def page() -> None:
                           on_click=m3.set([25, 75]))
                 ui.button('Equal shares', on_click=m3.reset())
                 ui.text(
-                    ClientExpression(
-                        "'bound = ' + JSON.stringify("
-                        "$bz.state.ResizableClient.both.split ?? [])"
-                    ),
+                    "bound = " + both.split.join(", "),
                     color="muted", size="sm", classes="font-mono",
                 )
 
@@ -834,8 +804,7 @@ def page() -> None:
                     "network.",
                     color="muted", size="sm")
             cevents = ResizableClientEvents()
-            _new_value = ClientExpression("$event.target.value")
-            with ui.resizable(on_change=cevents.log.push(_new_value)):
+            with ui.resizable(on_change=cevents.log.append("change")):
                 panel_block(0, height="h-28")
                 panel_block(1, height="h-28")
 
@@ -849,10 +818,7 @@ def page() -> None:
 
             ui.divider()
 
-            log_text = ClientExpression(
-                '($bz.state.ResizableClientEvents.default.log'
-                ' || []).join("\\n") || "(no events yet)"'
-            )
+            log_text = cevents.log.join("\n", empty="(no events yet)")
             ui.text(log_text,
                     color="muted", size="sm",
                     classes="font-mono whitespace-pre")
@@ -860,7 +826,7 @@ def page() -> None:
             ui.divider()
 
             preview = ui.resizable(
-                on_change=cevents.log.push(_new_value),
+                on_change=cevents.log.append("change"),
             )
             with preview:
                 with ui.resizable_panel():

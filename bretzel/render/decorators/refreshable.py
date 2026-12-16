@@ -37,7 +37,7 @@ from bretzel.runtime.protocol import (
     ROUTE_REFETCH,
     WIRE_ID_SEP,
 )
-from bretzel.state.scopes import SHARED_SCOPES
+from bretzel.state.scopes import AUDIENCES
 from bretzel.state.topic import Topic
 
 #: The two variadic forms. They are NOT refused: nothing in a signature
@@ -104,7 +104,7 @@ def shared_states(classes: Iterable[type]) -> list[type]:
     """The states among ``classes`` that another tab can change. Who among
     the other tabs hears of it is the scope's business
     (:func:`_publish_broadcast`)."""
-    return [cls for cls in classes if getattr(cls, "__scope__", None) in SHARED_SCOPES]
+    return [cls for cls in classes if getattr(cls, "__scope__", None) in AUDIENCES]
 
 
 class ZoneRegistry:
@@ -317,11 +317,15 @@ def _section_cls() -> type:
             elsewhere (``base/composition.render_in_its_zone``) all go through it; a
             path that skipped it would freeze the zone without a word.
             """
-            with TRACKER.recording(owner=self) as recorded:
+            ctx = maybe_current_context()
+            debug = ctx is not None and bool(getattr(ctx.app, "debug", False))
+            with TRACKER.recording(owner=self, sites=debug) as recorded:
                 yield
             learned = _what_was_read(recorded)
             self._read |= _ids_of(learned)
             self._handle.learn(learned)
+            if recorded.sites:
+                self._handle.sites.update(recorded.sites)
             new = set(shared_states(learned)) - self._shared
             if new:
                 self._shared |= new
@@ -420,6 +424,7 @@ class RefreshableHandle:
         "is_async",
         "name",
         "reads",
+        "sites",
         "zone_qualname",
     )
 
@@ -457,6 +462,9 @@ class RefreshableHandle:
         #: here (a restart, another worker): :func:`enqueue_readers` then
         #: re-renders it, the safe side.
         self.reads: dict[type, frozenset[str]] | None = None
+        #: ``debug`` only: where the zone's code read each field — the
+        #: line a diagnostic names (``render/partials._warn_idle``).
+        self.sites: dict[tuple[type, str | None], str] = {}
         self.name: str = name or self.zone_qualname
 
     def subscription(self, states: Iterable[type]) -> dict[str, str]:
@@ -698,11 +706,10 @@ def _publish_broadcast(ctx: Any, states: Iterable[type]) -> None:
     what it is displaying — one round trip PER ZONE, for an identical
     render that idiomorph diffs to a no-op.
 
-    This line long said the exclusion "needs a per-tab id threaded
-    through the action; that optimization is deferred". That is exactly
-    what was done: the browser draws an identity per page load, carries
-    it in the stream's URL and in a header on every action, and the
-    broker skips that connection.
+    The browser draws an identity per page load and sends it in a header
+    on every action. The stream is shared by a browser's tabs, so the
+    broker cannot skip a connection: it marks the signal with that id on
+    the streams of the writer's session, and that tab drops it.
 
     We exclude the TAB, not the session — two tabs of the same person
     must keep seeing each other. A mute client (an older runtime, a call
@@ -716,15 +723,15 @@ def _publish_broadcast(ctx: Any, states: Iterable[type]) -> None:
     session = getattr(ctx, "session_id", "") or ""
     user = getattr(ctx, "user_id", "") or ""
     for cls in states:
-        scope = getattr(cls, "__scope__", None)
-        qualname = state_qualname(cls)
-        if scope == "user" and not user:
+        audience = AUDIENCES[cls.__scope__]  # type: ignore[attr-defined]
+        if audience == "user" and not user:
             # No one to address: ``only_user=""`` filters nothing, and the
             # signal would reach every session.
             continue
-        extra = {"only_user": user} if scope == "user" else {}
-        send = partial(broker.publish, qualname, except_tab=emitter,
-                       only_session=session if scope == "session" else "", **extra)
+        extra = {"only_user": user} if audience == "user" else {}
+        send = partial(broker.publish, state_qualname(cls), except_tab=emitter,
+                       writer_session=session,
+                       only_session=session if audience == "session" else "", **extra)
         deferred = getattr(ctx, "deferred_broadcasts", None)
         if deferred is not None:
             deferred.append(send)  # after the commit (``RenderContext``)

@@ -17,8 +17,8 @@ from bretzel.components.base import Component
 from bretzel.components.base.testing import render_isolated
 from bretzel.core.tree import TextNode
 from bretzel.render.decorators.refreshable import (
-    ZoneRegistry,
     RefreshableHandle,
+    ZoneRegistry,
     broadcast_changes,
     enqueue_readers,
     field_id,
@@ -299,7 +299,7 @@ class TestFollowsByField:
         anything."""
         reads = {
             "to_dict": lambda: _View().to_dict(),
-            "errors": lambda: _View().errors,
+            "errors": lambda: bool(_View().errors),
             "obtained only": lambda: _View(),
         }
 
@@ -311,6 +311,75 @@ class TestFollowsByField:
             zwhole()
         assert zwhole.reads == {_View: frozenset({"q", "ticket"})}
         assert enqueued_on(zwhole, {_View: {"ticket"}})
+
+    @pytest.mark.parametrize("how", ["get", "subscript"])
+    def test_one_field_s_message_is_a_read_of_that_field(self, how: str) -> None:
+        """``errors.get("q")`` follows ``q``, not every field of the state;
+        the whole-form key ``"_"``, which no field change reports, follows
+        them all."""
+        read = {
+            "get": lambda view: view.errors.get("q"),
+            "subscript": lambda view: "q" in view.errors and view.errors["q"],
+        }
+
+        @refreshable
+        def zq() -> None:
+            read[how](_View())
+
+        @refreshable
+        def zform() -> None:
+            _View().errors.get("_")
+
+        with render_isolated():
+            zq()
+            zform()
+        assert zq.reads == {_View: frozenset({"q"})}
+        assert not enqueued_on(zq, {_View: {"ticket"}})
+        assert zform.reads == {_View: frozenset({"q", "ticket"})}
+
+    def test_a_form_field_follows_its_own_field_not_the_state(self) -> None:
+        """A ``form_field`` looks up its control's message. Through
+        ``errors`` that was a read of the whole state: on the bench
+        Helpdesk, the list held a "Sort" field bound to the view, and each
+        opened ticket redrew the fifty rows for nothing."""
+
+        @refreshable
+        def zsort() -> None:
+            with ui.form_field(label="Search"):
+                ui.input(value=_View().q)
+
+        with render_isolated():
+            zsort()
+        assert zsort.reads == {_View: frozenset({"q"})}
+        assert not enqueued_on(zsort, {_View: {"ticket"}})
+
+    def test_a_debug_render_keeps_where_each_field_was_read(self) -> None:
+        """The line a diagnostic names: where the zone's code read the
+        field, not a frame of the framework."""
+        line = {}
+
+        @refreshable
+        def zwhere() -> None:
+            import sys
+            line["q"] = sys._getframe().f_lineno + 1
+            _View().q
+
+        with render_isolated(debug=True):
+            zwhere()
+        site = zwhere.sites[_View, "q"]
+        assert site.endswith(f"test_a_zone_follows_what_it_reads.py:{line['q']}"), site
+
+    def test_a_render_out_of_debug_keeps_no_site(self) -> None:
+        """A read site is a walk up the stack: never paid in production."""
+
+        @refreshable
+        def zquiet() -> None:
+            _View().q
+
+        with render_isolated(debug=False):
+            zquiet()
+        assert zquiet.reads == {_View: frozenset({"q"})}
+        assert zquiet.sites == {}
 
 
 class _ShowsTheNeedleAtRender(Component):
@@ -462,13 +531,13 @@ class _FakeBroker:
     def __init__(self) -> None:
         self.published: list[str] = []
 
-    def publish(self, qualname: str, *, except_tab: str = "",
+    def publish(self, qualname: str, *, except_tab: str = "", writer_session: str = "",
                 only_session: str = "") -> None:
-        # ``except_tab`` / ``only_session`` : l'onglet émetteur et la
-        # session visée, que le vrai courtier applique. Le double les
-        # reçoit et les ignore — ce qu'il mesure, c'est QUELS canaux sont
-        # publiés, pas à qui.
-        del except_tab, only_session
+        # ``except_tab`` / ``writer_session`` / ``only_session`` : l'onglet
+        # émetteur, sa session et la session visée, que le vrai courtier
+        # applique. Le double les reçoit et les ignore — ce qu'il mesure,
+        # c'est QUELS canaux sont publiés, pas à qui.
+        del except_tab, writer_session, only_session
         self.published.append(qualname)
 
     def subscribe(self, session_id: str, qualname: str) -> None:

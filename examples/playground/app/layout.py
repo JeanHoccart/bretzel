@@ -94,8 +94,9 @@ def shell() -> None:
                     ui.sidebar_trigger(sidebar, icon="menu")
                     ui.text("Bretzel · Playground", weight="semibold")
                     ui.icon("shapes", color="primary")
-                with ui.vstack(gap="none", classes="p-4"):
-                    ui.outlet()
+                # The padding on the outlet itself: a pane gives the room
+                # under its bar to its DIRECT outlet only.
+                ui.outlet(classes="p-4")
         else:
             with ui.pane(gap="none", padding="lg"):
                 ui.outlet()

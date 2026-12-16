@@ -311,21 +311,27 @@ DEFAULT_SEMANTIC_LIGHT: Final[dict[str, str]] = {
 # The dark is neutral too. A near-black blue tires the eye within seconds
 # under a saturated fill, and makes the gap up to ``surface`` a jump; the
 # three planes climb in regular steps, which is what makes depth readable.
+# The page is a dark grey, not a black: on black, the panels laid on it
+# read as holes rather than as planes.
 #
 # The neutral slots swap, and so do the two colours too DARK for a dark
 # page (the crust brown and the indigo): a primary button, a sidebar's
 # active row, a chosen toggle would all but vanish. Each is the same hue made
-# lighter until it holds 3:1 on the darkest plane a control sits on
-# (``interface``); white still reads on it. The brown is lifted no further,
+# lighter until it holds 3:1 on every plane a control sits on — the
+# field's grey (``interface``), the lightest, is the hardest; white still
+# reads on it. The window is narrow: the brown holds 3.01:1 on the grey
+# and 4.6:1 under white. The planes move, the brown moves with them
+# (``tests/consistency/test_a_dark_accent_holds_on_every_plane.py``).
+# The brown is lifted no further,
 # and less saturated: a lighter crust turns caramel, and caramel sits next
 # to ``warning``. The status colours keep their light value: they already
 # read on a dark page.
 DEFAULT_SEMANTIC_DARK: Final[dict[str, str]] = {
-    "primary":    "#9e5e34",
+    "primary":    "#a05f35",
     "secondary":  "#566dc7",
-    "background": "#0a0a0a",
-    "surface":    "#151515",
-    "interface":  "#212121",
+    "background": "#111111",
+    "surface":    "#1a1a1a",
+    "interface":  "#262626",
     "text":       "#f5f5f5",
     "muted":      "#a0a0a3",
 }  # fmt: skip

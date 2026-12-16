@@ -24,7 +24,7 @@ TEXTAREA_THEME: dict[str, Any] = {
         ),
     },
     "variants": {
-        "surface": "bg-interface border-(length:--bz-stroke) border-line focus:border-(--bz-solid) focus:ring-2 focus:ring-(--bz-focus-soft) focus:ring-offset-2 focus:ring-offset-background disabled:bg-tint read-only:bg-tint",
+        "surface": "bg-surface border-(length:--bz-stroke) border-line-strong focus:border-(--bz-solid) focus:ring-2 focus:ring-(--bz-focus-soft) focus:ring-offset-2 focus:ring-offset-background disabled:bg-tint read-only:bg-tint",
         "ghost": "[[data-bz-keyboard]_&]:focus:ring-2 [[data-bz-keyboard]_&]:focus:ring-(--bz-focus) [[data-bz-keyboard]_&]:focus:ring-offset-2 [[data-bz-keyboard]_&]:focus:ring-offset-background",
     },
     "sizes": {

@@ -41,7 +41,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response
 
-from bretzel.render.context import maybe_current_context
+from bretzel.render.context import forget_drawing, maybe_current_context
 from bretzel.render.pipeline import render_page
 from bretzel.server.errors import (
     AuthRequiredError,
@@ -165,6 +165,11 @@ async def render_error(
     if page_fn is not None:
         ctx = maybe_current_context()
         if ctx is not None:
+            # The page that raised may have drawn half its tree, under the
+            # same layout as this one: the error page starts from the
+            # request as it was before (``forget_drawing``), with none of
+            # what that page half-wrote into the states.
+            forget_drawing(ctx)
             if ctx.state_registry is not None:
                 ctx.state_registry.discard()
             try:

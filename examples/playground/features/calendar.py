@@ -90,13 +90,6 @@ def clear_log() -> None:
     state.log = []
 
 
-def server_changed(state: CalendarPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    # server_panel reads the state, so it re-renders automatically.
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -151,14 +144,11 @@ def server_panel() -> None:
             ui.select(value=state.mode, options=[("picker", "picker"),
                                                   ("range", "range"),
                                                   ("week", "week"),
-                                                  ("month", "month")],
-                      on_change=server_changed)
+                                                  ("month", "month")])
         with control("color"):
-            ui.select(value=state.color, options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+            ui.select(value=state.color, options=[(c, c) for c in COLORS])
         with control("size (xs/sm/md/lg/xl)"):
-            ui.select(value=state.size, options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+            ui.select(value=state.size, options=[(s, s) for s in SIZES])
         with control("week_start (0=Sun, 1=Mon)"):
             # ``state.week_start`` WITHOUT ``str()``: the value carries a
             # stamp (the field's name) and it is the only thing attesting
@@ -168,41 +158,31 @@ def server_panel() -> None:
             # to match the option keys (measured: the field is "1" with or
             # without the ``str()``), so it protected nothing.
             ui.select(value=state.week_start,
-                      options=[("0", "0 (Sunday)"), ("1", "1 (Monday)")],
-                      on_change=server_changed)
+                      options=[("0", "0 (Sunday)"), ("1", "1 (Monday)")])
         with control("locale (FR override)"):
             ui.select(value=state.locale,
                       options=[("en", "English (default)"),
-                               ("fr", "French (custom names)")],
-                      on_change=server_changed)
+                               ("fr", "French (custom names)")])
         with control("disabled"):
             ui.select(value=state.disabled,
-                      options=[("off", "off"), ("on", "on")],
-                      on_change=server_changed)
+                      options=[("off", "off"), ("on", "on")])
         with control("classes"):
-            ui.input(value=state.classes, placeholder="ring-2",
-                     on_change=server_changed)
+            ui.input(value=state.classes, placeholder="ring-2")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-cal",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-cal")
         with control("aria-label"):
-            ui.input(value=state.aria_label, placeholder="Pick a date",
-                     on_change=server_changed)
+            ui.input(value=state.aria_label, placeholder="Pick a date")
         with control("style"):
-            ui.input(value=state.style, placeholder="max-width: 360px",
-                     on_change=server_changed)
+            ui.input(value=state.style, placeholder="max-width: 360px")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=cal",
-                        on_change=server_changed)
+                        placeholder="data-test=cal")
         with control("tooltip"):
-            ui.input(value=state.tooltip, placeholder="Pick a date",
-                     on_change=server_changed)
+            ui.input(value=state.tooltip, placeholder="Pick a date")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
     with ui.flex(justify="center", align="start"):
@@ -816,11 +796,11 @@ def page() -> None:
                     cevents = CalendarClient()
                     with ui.flex(justify="start"):
                         ui.calendar(
-                            on_change=cevents.client_log.push("change"),
-                            on_month_change=cevents.client_log.push(
+                            on_change=cevents.client_log.append("change"),
+                            on_month_change=cevents.client_log.append(
                                 "month_change"),
-                            on_focus=cevents.client_log.push("focus"),
-                            on_blur=cevents.client_log.push("blur"),
+                            on_focus=cevents.client_log.append("focus"),
+                            on_blur=cevents.client_log.append("blur"),
                         )
                     ui.divider()
                     with ui.hstack(gap="sm"):
@@ -833,25 +813,22 @@ def page() -> None:
                     # length and the joined contents via reactive
                     # text bindings (the SAME pattern any user
                     # client-side reaction would use).
-                    from bretzel.state import ClientExpression
                     _log_path = cevents.client_log.binding_path()
                     with ui.hstack(gap="sm", align="center"):
                         ui.text("Log size:", color="muted", size="sm")
                         ui.text(cevents.client_log.length(),
                                 size="sm", weight="medium")
                     ui.text(
-                        ClientExpression(
-                            f"({_log_path} || []).join(' | ') || '(empty)'"
-                        ),
+                        cevents.client_log.join(" | ", empty="(empty)"),
                         size="sm", color="muted",
                     )
                     ui.divider()
                     emitted_html_block(
                         "Emitted HTML — note ``bz-on:change=\"$bz.state."
-                        "CalendarClient.default.client_log.push(...)\"`` "
+                        "CalendarClient.default.client_log = [...]\"`` "
                         "(pure client-side, no ``hx-post``).",
                         serialize_html(ui.calendar(
-                            on_change=cevents.client_log.push("change"),
+                            on_change=cevents.client_log.append("change"),
                         )),
                     )
 

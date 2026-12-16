@@ -15,7 +15,6 @@ import datetime as dt
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression
 
 from examples.playground.features.inspection import control, emitted_html_block
 from examples.playground.features.date_range_picker.state import (
@@ -31,7 +30,6 @@ from examples.playground.features.date_range_picker.logic import (
     log_blur,
     log_change,
     log_focus,
-    server_changed,
 )
 
 
@@ -114,39 +112,30 @@ def server_panel() -> None:
     state = DateRangePickerPlayground()
     with ui.grid(cols={"base": 1, "sm": 2}, gap="md"):
         with control("min (YYYY-MM-DD, empty = none)"):
-            ui.input(value=state.min, placeholder="2026-01-01",
-                     on_change=server_changed)
+            ui.input(value=state.min, placeholder="2026-01-01")
         with control("max (YYYY-MM-DD, empty = none)"):
-            ui.input(value=state.max, placeholder="2026-12-31",
-                     on_change=server_changed)
+            ui.input(value=state.max, placeholder="2026-12-31")
         with control("disabled_dates (comma-separated ISO)"):
             ui.input(value=state.disabled_dates,
-                     placeholder="2026-07-04,2026-07-14",
-                     on_change=server_changed)
+                     placeholder="2026-07-04,2026-07-14")
         with control("marks (comma-separated ISO)"):
             ui.input(value=state.marks,
-                     placeholder="2026-07-08,2026-07-09",
-                     on_change=server_changed)
+                     placeholder="2026-07-08,2026-07-09")
         with control("placeholder_start"):
             ui.input(value=state.placeholder_start,
-                     placeholder="the typed form, in the page's order",
-                     on_change=server_changed)
+                     placeholder="the typed form, in the page's order")
         with control("placeholder_end"):
             ui.input(value=state.placeholder_end,
-                     placeholder="the typed form, in the page's order",
-                     on_change=server_changed)
+                     placeholder="the typed form, in the page's order")
         with control("separator (between the two fields)"):
             ui.input(value=state.separator,
-                     placeholder="→",
-                     on_change=server_changed)
+                     placeholder="→")
         with control("color (7 paliers)"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("size (xs/sm/md/lg/xl)"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("week_start (0=Sun, 1=Mon)"):
             # ``state.week_start`` WITHOUT ``str()``: the value carries a
             # stamp (the field's name) and it is the only thing attesting
@@ -157,58 +146,45 @@ def server_panel() -> None:
             # without the ``str()``), so it protected nothing.
             ui.select(value=state.week_start,
                       options=[("0", "0 (Sunday)"),
-                               ("1", "1 (Monday)")],
-                      on_change=server_changed)
+                               ("1", "1 (Monday)")])
         with control("locale"):
             ui.select(value=state.locale,
                       options=[("en", "English (default)"),
-                               ("fr", "French (custom names)")],
-                      on_change=server_changed)
+                               ("fr", "French (custom names)")])
         with control("clearable"):
             ui.select(value=state.clearable,
-                      options=[("on", "on (default)"), ("off", "off")],
-                      on_change=server_changed)
+                      options=[("on", "on (default)"), ("off", "off")])
         with control("close_on_pick (only fires when the range closes)"):
             ui.select(value=state.close_on_pick,
-                      options=[("on", "on (default)"), ("off", "off")],
-                      on_change=server_changed)
+                      options=[("on", "on (default)"), ("off", "off")])
         with control("disabled"):
             ui.select(value=state.disabled,
-                      options=[("off", "off"), ("on", "on")],
-                      on_change=server_changed)
+                      options=[("off", "off"), ("on", "on")])
         with control("required"):
             ui.select(value=state.required,
-                      options=[("off", "off"), ("on", "on")],
-                      on_change=server_changed)
+                      options=[("off", "off"), ("on", "on")])
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="ring-2 ring-offset-2",
-                     on_change=server_changed)
+                     placeholder="ring-2 ring-offset-2")
         with control("id"):
             ui.input(value=state.custom_id,
-                     placeholder="my-range",
-                     on_change=server_changed)
+                     placeholder="my-range")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Pick a date range",
-                     on_change=server_changed)
+                     placeholder="Pick a date range")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="min-width: 22rem",
-                     on_change=server_changed)
+                     placeholder="min-width: 22rem")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=drp",
-                        on_change=server_changed)
+                        placeholder="data-test=drp")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Pick a date range",
-                     on_change=server_changed)
+                     placeholder="Pick a date range")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
     with ui.flex(justify="center", align="start"):
@@ -621,10 +597,7 @@ def page() -> None:
                                     size="sm")
                             _range_path = client.picked_range.binding_path()
                             ui.text(
-                                ClientExpression(
-                                    f"({_range_path} || []).join(' → ') "
-                                    f"|| '(empty)'"
-                                ),
+                                client.picked_range.join(" → ", empty="(empty)"),
                                 size="sm", weight="medium",
                             )
                         # The EXTERNAL control: the buttons write the same
@@ -713,10 +686,7 @@ def page() -> None:
                             with ui.hstack(gap="md", align="center"):
                                 ui.date_range_picker(value=lie.picked_range)
                                 ui.text(
-                                    ClientExpression(
-                                        "'Valeur : ' + ($bz.state.DateRangePickerClient"
-                                        ".ext_binding.picked_range || '(aucune)')"
-                                    ),
+                                    "Valeur : " + (lie.picked_range | "(aucune)"),
                                     color="muted", size="sm", classes="font-mono",
                                 )
 
@@ -742,10 +712,7 @@ def page() -> None:
                                 ui.button("Clear", size="xs", variant="ghost",
                                           on_click=m3.clear())
                                 ui.text(
-                                    ClientExpression(
-                                        "'Store : ' + ($bz.state.DateRangePickerClient"
-                                        ".ext_both.picked_range || '(vide)')"
-                                    ),
+                                    "Store : " + (deux.picked_range | "(vide)"),
                                     color="muted", size="sm", classes="font-mono",
                                 )
 
@@ -759,9 +726,9 @@ def page() -> None:
                     cevents = DateRangePickerClient()
                     with ui.flex(justify="start"):
                         ui.date_range_picker(
-                            on_change=cevents.client_log.push("change"),
-                            on_focus=cevents.client_log.push("focus"),
-                            on_blur=cevents.client_log.push("blur"),
+                            on_change=cevents.client_log.append("change"),
+                            on_focus=cevents.client_log.append("focus"),
+                            on_blur=cevents.client_log.append("blur"),
                         )
                     ui.divider()
                     with ui.hstack(gap="sm"):
@@ -774,18 +741,15 @@ def page() -> None:
                         ui.text(cevents.client_log.length(),
                                 size="sm", weight="medium")
                     ui.text(
-                        ClientExpression(
-                            f"({_log_path} || []).join(' | ') "
-                            f"|| '(empty)'"
-                        ),
+                        cevents.client_log.join(" | ", empty="(empty)"),
                         size="sm", color="muted",
                     )
                     ui.divider()
                     emitted_html_block(
                         "Emitted HTML — pure client-side "
-                        "``bz-on:change=\"...client_log.push(...)\"``, "
+                        "``bz-on:change=\"...client_log = [...]\"``, "
                         "no ``hx-post``.",
                         serialize_html(ui.date_range_picker(
-                            on_change=cevents.client_log.push("change"),
+                            on_change=cevents.client_log.append("change"),
                         )),
                     )

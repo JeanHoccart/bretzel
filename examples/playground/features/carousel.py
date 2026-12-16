@@ -8,8 +8,12 @@ design-time. Event : ``change``. Imperative API : ``.set(i)`` /
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
-from examples.playground.features.inspection import control, emitted_html_block
+from bretzel.state import ClientState, PageState, field
+from examples.playground.features.inspection import (
+    client_handler,
+    control,
+    emitted_html_block,
+)
 
 PATH = "/carousel"
 
@@ -98,17 +102,8 @@ def clear_log() -> None:
     state.log = []
 
 
-def server_changed(state: CarouselPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed control's value
-    # into ``state`` (coerced + persisted).
-    pass
-
-
 def playground_change_handler(slide: str = "") -> None:
     log(f"playground-server-change(slide={slide!r})")
-
-
-_CLIENT_CHANGE_EXPR = "$el.classList.toggle('ring-4')"
 
 
 def parse_extra_attrs(blob: str) -> dict:
@@ -154,10 +149,10 @@ def build_preview(state: CarouselPlayground) -> dict:
     if state.on_change_mode == "server":
         kwargs["on_change"] = playground_change_handler
     elif state.on_change_mode == "client":
-        kwargs["on_change"] = _CLIENT_CHANGE_EXPR
+        kwargs["on_change"] = client_handler()
     elif state.on_change_mode == "both":
         kwargs["on_change"] = [playground_change_handler,
-                               _CLIENT_CHANGE_EXPR]
+                               client_handler()]
     return kwargs
 
 
@@ -168,67 +163,51 @@ def server_panel() -> None:
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("value (the slide's index)"):
             ui.select(value=state.value,
-                      options=[(i, str(i)) for i in range(8)],
-                      on_change=server_changed)
+                      options=[(i, str(i)) for i in range(8)])
         with control("slides (combien en rendre)"):
             ui.select(value=state.slides,
-                      options=[(i, str(i)) for i in (1, 2, 3, 5, 8)],
-                      on_change=server_changed)
+                      options=[(i, str(i)) for i in (1, 2, 3, 5, 8)])
         with control("per_view"):
             ui.select(value=state.per_view,
-                      options=[(i, str(i)) for i in (1, 2, 3, 4)],
-                      on_change=server_changed)
+                      options=[(i, str(i)) for i in (1, 2, 3, 4)])
         with control('autoplay (seconds, empty = off)'):
             ui.select(value=state.autoplay,
                       options=[("", 'None (off)'), ("1", "1 s"),
-                               ("2", "2 s"), ("5", "5 s")],
-                      on_change=server_changed)
+                               ("2", "2 s"), ("5", "5 s")])
         with control("gap"):
             ui.select(value=state.gap,
-                      options=[(g, g) for g in GAPS],
-                      on_change=server_changed)
+                      options=[(g, g) for g in GAPS])
         with control('size (arrows + dots)'):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("name (overrides autoname)"):
-            ui.input(value=state.name, placeholder="slide",
-                     on_change=server_changed)
+            ui.input(value=state.name, placeholder="slide")
         with control("classes"):
-            ui.input(value=state.classes, placeholder="!max-w-md",
-                     on_change=server_changed)
+            ui.input(value=state.classes, placeholder="!max-w-md")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-carousel",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-carousel")
         with control("aria-label"):
-            ui.input(value=state.aria_label, placeholder="Photos",
-                     on_change=server_changed)
+            ui.input(value=state.aria_label, placeholder="Photos")
         with control("style"):
-            ui.input(value=state.style, placeholder="max-width: 480px",
-                     on_change=server_changed)
+            ui.input(value=state.style, placeholder="max-width: 480px")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=carousel",
-                        on_change=server_changed)
+                        placeholder="data-test=carousel")
         with control("tooltip"):
-            ui.input(value=state.tooltip, placeholder='Scroll it',
-                     on_change=server_changed)
+            ui.input(value=state.tooltip, placeholder='Scroll it')
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
         with control("on_change mode"):
             ui.select(value=state.on_change_mode,
                       options=[("none", "None (no handler)"),
                                ("server", "Server callable"),
                                ("client", "Client string"),
-                               ("both", "Both (list)")],
-                      on_change=server_changed)
+                               ("both", "Both (list)")])
 
     ui.divider()
 
@@ -575,10 +554,7 @@ def page() -> None:
                     slide_block(i)
 
             ui.text(
-                ClientExpression(
-                    "'index courant : ' + "
-                    "($bz.state.CarouselClient.default.slide ?? 0)"
-                ),
+                "index courant : " + (client.slide | 0),
                 color="muted", size="sm", classes="font-mono",
             )
 
@@ -632,11 +608,7 @@ def page() -> None:
                 for i in range(5):
                     slide_block(i, height="h-28")
             ui.text(
-                ClientExpression(
-                    "'slide ' + "
-                        '(($bz.state.CarouselClient.binding_only.slide ?? 0) '
-                        "+ 1) + ' of 5'"
-                ),
+                "slide " + ((bound.slide | 0) + 1) + " of 5",
                 color="muted", size="sm",
             )
 
@@ -654,10 +626,7 @@ def page() -> None:
                 ui.button('Go to 3', variant="ghost",
                           on_click=m3.set(2))
                 ui.text(
-                    ClientExpression(
-                        "'bound = ' + "
-                        "($bz.state.CarouselClient.both.slide ?? 0)"
-                    ),
+                    "bound = " + (both.slide | 0),
                     color="muted", size="sm",
                     classes="font-mono",
                 )
@@ -683,8 +652,7 @@ def page() -> None:
                     "list. Zero network.",
                     color="muted", size="sm")
             cevents = CarouselClientEvents()
-            _new_value = ClientExpression("$event.target.value")
-            with ui.carousel(on_change=cevents.log.push(_new_value)):
+            with ui.carousel(on_change=cevents.log.append("change")):
                 for i in range(4):
                     slide_block(i, height="h-28")
 
@@ -698,10 +666,7 @@ def page() -> None:
 
             ui.divider()
 
-            log_text = ClientExpression(
-                '($bz.state.CarouselClientEvents.default.log'
-                ' || []).join("\\n") || "(no events yet)"'
-            )
+            log_text = cevents.log.join("\n", empty="(no events yet)")
             ui.text(log_text,
                     color="muted", size="sm",
                     classes="font-mono whitespace-pre")
@@ -709,7 +674,7 @@ def page() -> None:
             ui.divider()
 
             preview = ui.carousel(
-                on_change=cevents.log.push(_new_value),
+                on_change=cevents.log.append("change"),
             )
             with preview:
                 ui.text("A")

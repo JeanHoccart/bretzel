@@ -155,6 +155,7 @@ FR: dict[str, str | dict[str, str]] = {
     "Undo: ": "Annuler : ",
     "Redo: ": "Rétablir : ",
     "Client portal rework": "Refonte du portail client",
+    "Bretzel demos": "Démos Bretzel",
     "Copy the command": "Copier la commande",
     "Drop here to archive": "Lâche ici pour archiver",
     "Nothing here. Drop a card.": "Rien ici. Lâche une carte.",

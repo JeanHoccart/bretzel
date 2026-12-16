@@ -266,3 +266,27 @@ class TestStaleErrorAutoClear:
                 Input(name="x")
             out = serialize(ff.render())
         assert "bz-on:input" not in out
+
+
+class TestAFieldIsNoControl:
+    """``NAMES_ITS_CONTROLS``: a field names the controls it holds, and is
+    none itself — one declaration, read by its render and by ``check``."""
+
+    def test_the_predicate_reads_the_declaration(self) -> None:
+        from bretzel.components.base.field_wiring import is_a_field_control
+        from bretzel.components.inputs.input import Input
+
+        assert FormField.NAMES_ITS_CONTROLS
+        assert not is_a_field_control(FormField)
+        assert is_a_field_control(Input)
+
+    def test_a_nested_field_is_not_labelled_by_the_outer_one(self) -> None:
+        from bretzel.components.inputs.input import Input
+
+        with render_isolated():
+            with FormField(label="Outer") as outer:
+                with FormField(label="Inner") as inner:
+                    Input()
+            out = serialize(outer.render())
+        assert f'aria-labelledby="{inner.id}-label"' in out
+        assert out.count(f'aria-labelledby="{outer.id}-label"') == 0

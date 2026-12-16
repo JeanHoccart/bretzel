@@ -11,7 +11,7 @@ from bretzel.components.base import HandlerError
 from bretzel.components.base.testing import render_isolated
 from bretzel.components.primitives.text import Text
 from bretzel.core.serialize import serialize
-
+from bretzel.state.scopes.client import ClientAction
 
 # Tailwind ships ``disabled:opacity-50 disabled:cursor-not-allowed`` on
 # the button root, so a naive ``" disabled" in out`` would match the
@@ -230,7 +230,7 @@ class TestEvents:
 
     def test_string_routes_to_bz_on(self) -> None:
         with render_isolated():
-            b = Button("X", on_click="$bz.toggle('menu')")
+            b = Button("X", on_click=ClientAction("$bz.toggle('menu')"))
         out = serialize(b.render())
         assert 'bz-on:click="$bz.toggle(' in out
         assert "hx-post" not in out
@@ -250,7 +250,7 @@ class TestEvents:
         # A single server handler can coexist with any number of
         # client-only string handlers.
         with render_isolated():
-            b = Button("X", on_focus=my_action, on_blur="$bz.log('bye')")
+            b = Button("X", on_focus=my_action, on_blur=ClientAction("$bz.log('bye')"))
         out = serialize(b.render())
         assert 'hx-trigger="focus"' in out
         assert 'bz-on:blur="$bz.log(' in out

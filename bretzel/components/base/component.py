@@ -16,8 +16,9 @@ from typing import Any, ClassVar
 from bretzel.components.base.attrs import (
     EVENT_PATTERN,
     ComponentUsageError,
+    check_raw_attr,
     normalize_attr_name,
-    reject_dead_alpine_attr,
+    refuse_script_tag,
     split_kwargs,
 )
 from bretzel.components.base.callbacks import _BUILT_IN_CALLBACK
@@ -33,6 +34,8 @@ from bretzel.components.base.events import (
     auto_busy,
     carrier_attrs,
     client_event_attr,
+    refuse_raw_script,
+    split_handlers,
 )
 from bretzel.components.base.focus import accept_autofocus
 from bretzel.components.base.metaclass import _ComponentMeta
@@ -44,7 +47,9 @@ from bretzel.components.base.reactive_prop import (
 )
 from bretzel.components.base.responsive import refuse_a_stray_shape
 from bretzel.components.base.scope_wiring import own_field
+from bretzel.components.base.shortcuts import accept_keyshortcuts
 from bretzel.components.base.universals import _reject_unknown_slot_keys, statically_hidden
+from bretzel.components.base.visible import OnVisible, accept_on_visible
 from bretzel.core.tree import Element, Node, TextNode
 from bretzel.render.context import current_context, maybe_current_context
 from bretzel.render.iteration import current_iteration_key
@@ -109,6 +114,9 @@ class Component(ClassComposition, ClientWiring, metaclass=_ComponentMeta):
     #: "The screen is me": the frame of a frozen document
     #: (``page_checks``).
     IS_FROZEN_FRAME: ClassVar[bool] = False
+    #: "I give my DIRECT outlet the room I leave": a page root written
+    #: ``flex-1`` fills it (``page_checks.outlet_cut_from_its_room``).
+    GIVES_ROOM_TO_OUTLET: ClassVar[bool] = False
     #: It draws its children its own way, so none of them can be a zone
     #: that redraws alone (``composition.unwrap_transparent``).
     _COMPOSES_CHILDREN: ClassVar[bool] = False
@@ -214,7 +222,8 @@ class Component(ClassComposition, ClientWiring, metaclass=_ComponentMeta):
 
     # One server handler PER EVENT: the first in ``EVENTS`` order rides
     # the root (one ``hx-post``), each further one a hidden carrier
-    # listening FROM the root (``events.carrier_attrs`` / ``with_carriers``).
+    # listening FROM the root (``events.carrier_attrs``, placed by
+    # ``finish_render``).
     # The class decides which, not the call: the message box's submit
     # must be the form's own request, however its handlers are written.
     ALLOW_MULTI_SERVER_EVENTS: ClassVar[bool] = True
@@ -286,6 +295,15 @@ class Component(ClassComposition, ClientWiring, metaclass=_ComponentMeta):
     # refused). Read by ``autofocus=`` and ``.focus()`` — cf. ``base/focus.py``.
     FOCUS_TARGET: ClassVar[tuple[str, ...] | None] = None
 
+    # The text key of the name a control gives itself when nothing labels
+    # it (``"date_picker.label"`` → « Date »), read by its render; ``None``:
+    # its name comes from the call. Read by ``check`` (``unnamed-control``).
+    OWN_NAME: ClassVar[str | None] = None
+    # Names its controls with its label, is none itself (``field_wiring``).
+    NAMES_ITS_CONTROLS: ClassVar[bool] = False
+    # ``href=`` makes its element an ``<a>`` (``attrs.tag_for_href``).
+    HREF_MAKES_A_LINK: ClassVar[bool] = False
+
     # Populated by the metaclass.
     __reactive_props__: ClassVar[dict[str, ReactivePropDescriptor]] = {}
     # prop → ``bz-data`` scope keys (derived from ``reactive_prop(
@@ -331,6 +349,7 @@ class Component(ClassComposition, ClientWiring, metaclass=_ComponentMeta):
         # explicit intent and must reach the DOM regardless.
         self._user_provided_id: bool = explicit_id is not None
         explicit_tag = kwargs.pop("tag", None)
+        refuse_script_tag(type(self).__name__, explicit_tag)
         # ``attrs={...}`` is the universal escape hatch for arbitrary
         # HTML attributes (``data-*``, ``aria-*``, ``role``, ``name``,
         # ``form``, …) that don't have a dedicated kwarg on the
@@ -358,13 +377,12 @@ class Component(ClassComposition, ClientWiring, metaclass=_ComponentMeta):
                 "'y'}}`` to pass arbitrary HTML attributes."
             )
         if explicit_attrs:
-            # Same refusal as in ``split_kwargs``: ``attrs=``
+            # Same refusals as in ``split_kwargs``: ``attrs=``
             # short-circuits the dispatcher, so without this check an
-            # ``@click`` refused in ``**kwargs`` would pass silently
-            # through ``attrs={...}``. An Alpine attribute is as inert by
-            # one route as by the other.
-            for _attr_name in explicit_attrs:
-                reject_dead_alpine_attr(type(self).__name__, str(_attr_name))
+            # ``@click`` or an ``onclick`` refused in ``**kwargs`` would
+            # pass silently through ``attrs={...}``.
+            for _attr_name, _attr_value in explicit_attrs.items():
+                check_raw_attr(type(self).__name__, str(_attr_name), _attr_value)
         # ``visible`` and ``tooltip`` are universal modifiers applied
         # post-render by the metaclass wrap (cf. ``_ComponentMeta`` +
         # ``_apply_universal_modifiers``). Every Component subclass
@@ -390,6 +408,12 @@ class Component(ClassComposition, ClientWiring, metaclass=_ComponentMeta):
             else None
         )
         self._autofocus: bool = accept_autofocus(self, kwargs.pop("autofocus", False))
+        # ``keyshortcuts=`` (``base/shortcuts.py``) and ``on_visible=``
+        # (``base/visible.py``): universal, put on the true root's element
+        # by the post-render pass. The handler is registered below, once
+        # the component has its id.
+        self._keyshortcuts: str | None = accept_keyshortcuts(self, kwargs.pop("keyshortcuts", None))
+        _on_visible = kwargs.pop("on_visible", None)
         # ``loading=False``: no automatic busy state (``events.auto_busy``).
         _own = "loading" in type(self).__reactive_props__
         _loading = kwargs.get("loading") if _own else kwargs.pop("loading", None)
@@ -434,25 +458,14 @@ class Component(ClassComposition, ClientWiring, metaclass=_ComponentMeta):
         for ev_key in [
             k for k, v in kwargs.items() if isinstance(v, (list, tuple)) and EVENT_PATTERN.match(k)
         ]:
-            value = kwargs[ev_key]
-            callables = [x for x in value if callable(x) and not isinstance(x, str)]
-            strings = [str(x) for x in value if isinstance(x, str)]
-            if len(callables) > 1:
-                raise ComponentUsageError(
-                    f"{type(self).__name__}: only one server callable "
-                    f"is allowed in {ev_key} (got {len(callables)})."
-                )
-            kwargs.pop(ev_key)
-            if callables:
-                kwargs[ev_key] = callables[0]
-            if strings:
-                event_name = ev_key[3:]  # drop ``on_``
-                # Joined with `;` so each client expression runs in
-                # order. Existing ``bz-on:<event>`` from the caller
-                # would be a duplicate kwarg and is forbidden by
-                # Python — we don't merge silently to avoid surprising
-                # behaviour.
-                kwargs[f"bz-on:{event_name}"] = "; ".join(strings)
+            server, client = split_handlers(type(self).__name__, ev_key, kwargs.pop(ev_key))
+            if server is not None:
+                kwargs[ev_key] = server
+            if client:
+                # An existing ``bz-on:<event>`` from the caller would be a
+                # duplicate kwarg and is forbidden by Python — we don't
+                # merge silently to avoid surprising behaviour.
+                kwargs[f"bz-on:{ev_key[3:]}"] = client
 
         cls = type(self)
         reactive, slots, events, passthrough, raw_html = split_kwargs(cls, kwargs)
@@ -668,7 +681,7 @@ class Component(ClassComposition, ClientWiring, metaclass=_ComponentMeta):
             if handler is None:
                 continue
             if isinstance(handler, str):
-                # Client-only JS expression — V3 runtime evaluates it.
+                refuse_raw_script(type(self).__name__, kwarg, handler)  # a ClientAction only
                 self._event_attrs[client_event_attr(event)] = handler
                 continue
             # Server handler — native hx-post + HMAC stamp (V3 wire).
@@ -696,6 +709,7 @@ class Component(ClassComposition, ClientWiring, metaclass=_ComponentMeta):
                     dom_event=type(self).DOM_EVENTS.get(event),
                     modifier=self._trigger_modifier,
                 ))
+        self._on_visible: OnVisible | None = accept_on_visible(self, _on_visible, ctx)
 
         # ── Tree registration ──────────────────────────────────────────
         #

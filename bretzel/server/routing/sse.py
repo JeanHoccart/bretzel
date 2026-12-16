@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse, StreamingResponse
 
-from bretzel.runtime.protocol import ROUTE_SSE, SSE_TAB_PARAM
+from bretzel.runtime.protocol import ROUTE_SSE
 from bretzel.server.middleware._state import ensure_state
 
 if TYPE_CHECKING:
@@ -58,14 +58,11 @@ def register_sse_route(fastapi: FastAPI, bretzel_app: BretzelApp) -> None:
                 status_code=400,
             )
 
-        # ⚠️ In the URL and not in a header: ``EventSource`` has no way
-        # of setting one. The identity is drawn by the browser on every
-        # page load, it designates nothing server-side and does not
-        # survive the tab being closed.
-        tab_id = (request.query_params.get(SSE_TAB_PARAM) or "").strip()[:64]
-
+        # No tab identity: the tabs of a browser share this stream
+        # (``index.js``, ``ensureSse``) — one per tab held the six
+        # connections HTTP/1.1 allows a host from the sixth tab on.
         return StreamingResponse(
-            broker.connect(session_id, tab_id, getattr(state, "user_id", "") or ""),
+            broker.connect(session_id, getattr(state, "user_id", "") or ""),
             media_type="text/event-stream",
             headers={
                 # The EventSource client owns reconnection ; the

@@ -52,12 +52,6 @@ class IconClient(ClientState, persist="memory"):
     name: str = field(default="rocket")
 
 
-def server_changed(state: IconPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -110,53 +104,41 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("name"):
-            ui.input(value=state.name, placeholder="rocket",
-                     on_change=server_changed)
+            ui.input(value=state.name, placeholder="rocket")
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("set (empty = theme default 'lucide')"):
             ui.select(value=state.set,
                       options=[("", "default")]
-                              + [(s, s) for s in SETS],
-                      on_change=server_changed)
+                              + [(s, s) for s in SETS])
         with control("style (phosphor / tabler suffix)"):
             ui.select(value=state.style,
-                      options=[(s, s or "(none)") for s in STYLES],
-                      on_change=server_changed)
+                      options=[(s, s or "(none)") for s in STYLES])
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!opacity-70",
-                     on_change=server_changed)
+                     placeholder="!opacity-70")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-icon",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-icon")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Rocket icon",
-                     on_change=server_changed)
+                     placeholder="Rocket icon")
         with control("inline style (via attrs)"):
             ui.input(value=state.extra_style,
-                     placeholder="transform: rotate(15deg)",
-                     on_change=server_changed)
+                     placeholder="transform: rotate(15deg)")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=icon",
-                        on_change=server_changed)
+                        placeholder="data-test=icon")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Launch",
-                     on_change=server_changed)
+                     placeholder="Launch")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 

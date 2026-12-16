@@ -7,6 +7,7 @@ from bretzel.components.base.testing import render_isolated
 from bretzel.components.inputs.form.form import Form
 from bretzel.components.inputs.input.input import Input
 from bretzel.core.serialize import serialize
+from bretzel.state.scopes.client import ClientAction
 
 
 def _submit_handler() -> None: ...
@@ -55,7 +56,7 @@ class TestForm:
     def test_a_client_submit_does_not_also_leave_natively(self) -> None:
         """A gesture in the page keeps the page: no native GET reload."""
         with render_isolated():
-            out = serialize(Form(on_submit="console.log(1)").render())
+            out = serialize(Form(on_submit=ClientAction("console.log(1)")).render())
         assert 'bz-on:submit="$event.preventDefault(); console.log(1)"' in out
 
     def test_a_server_submit_is_left_to_htmx(self) -> None:

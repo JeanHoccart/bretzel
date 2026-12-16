@@ -76,7 +76,7 @@ DRAWER_THEME: dict[str, Any] = {
         # ``interface`` a control.
         "panel": (
             "pointer-events-auto bg-surface text-text "
-            "border-line shadow-xl flex flex-col "
+            "border-line shadow-lg flex flex-col "
             "max-w-full max-h-full "
             "data-[open=true]:transition-[translate,visibility] data-[open=true]:duration-200 data-[open=true]:ease-out "
             "data-[open=false]:transition-[translate,visibility] data-[open=false]:duration-150 "

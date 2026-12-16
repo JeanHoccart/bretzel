@@ -21,7 +21,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from bretzel import Bretzel, ui
-from bretzel.render import page, vendor
+from bretzel.render import page, third_party
 
 ICONS = "/_bretzel/icons"
 
@@ -78,7 +78,7 @@ def client(tmp_path, monkeypatch):
 
 
 def _cache_files() -> list:
-    return sorted(p.name for p in vendor.icon_cache_dir().iterdir())
+    return sorted(p.name for p in third_party.icon_cache_dir().iterdir())
 
 
 def test_only_the_components_request_goes_upstream(client, monkeypatch) -> None:
@@ -118,7 +118,7 @@ def test_an_unknown_name_is_answered_and_not_kept(client, monkeypatch) -> None:
     monkeypatch.setattr(urllib.request, "urlopen", upstream)
     answer = client.get(f"{ICONS}/mdi.json?icons=home,nope").json()
     assert set(answer["icons"]) == {"home"} and answer["not_found"] == ["nope"]
-    kept = json.loads((vendor.icon_cache_dir() / "mdi.json").read_text("utf-8"))
+    kept = json.loads((third_party.icon_cache_dir() / "mdi.json").read_text("utf-8"))
     assert set(kept["icons"]) == {"home"}
 
 

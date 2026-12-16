@@ -79,6 +79,7 @@ class FileUpload(FocusCommands, Attachments):
     IMPERATIVE: ClassVar[tuple[str, ...]] = (*Attachments.IMPERATIVE, "focus", "blur")
     # Where ``autofocus=`` / ``.focus()`` land: the focusable drop zone, not the hidden file input.
     FOCUS_TARGET: ClassVar[tuple[str, ...] | None] = ("[role=button][tabindex]",)
+    OWN_NAME: ClassVar[str] = "file_upload.dropzone"
     #: Retired names, refused with the new one (``attrs.split_kwargs``).
     RENAMED_PROPS: ClassVar[dict[str, str]] = {
         "list": "write ``display=``: \"strip\" (the tiles), \"chips\" or \"grid\".",
@@ -165,7 +166,7 @@ class FileUpload(FocusCommands, Attachments):
         relocate_aria(root_attrs, relocated, takes_required=False)
         keep_own_name(relocated, f"{self.id}_trigger")
 
-        label = self._label or text("file_upload.dropzone")
+        label = self._label or text(self.OWN_NAME)
         accept = self._reactive_values.get("accept")
         multiple = bool(self._reactive_values.get("multiple") or False)
         disabled = bool(self._reactive_values.get("disabled") or False)

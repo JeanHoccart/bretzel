@@ -36,7 +36,9 @@ TOOLTIP_THEME: dict[str, Any] = {
         # lower than its untipped neighbour.
         # When the trigger is ``w-full``, the
         # renderer swaps both ``inline-flex`` and ``w-fit``/``h-fit`` for
-        # ``block w-full`` (see ``trigger_is_full_width``).
+        # ``block w-full`` (see ``trigger_is_full_width``), and adds
+        # ``min-w-0 max-w-full`` around a trigger that may be narrower
+        # than its content, a ``truncate`` text (``fit_wrapper_class``).
         "root": "inline-flex w-fit h-fit",
         # ``fixed`` (set by the renderer — Bretzel replaces ``absolute``
         # at compose time). ``--bz-solid`` carries the surface tint

@@ -21,9 +21,12 @@ What the box does by itself
 ---------------------------
 - **Enter sends, Shift+Enter breaks the line** — the chat convention;
   a composition in progress (an IME) is left alone.
-- **It empties itself once the message has left** — the text and the
-  files, after the server answered. A failed request keeps them: what
-  was typed is not lost.
+- **It empties itself as the message leaves** — the text and the files.
+  A failed request gives them back: what was typed is not lost.
+- **It shows the message at once** with ``echo=True``: in the page's
+  ``ui.message_list``, as ``ui.message(…, side="end")`` draws it, before
+  the server answered — its refresh of the thread takes the place. For a
+  box whose handler adds that very message to that thread.
 - **It never sends twice while loading.** ``loading=`` says that an answer is
   being written (the APP knows it — the request that started it ended
   long ago, and a reload mid-answer clicked nothing); the round button
@@ -37,8 +40,10 @@ document-level listeners (Enter, the end of a request, the microphone),
 so a box swapped in by a morph needs nothing re-wired.
 
 ``voice=True``: the browser's own dictation (the Web Speech API), in the
-page's language, appended to what is written. The button only shows in
-a browser that has it (Chrome, Edge, Safari) — none in Firefox.
+page's language, appended to what is written. While it listens, the
+button lights up and the bar says so, with the time spent; a refused
+microphone is said too. The button only shows in a browser that has it
+(Chrome, Edge, Safari) — none in Firefox.
 
 The text travels under the bound field's name (``value=ask.text`` →
 ``text``), else ``name=``, else ``message``: a handler takes it like any
@@ -70,6 +75,7 @@ from bretzel.components.inputs.message_input.theme import (
 )
 from bretzel.core.tree import Element, Node, TextNode
 from bretzel.render import text
+from bretzel.state.scopes.client import ClientAction
 
 #: The field name the joined files travel under — a handler takes
 #: ``files`` as it takes any field.
@@ -95,6 +101,7 @@ class MessageInput(ValueCommands, FocusCommands, Component):
     IMPERATIVE: ClassVar[tuple[str, ...]] = ("set", "clear", "focus", "blur")
     # Where ``autofocus=`` / ``.focus()`` land: the message field.
     FOCUS_TARGET: ClassVar[tuple[str, ...] | None] = ("textarea",)
+    OWN_NAME: ClassVar[str] = "message_input.label"
     EVENTS: ClassVar[tuple[str, ...]] = ("submit", "stop")
     #: ``on_submit`` on the form, ``on_stop`` relayed from the round button.
     ALLOW_MULTI_SERVER_EVENTS: ClassVar[bool] = True
@@ -105,6 +112,7 @@ class MessageInput(ValueCommands, FocusCommands, Component):
     placeholder: str | None = reactive_prop(default=None, emit_attr=False)
     loading: bool = reactive_prop(default=False, emit_attr=False)
     voice: bool = reactive_prop(default=False, emit_attr=False)
+    echo: bool = reactive_prop(default=False, emit_attr=False)
     files: Any = reactive_prop(default=None, emit_attr=False)
     max_files: int | None = reactive_prop(default=None, emit_attr=False)
     max_size_mb: float | None = reactive_prop(default=None, emit_attr=False)
@@ -118,6 +126,7 @@ class MessageInput(ValueCommands, FocusCommands, Component):
         placeholder: str | None = None,
         loading: Any = None,
         voice: bool | None = None,
+        echo: bool | None = None,
         files: str | Sequence[str] | None = None,
         max_files: int | None = None,
         max_size_mb: float | None = None,
@@ -131,7 +140,7 @@ class MessageInput(ValueCommands, FocusCommands, Component):
         if isinstance(files, str):
             files = (files,)
         super().__init__(
-            value=value, placeholder=placeholder, loading=loading, voice=voice,
+            value=value, placeholder=placeholder, loading=loading, voice=voice, echo=echo,
             files=tuple(files) if files else None, max_files=max_files,
             max_size_mb=max_size_mb, max_length=max_length, disabled=disabled, name=name,
             on_submit=on_submit, on_stop=on_stop, **kwargs,
@@ -218,7 +227,7 @@ class MessageInput(ValueCommands, FocusCommands, Component):
                     tooltip=text("message_input.voice"),
                     aria_label=text("message_input.voice"),
                     attrs={"data-bz-voice": "", "aria-pressed": "false"},
-                )),)))
+                )), self._voice_status(slots))))
         bar.extend(tools)
         bar.append(Element(tag="span", attrs={"class": "flex-1"}, children=()))
         limit = self._reactive_values.get("max_length")
@@ -232,7 +241,39 @@ class MessageInput(ValueCommands, FocusCommands, Component):
         bar.extend(self._round_buttons(slots, disabled))
         children.insert(1 if not accepted else 2, field)
         children.append(Element(tag="div", attrs={"class": slots["bar"]}, children=tuple(bar)))
+        if self._reactive_values.get("echo"):
+            root_attrs["data-bz-echo"] = ""
+            children.append(self._echo_mould())
         return form_element(self._tag, root_attrs, (*children, *self._event_carrier_nodes()))
+
+    def _voice_status(self, slots: dict[str, str]) -> Element:
+        """Where the dictation stands, beside its button: empty at rest,
+        written by ``message_input.js`` — its words are said here, in the
+        app's language."""
+        return Element(tag="span", attrs={
+            "class": slots["voice_status"], "data-bz-voice-status": "", "role": "status",
+            "data-bz-say-starting": text("message_input.voice_starting"),
+            "data-bz-say-listening": text("message_input.voice_listening"),
+            "data-bz-say-refused": text("message_input.voice_refused"),
+            "data-bz-say-silent": text("message_input.voice_silent"),
+            "data-bz-say-failed": text("message_input.voice_failed"),
+        }, children=(
+            Element(tag="span", attrs={"class": slots["voice_wave"], "aria-hidden": "true"},
+                    children=tuple(Element(tag="i", attrs={}, children=()) for _ in range(4))),
+            Element(tag="span", attrs={"class": slots["voice_words"], "data-bz-voice-words": ""},
+                    children=()),
+            Element(tag="span", attrs={"class": slots["voice_time"], "data-bz-voice-time": "",
+                                       "aria-hidden": "true"}, children=()),
+        ))
+
+    @staticmethod
+    def _echo_mould() -> Element:
+        """The message about to be sent, as the thread draws mine: its words
+        are put in by the browser in the place of ``{}``."""
+        from bretzel.components.data.message import Message
+
+        return Element(tag="template", attrs={"data-bz-message-echo": ""}, children=(
+            Component.render_detached(Message("{}", side="end")),))
 
     def _field(self, root_attrs: dict[str, Any], slots: dict[str, str]) -> Element:
         """The ``<textarea>``: the field's name, its binding and its value
@@ -252,7 +293,7 @@ class MessageInput(ValueCommands, FocusCommands, Component):
         # A stable accessible name: a placeholder is a hint that goes away
         # when one types (Stream's test « the label moves from the
         # placeholder to a stable one »).
-        attrs["aria-label"] = text("message_input.label")
+        attrs["aria-label"] = text(self.OWN_NAME)
         limit = self._reactive_values.get("max_length")
         if limit:
             attrs["maxlength"] = int(limit)
@@ -281,7 +322,7 @@ class MessageInput(ValueCommands, FocusCommands, Component):
         # where a solid arrow was read as switched off (Kairos).
         stop = dict(variant="solid", color="primary", type="button",
                     tooltip=text("message_input.stop"), aria_label=text("message_input.stop"),
-                    on_click="$dispatch('stop')", attrs={"data-bz-message-stop": ""})
+                    on_click=ClientAction("$dispatch('stop')"), attrs={"data-bz-message-stop": ""})
         if bound is not None:
             return [Component.render_detached(IconButton("arrow-up", visible=~bound, **send)),
                     Component.render_detached(IconButton("square", visible=bound, **stop))]
@@ -292,6 +333,11 @@ class MessageInput(ValueCommands, FocusCommands, Component):
 
 class MessageInputTool(Component):
     """A button of one's own in the bar of a :class:`MessageInput`."""
+
+    #: The element is not the caller's to choose (``tag=`` refused).
+    REFUSED_PROPS: ClassVar[dict[str, str]] = {
+        "tag": "the bar draws each tool as one of its buttons. A link beside the field is a `ui.icon_button(href=…)` next to it.",
+    }
 
     THEME: ClassVar[dict[str, Any]] = MESSAGE_INPUT_TOOL_THEME
     THEME_KEY: ClassVar[str] = "message_input_tool"

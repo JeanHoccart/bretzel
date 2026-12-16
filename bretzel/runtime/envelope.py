@@ -5,7 +5,8 @@ Two outgoing payloads cross the boundary:
 - **``<bz-envelope>``** — bootstrap blob, emitted ONCE per full-page
   render. Carries every :class:`ClientState` instance (fields +
   persist / send_to_server config, cf. :func:`build_envelope`), the
-  framework endpoints and the CSRF token. ``index.js`` parses it on
+  framework endpoints, the CSRF token and the texts the runtime writes
+  itself (a failed request), in the page's language. ``index.js`` parses it on
   ``DOMContentLoaded`` to seed the signal store and register the
   persistence adapters.
 
@@ -81,6 +82,10 @@ class Envelope(TypedDict):
     #: The runtime carries it in the header of every action, including
     #: from an element teleported outside the page container.
     page_id: str
+    #: The framework texts the runtime writes itself
+    #: (:data:`~bretzel.runtime.protocol.RUNTIME_TEXTS`), in the page's
+    #: language: raw templates, ``{holes}`` filled in the browser.
+    texts: dict[str, str]
 
 
 class Patch(TypedDict):
@@ -132,6 +137,7 @@ def build_envelope(
     endpoints: dict[str, str] | None = None,
     page_id: str = "",
     address: str = "",
+    texts: Mapping[str, str] | None = None,
 ) -> Envelope:
     """Build a deterministic, JSON-friendly runtime envelope."""
     client_state: dict[str, Any] = {}
@@ -147,6 +153,7 @@ def build_envelope(
         csrf=csrf_token,
         page_id=page_id,
         address=address,
+        texts=dict(texts or {}),
     )
 
 
@@ -182,10 +189,12 @@ def serialize_envelope(
     endpoints: dict[str, str] | None = None,
     page_id: str = "",
     address: str = "",
+    texts: Mapping[str, str] | None = None,
 ) -> str:
     """Render the complete ``<bz-envelope>…</bz-envelope>`` tag."""
     payload = escape_inline_json(_wire_json(build_envelope(
         client_states, csrf_token, endpoints=endpoints, page_id=page_id, address=address,
+        texts=texts,
     )))
     tag = protocol.ENVELOPE_TAG_NAME
     return f"<{tag}>{payload}</{tag}>"

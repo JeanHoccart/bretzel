@@ -54,7 +54,17 @@ def conversation() -> None:
             ui.text("Nothing said yet.", color="muted", size="sm")
 
 
+TEMPLATES = ["Thanks — I will get back to you today.",
+             "Could you send me the file again?",
+             "Meeting moved to 3 pm."]
+
+
 def write_and_send() -> None:
+    templates = ui.dialog(title="Insert a template", width="sm")
+    with templates, ui.vstack(gap="sm"):
+        for text in TEMPLATES:
+            ui.button(text, variant="ghost", classes="justify-start",
+                      on_click=[Draft().text.set(text), templates.close()])
     with ui.vstack(gap="lg", classes="w-full max-w-xl h-96"):
         conversation()
         with ui.message_input(value=Draft().text, on_submit=reply, voice=True,
@@ -62,7 +72,7 @@ def write_and_send() -> None:
                               placeholder="Ask, dictate, drop a file…"):
             ui.badge("Q3 report", variant="soft", icon_left="at-sign", dismissible=True)
             ui.message_input_tool("Insert a template", icon="file-text",
-                                  on_click="alert('A dialog of templates would open here.')")
+                                  on_click=templates.open())
 
 
 def page() -> None:

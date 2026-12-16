@@ -10,7 +10,7 @@ from bretzel.components.base.testing import render_isolated
 from bretzel.components.inputs.number_input import NumberInput
 from bretzel.core.serialize import serialize
 from bretzel.state import ClientState, field
-from bretzel.state.scopes.client import rendering_scope
+from bretzel.state.scopes.client import ClientAction, rendering_scope
 
 
 def _change_handler() -> None: ...
@@ -378,7 +378,7 @@ class TestEvents:
         with render_isolated():
             out = serialize(
                 NumberInput(value=42,
-                            on_change="$bz.log($event.target.value)").render()
+                            on_change=ClientAction("$bz.log($event.target.value)")).render()
             )
         assert "bz-on:bzchange=" in out
         assert "bz-on:change=" not in out
@@ -533,7 +533,7 @@ class TestUserHandlerDoesNotClobberInternalWiring:
     def test_on_blur_preserves_commit_draft(self) -> None:
         with render_isolated():
             html = serialize(
-                NumberInput(value=42, on_blur="console.log(1)").render()
+                NumberInput(value=42, on_blur=ClientAction("console.log(1)")).render()
             )
         assert "_commitDraft(true)" in html
         assert "console.log(1)" in html
@@ -543,7 +543,7 @@ class TestUserHandlerDoesNotClobberInternalWiring:
     def test_on_focus_preserves_draft_reset(self) -> None:
         with render_isolated():
             html = serialize(
-                NumberInput(value=42, on_focus="console.log(2)").render()
+                NumberInput(value=42, on_focus=ClientAction("console.log(2)")).render()
             )
         # ``_focused = true`` (html-escaped ``=``) is unique to the
         # internal bz-on:focus wiring (unlike ``_displayValue()``, which

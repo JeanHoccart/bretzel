@@ -12,6 +12,7 @@ Slots :
 - ``day_name``    : the day's short name.
 - ``day_number``  : the day's number, in a round cell.
 - ``today``       : added to ``day_number`` for today — the solid circle.
+- ``resource_name``: a column's resource, in ``day_head`` (``resources=``).
 - ``all_day_row`` : the row of all-day bars above the grid (gutter + area).
 - ``all_day``     : the area the bars are posed in.
 - ``all_day_bar`` : one all-day event, across the days it covers.
@@ -68,22 +69,23 @@ SCHEDULER_THEME: dict[str, Any] = {
         "gutter": "w-12 sm:w-14 shrink-0",
         "day_head": "flex flex-1 min-w-0 flex-col items-center pb-2",
         "day_name": "text-sm text-muted uppercase tracking-wider",
+        "resource_name": "w-full truncate text-center text-sm font-semibold",
         "day_number": (
             "flex size-9 items-center justify-center rounded-full "
             "text-base font-semibold tabular-nums"
         ),
         # The one marked day — ``date=`` is not marked (cf. ``_number_class``).
-        "today": "bz-c-primary bg-(--bz-solid) text-(--bz-on-solid) font-bold",
+        "today": "bz-c-primary bg-(--bz-solid) text-(--bz-on-solid) font-semibold",
         "all_day_row": "flex items-start pt-1",
         "all_day": "relative flex-1 min-w-0",
         "all_day_bar": (
             "absolute flex items-center rounded-field px-3 "
-            "bg-(--bz-bg) text-(--bz-text) text-sm font-semibold"
+            "bg-(--bz-bg) text-(--bz-text) text-sm font-medium"
         ),
         "all_day_title": "truncate",
         "body": "flex items-start pt-3",
         "hours": "relative",
-        "hour": "absolute end-0 pe-2 sm:pe-3 -translate-y-1/2 text-sm text-muted tabular-nums",
+        "hour": "absolute end-0 pe-2 sm:pe-3 -translate-y-1/2 whitespace-nowrap text-sm text-muted tabular-nums",
         "column": "relative flex-1 min-w-0 border-s-(length:--bz-stroke) border-line",
         "line_hour": "absolute inset-x-0 border-t-(length:--bz-stroke) border-line",
         "line_half": "absolute inset-x-0 border-t-(length:--bz-stroke) border-line",
@@ -102,10 +104,10 @@ SCHEDULER_THEME: dict[str, Any] = {
             "data-[compact]:flex data-[compact]:items-center data-[compact]:py-0"
         ),
         "event_row": "flex flex-wrap items-baseline justify-between gap-x-2 min-w-0",
-        "event_title": "min-w-0 truncate text-sm font-bold",
+        "event_title": "min-w-0 truncate text-sm font-medium",
         "event_subtitle": "min-w-0 truncate text-sm opacity-70",
         "event_line": "flex min-w-0 items-baseline gap-1.5 text-xs leading-tight",
-        "event_line_title": "min-w-0 truncate font-bold",
+        "event_line_title": "min-w-0 truncate font-medium",
         "event_line_time": "shrink-0 tabular-nums opacity-70",
         "month_head": "flex",
         "month_head_cell": "flex flex-1 min-w-0 justify-center pb-2",
@@ -137,7 +139,7 @@ SCHEDULER_THEME: dict[str, Any] = {
             "data-[bz-ghost]:shadow-lg"
         ),
         "chip_time": "shrink-0 tabular-nums opacity-70",
-        "chip_title": "min-w-0 truncate font-semibold",
+        "chip_title": "min-w-0 truncate font-medium",
         "resize": "absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize",
         "tag": (
             "absolute z-40 pointer-events-none whitespace-nowrap rounded-field "

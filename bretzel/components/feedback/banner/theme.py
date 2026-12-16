@@ -31,11 +31,11 @@ BANNER_THEME: dict[str, Any] = {
         "root": (
             "relative flex items-center gap-3 w-full "
             "px-4 "
-            "border-l-(length:--bz-stroke-accent)"
+            "border-b-(length:--bz-stroke)"
         ),
         "icon": "shrink-0 self-start mt-0.5",
         "content": "flex-1 min-w-0 flex flex-col gap-0.5",
-        "title": "font-semibold leading-tight",
+        "title": "font-medium leading-tight",
         "message": "leading-relaxed",
         "actions": "shrink-0 inline-flex items-center gap-2 ms-auto",
         "close": (
@@ -56,16 +56,16 @@ BANNER_THEME: dict[str, Any] = {
     },
     # Color-flavoured backgrounds — softer than Alert's so the banner
     # doesn't overwhelm the page chrome above it. A ``/8`` wash for
-    # the wash and a coloured left bar for the semantic accent.
+    # the wash and a hairline of the colour along its foot.
     "variants": {
-        "info":    {"root": "bg-info-wash border-info text-info"},
-        "success": {"root": "bg-success-wash border-success text-success"},
-        "warning": {"root": "bg-warning-wash border-warning text-warning"},
-        "error":   {"root": "bg-error-wash border-error text-error"},
+        "info":    {"root": "bg-info-wash border-info-edge text-info"},
+        "success": {"root": "bg-success-wash border-success-edge text-success"},
+        "warning": {"root": "bg-warning-wash border-warning-edge text-warning"},
+        "error":   {"root": "bg-error-wash border-error-edge text-error"},
         # Neutral / muted variants for generic info that doesn't need
         # a semantic flag.
         "muted":   {"root": "bg-tint border-line-strong text-text"},
-        "primary": {"root": "bg-primary-wash border-primary text-primary"},
+        "primary": {"root": "bg-primary-wash border-primary-edge text-primary"},
     },
     "sizes": {
         # ``close``: an ``xs`` / ``sm`` / ``md`` control's height.

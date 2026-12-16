@@ -92,3 +92,56 @@ def test_imperative_component_needs_identity(ui_name: str, cls: type) -> None:
             f"`_needs_identity()` retourne False → son id ne sera pas rendu, "
             f"et `.{cls.IMPERATIVE[0]}()` dispatchera dans le vide (silencieux)."
         )
+
+
+#: The argument a value-bearing imperative method receives in the gate.
+_SAMPLE_ARGS: tuple[tuple[object, ...], ...] = (
+    (), ("x",), (1,), (["x"],), ([50, 50],), (["2026-01-01", "2026-01-31"],))
+
+
+@pytest.mark.parametrize(
+    "ui_name,cls",
+    _WITH_IMPERATIVE,
+    ids=[n for n, _ in _WITH_IMPERATIVE],
+)
+def test_imperative_methods_return_client_actions(ui_name: str, cls: type) -> None:
+    """What ``.open()`` / ``.set(v)`` / ``.next_month()`` return is a
+    :class:`ClientAction`: the ``on_*`` slots take that type and refuse a
+    plain string, the raw JavaScript an app would write. A method that
+    builds its own f-string and forgets the type makes its button fail at
+    construction — this gate says it first, for every method of every
+    imperative component (2026-12-05, AnyWidget lot: ``Calendar.focus``
+    and ``.next_month`` returned plain strings)."""
+    from bretzel.state.scopes.client import ClientAction
+
+    with render_isolated():
+        # ``select_all()`` exists on a multiple choice only.
+        instances = [cls(), *([cls(multiple=True)] if "multiple" in _params(cls) else [])]
+        for method in cls.IMPERATIVE:
+            result, args = _first_call(instances, method)
+            assert result is not _NONE, (
+                f"{cls.__name__}.{method}() took none of the sample arguments.")
+            assert isinstance(result, ClientAction), (
+                f"{cls.__name__}.{method}{args!r} returned {type(result).__name__}, "
+                f"not a ClientAction: wrap what it builds, "
+                f"`return ClientAction(f\"…\")`."
+            )
+
+
+_NONE = object()
+
+
+def _params(cls: type) -> set[str]:
+    import inspect
+
+    return set(inspect.signature(cls.__init__).parameters)
+
+
+def _first_call(instances: list[object], method: str) -> tuple[object, tuple[object, ...]]:
+    for instance in instances:
+        for args in _SAMPLE_ARGS:
+            try:
+                return getattr(instance, method)(*args), args
+            except Exception:
+                continue
+    return _NONE, ()

@@ -391,6 +391,11 @@ class AccordionItem(Component):
     (...)`` at page scope doesn't blow up the renderer.
     """
 
+    #: The element is not the caller's to choose (``tag=`` refused).
+    REFUSED_PROPS: ClassVar[dict[str, str]] = {
+        "tag": "the accordion draws each item, its header button and its body. Put your element inside the item's `with` block.",
+    }
+
     THEME_KEY: ClassVar[str] = "accordion_item"
     # ``value`` drives expansion ; per-item bindings would mean N
     # bindings instead of one and don't add expressive power.

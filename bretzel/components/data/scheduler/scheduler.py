@@ -59,6 +59,23 @@ stay with the app, which passes occurrences already computed.
   day (its hours kept); nothing is pulled, there is no length to see.
   A day shows ``MONTH_CHIPS`` chips and says how many more it holds.
 
+**Resources.** ``resources=[(id, label), ...]`` gives the day view one
+column per person, room or van instead of one per day — the dispatch
+board of a team ::
+
+    ui.scheduler(view="day", date=today, resources=[
+        ("karim", "Karim Haddad"), ("emma", "Emma Clarke")], events=[
+        {"id": "v1", "title": "Mrs Ellis", "resource": "karim",
+         "start": "2026-12-15T08:00", "end": "2026-12-15T09:00"}],
+        on_move=moved)
+
+Every item then names its column (``resource="karim"``); one naming no
+column, or a ``resource=`` on a scheduler without ``resources=``, is
+refused. A card dragged to another column is reported with that column
+in ``Reschedule.resource``: reassigning a visit is the same gesture as
+moving it. Only the day view takes resources — a week of six people is
+forty-two columns, which no screen reads.
+
 **Hours.** ``hours=(8, 19)`` fixes the grid; by default it shows 8h to
 18h and grows to fit the events.
 
@@ -160,11 +177,12 @@ def shown_clock(minutes: int, lang: str, *, compact: bool = False
 
 
 def spoken_event_js(title: str, subtitle: str | None, day: date_type,
-                    start: int, end: int) -> str:
+                    start: int, end: int, who: str = "") -> str:
     """An event's accessible name, written by the browser: its title, its
-    day in words (« mardi 3 novembre 2026 ») and its hours. Written by the
-    server, it would say the day in ISO to a screen reader."""
-    head = [json.dumps(t) for t in (title, subtitle) if t]
+    column's resource, its day in words (« mardi 3 novembre 2026 ») and its
+    hours. Written by the server, it would say the day in ISO to a screen
+    reader."""
+    head = [json.dumps(t) for t in (title, subtitle, who) if t]
     return " + ', ' + ".join([
         *head,
         f"$bz.dates.shownLong('{day.isoformat()}')",
@@ -212,6 +230,26 @@ class _Placed:
     key: str
     item: SchedulerItem
     rewrap: Any
+
+
+@dataclass(frozen=True, slots=True)
+class _Column:
+    """One column of the grid: a day, and in the resource view the one
+    resource it holds (``None`` otherwise)."""
+
+    day: date_type
+    resource: str | None = None
+    label: str = ""
+
+    def holds(self, item: SchedulerItem) -> bool:
+        return self.resource is None or item._resource == self.resource
+
+    def attrs(self) -> dict[str, str]:
+        """What the runtime reads on the column: its day, and its resource."""
+        found = {"data-bz-day": self.day.isoformat()}
+        if self.resource is not None:
+            found["data-bz-resource"] = self.resource
+        return found
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,16 +304,17 @@ def lanes(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
 
 
 def all_day_bars(
-    items: list[_Placed], days: list[date_type]
+    items: list[_Placed], columns: list[_Column]
 ) -> list[tuple[_Placed, int, int, int]]:
     """Each all-day item as one bar: (item, first column, columns spanned,
     row). Bars that overlap stack on separate rows; a bar is clipped to the
-    days shown (holidays running through a hidden weekend)."""
+    days shown (holidays running through a hidden weekend), and in the
+    resource view held by its own column."""
     bars: list[tuple[_Placed, int, int, int]] = []
     rows_end: list[int] = []
     for placed in sorted(items, key=lambda p: (p.item._start, -(p.item._end - p.item._start).days)):
-        shown = [i for i, day in enumerate(days)
-                 if placed.item._start.date() <= day < placed.item._end.date()]
+        shown = [i for i, column in enumerate(columns) if column.holds(placed.item)
+                 and placed.item._start.date() <= column.day < placed.item._end.date()]
         if not shown:
             continue
         first, last = shown[0], shown[-1]
@@ -317,7 +356,7 @@ def _saturday_of(day: date_type) -> date_type:
 
 
 class Scheduler(Component):
-    """Events on a grid of time — week or day view."""
+    """Events on a grid of time — week or day view, or a day by resource."""
 
     THEME: ClassVar[dict[str, Any]] = SCHEDULER_THEME
     THEME_KEY: ClassVar[str] = "scheduler"
@@ -346,6 +385,7 @@ class Scheduler(Component):
         events: Iterable[Mapping[str, Any]] = (),
         date: date_type | str | None = None,
         view: str = "week",
+        resources: Iterable[tuple[str, str]] | None = None,
         hours: tuple[int, int] | None = None,
         weekend: bool | None = None,
         week_start: int = 1,
@@ -380,6 +420,7 @@ class Scheduler(Component):
                 f"ui.scheduler: weekday_names must have 7 entries (Sunday "
                 f"first), got {len(weekday_names)}."
             )
+        self._resources = self._read_resources(resources, view)
         if isinstance(date, str):
             date = date_type.fromisoformat(date)
         self._date = date or date_type.today()
@@ -399,6 +440,33 @@ class Scheduler(Component):
         if events:
             with self:
                 _items_of(events)
+
+    @staticmethod
+    def _read_resources(resources: Iterable[tuple[str, str]] | None,
+                        view: str) -> list[tuple[str, str]] | None:
+        """``resources=`` as checked ``(id, label)`` pairs, or ``None``."""
+        if resources is None:
+            return None
+        if view != "day":
+            raise ComponentUsageError(
+                f"ui.scheduler: resources= takes the day view (view=\"day\"), "
+                f"got view={view!r} — a week of resources is a column per "
+                "person and per day, which no screen reads."
+            )
+        pairs: list[tuple[str, str]] = []
+        for entry in resources:
+            if not (isinstance(entry, (tuple, list)) and len(entry) == 2):
+                raise ComponentUsageError(
+                    f"ui.scheduler: each resource is an (id, label) pair — got {entry!r}."
+                )
+            pairs.append((str(entry[0]), str(entry[1])))
+        ids = [rid for rid, _ in pairs]
+        if not ids or "" in ids or len(set(ids)) != len(ids):
+            raise ComponentUsageError(
+                f"ui.scheduler: resources= needs at least one column, each with "
+                f"its own non-empty id — got {ids!r}."
+            )
+        return pairs
 
     def _needs_identity(self) -> bool:
         """With a handler, the cards and the carriers need ids: htmx and
@@ -458,9 +526,33 @@ class Scheduler(Component):
                     "would be reported for the other."
                 )
             seen.add(key)
+            self._check_resource(key, child)
             child._read()
             placed.append(_Placed(key=key, item=child, rewrap=rewrap))
         return placed
+
+    def _check_resource(self, key: str, item: SchedulerItem) -> None:
+        """An item lands in a column that exists, or the scheduler refuses:
+        a visit drawn in nobody's column would be a visit nobody makes."""
+        if self._resources is None:
+            if item._resource is not None:
+                raise ComponentUsageError(
+                    f"ui.scheduler_item(key={key!r}) names resource="
+                    f"{item._resource!r}, but the scheduler has no resources= "
+                    "to put it in."
+                )
+            return
+        if item._resource not in dict(self._resources):
+            raise ComponentUsageError(
+                f"ui.scheduler_item(key={key!r}) needs resource= set to one of "
+                f"{[rid for rid, _ in self._resources]} — got {item._resource!r}."
+            )
+
+    def _columns(self, days: list[date_type]) -> list[_Column]:
+        """One column per day, or per resource in the resource view."""
+        if self._resources is None:
+            return [_Column(day) for day in days]
+        return [_Column(days[0], rid, label) for rid, label in self._resources]
 
     def _days(self, placed: list[_Placed]) -> list[date_type]:
         if self._view == "day":
@@ -548,13 +640,14 @@ class Scheduler(Component):
             rows = self._month(cls, placed)
         else:
             days = self._days(placed)
+            columns = self._columns(days)
             cut = segments([p for p in placed if not p.item._all_day], days)
             start, end = self._span(cut)
-            rows = [self._head(cls, days)]
-            bars = all_day_bars([p for p in placed if p.item._all_day], days)
+            rows = [self._head(cls, columns)]
+            bars = all_day_bars([p for p in placed if p.item._all_day], columns)
             if bars:
-                rows.append(self._all_day_row(cls, days, bars))
-            rows.append(self._body(cls, days, cut, start, end))
+                rows.append(self._all_day_row(cls, columns, bars))
+            rows.append(self._body(cls, columns, cut, start, end))
         if self._gestures():
             # The label of the new time during a gesture: rendered here so
             # the THEME paints it, moved by the runtime.
@@ -607,10 +700,15 @@ class Scheduler(Component):
             return self._worn(number, "month_outside")
         return cls[number]
 
-    def _head(self, cls: dict[str, str], days: list[date_type]) -> Element:
+    def _head(self, cls: dict[str, str], columns: list[_Column]) -> Element:
         today = date_type.today()
         heads: list[Node] = [el("div", {"class": cls["gutter"]})]
-        for day in days:
+        for column in columns:
+            if column.resource is not None:
+                heads.append(el("div", {"class": cls["day_head"]}, [
+                    el("div", {"class": cls["resource_name"]}, [column.label])]))
+                continue
+            day = column.day
             name = self._day_name(cls, day)
             number_class = self._number_class(cls, "day_number", day, today)
             heads.append(el("div", {"class": cls["day_head"]},
@@ -620,10 +718,10 @@ class Scheduler(Component):
     def _all_day_row(
         self,
         cls: dict[str, str],
-        days: list[date_type],
+        columns: list[_Column],
         bars: list[tuple[_Placed, int, int, int]],
     ) -> Element:
-        count = len(days)
+        count = len(columns)
         placed: list[Node] = []
         for p, first, span, row in bars:
             content = (list(p.item._render_children())
@@ -647,7 +745,7 @@ class Scheduler(Component):
     def _body(
         self,
         cls: dict[str, str],
-        days: list[date_type],
+        columns: list[_Column],
         cut: list[_Segment],
         start: int,
         end: int,
@@ -667,12 +765,14 @@ class Scheduler(Component):
         now = datetime.now()
         now_minute = now.hour * 60 + now.minute
         pieces = {s.placed.key for s in cut if not s.whole}
-        columns: list[Node] = [hours]
-        for day in days:
+        drawn: list[Node] = [hours]
+        for column in columns:
+            day = column.day
             # Clipped to the grid; wholly outside a fixed ``hours=``, not drawn.
             visible = [
                 (s, max(s.start, start), min(s.end, end))
-                for s in cut if s.day == day and min(s.end, end) > max(s.start, start)
+                for s in cut if s.day == day and column.holds(s.placed.item)
+                and min(s.end, end) > max(s.start, start)
             ]
             placed = lanes([(low, high) for _, low, high in visible])
             children: list[Node] = [
@@ -682,7 +782,8 @@ class Scheduler(Component):
             ]
             for (segment, low, high), (lane, width) in zip(visible, placed, strict=True):
                 draggable = segment.whole and (low, high) == (segment.start, segment.end)
-                card = self._card(cls, segment, low - start, high - low, lane, width, draggable)
+                card = self._card(cls, segment, low - start, high - low, lane, width,
+                                  draggable, column.label)
                 # A zone gives back its wrapper once: a cut event's pieces
                 # stay bare rather than repeat the zone's id.
                 children.append(card if segment.placed.key in pieces
@@ -690,9 +791,9 @@ class Scheduler(Component):
             if day == now.date() and start <= now_minute <= end:
                 children.append(el("div", {"class": cls["now"], "data-bz-now": "",
                                            "style": top(now_minute)}))
-            columns.append(el("div", {"class": cls["column"], "data-bz-day": day.isoformat(),
-                                      "style": height}, children))
-        return el("div", {"class": cls["body"]}, columns)
+            drawn.append(el("div", {"class": cls["column"], **column.attrs(), "style": height},
+                            children))
+        return el("div", {"class": cls["body"]}, drawn)
 
     def _card(
         self,
@@ -703,6 +804,7 @@ class Scheduler(Component):
         lane: int,
         width: int,
         draggable: bool,
+        who: str = "",
     ) -> Element:
         item = segment.placed.item
         key = segment.placed.key
@@ -739,13 +841,13 @@ class Scheduler(Component):
         }
         if isinstance(item._title, str) and item._title:
             attrs["aria-label"] = ", ".join(filter(None, [
-                item._title, item._subtitle, item._start.date().isoformat(),
+                item._title, item._subtitle, who, item._start.date().isoformat(),
                 f"{clock(minute_of(item._start), self._lang)} – "
                 f"{clock(minute_of(item._end), self._lang)}",
             ]))
             attrs["bz-attr:aria-label"] = spoken_event_js(
                 item._title, item._subtitle, item._start.date(),
-                minute_of(item._start), minute_of(item._end))
+                minute_of(item._start), minute_of(item._end), who)
             if compact:
                 # What the single line cannot hold, a pointer can read —
                 # in the page's shared tooltip, not the browser's ``title``
@@ -810,7 +912,7 @@ class Scheduler(Component):
     ) -> Element:
         today = date_type.today()
         count = len(week)
-        bars = all_day_bars(whole_days, week)
+        bars = all_day_bars(whole_days, [_Column(day) for day in week])
         rows = max((row for *_, row in bars), default=-1) + 1
         reserved = MONTH_NUMBER_ROW + rows * MONTH_BAR_ROW
         cut = segments(timed, week)

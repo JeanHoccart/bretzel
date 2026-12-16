@@ -43,6 +43,9 @@ EXPECTED_MODULES = [
     # which 00-06 set up). ``<bz-calendar>`` custom element + the
     # ``$bz.attachments`` scope factory.
     "locale.js",
+    # Python's meaning for the client algebra (``$bz.py``): ``format``
+    # reads ``$bz.locale``, so it loads after it.
+    "py.js",
     "calendar.js",
     "attachments.js",
     "notification.js",
@@ -104,6 +107,11 @@ EXPECTED_MODULES = [
         "message_input.js",
         "editor.js",
         "message_list.js",
+        "visible.js",
+        "shortcuts.js",
+        # Le moteur des AnyWidget : les modules AFM d'une app, leur modele,
+        # et le morph qui laisse leurs enfants au module.
+        "anywidget.js",
     # Les noms de mois et de jours, derives de ``<html lang>`` par
     # ``Intl``. Le seul module qui n'expose ni scope ni element : une
     # table de consultation, appelee par ``calendar.js`` ET par des

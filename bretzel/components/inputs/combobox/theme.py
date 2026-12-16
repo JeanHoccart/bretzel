@@ -102,9 +102,9 @@ COMBOBOX_THEME: dict[str, Any] = {
         # (cf. traps.md).
         # The max height lives in ``sizes[<size>]["panel"]`` (not here:
         # frozen, an ``xl`` combobox would cut its options off).
-        # ⚠️ ``mt-1`` and ``shadow-lg`` are ALIGNED on the anchored-panel
+        # ⚠️ ``mt-1`` and ``shadow-md`` are ALIGNED on the anchored-panel
         # family, not chosen here: select, date_picker, date_range_picker,
-        # dropdown and popover all carry ``shadow-lg``, and the three with
+        # dropdown and popover all carry ``shadow-md``, and the three with
         # an offset carry ``mt-1``. Combobox was the only one in
         # ``mt-2 shadow-xl`` — two neighbouring fields in one form
         # therefore opened panels with different shadows and offsets,
@@ -114,7 +114,7 @@ COMBOBOX_THEME: dict[str, Any] = {
         "panel": (
             "absolute z-40 mt-1 overflow-y-auto "
             "rounded-box border-(length:--bz-stroke) border-line bg-surface "
-            "shadow-lg "
+            "shadow-md "
             # The enter fade, at the FIELD cadence — half the menus'.
             # The mechanism of the three classes is explained in a single
             # copy in ``overlay/dropdown/theme.py``.
@@ -243,7 +243,7 @@ COMBOBOX_THEME: dict[str, Any] = {
     # ``md`` = the historical look, unchanged to the pixel.
     "variants": {
         "surface": {
-            "trigger": "bg-interface border-(length:--bz-stroke) border-line focus-within:border-(--bz-solid) focus-within:ring-2 focus-within:ring-(--bz-focus-soft) focus-within:ring-offset-2 focus-within:ring-offset-background has-[input:disabled]:bg-tint",
+            "trigger": "bg-surface border-(length:--bz-stroke) border-line-strong focus-within:border-(--bz-solid) focus-within:ring-2 focus-within:ring-(--bz-focus-soft) focus-within:ring-offset-2 focus-within:ring-offset-background has-[input:disabled]:bg-tint",
         },
         "ghost": {
             "trigger": "[[data-bz-keyboard]_&]:focus-within:ring-2 [[data-bz-keyboard]_&]:focus-within:ring-(--bz-focus) [[data-bz-keyboard]_&]:focus-within:ring-offset-2 [[data-bz-keyboard]_&]:focus-within:ring-offset-background",

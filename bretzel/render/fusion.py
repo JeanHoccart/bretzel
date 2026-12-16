@@ -16,7 +16,7 @@ no contextual modifier stack, just a fresh tree returned.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 from bretzel.core.tree import Element, FragmentNode, Node
@@ -35,13 +35,18 @@ class FusionConflict(ValueError):  # noqa: N818 — domain term, not a generic E
     """
 
 
-def _flatten_fragments(nodes: Iterable[Node]) -> list[Node]:
+def _flatten_fragments(nodes: Iterable[Node]) -> Sequence[Node]:
     """Expand any top-level :class:`FragmentNode` into its children, recursively.
 
     A fragment serialises as the concatenation of its children with no
     surrounding wrapper, so for fusion purposes a fragment acts as if
-    its contents were inlined where the fragment stands.
+    its contents were inlined where the fragment stands. A sequence with
+    no fragment is returned as it is — the common case, on the walk of
+    every zone rendered (``render/zone_diff.py``); read it, never write it.
     """
+    if isinstance(nodes, (tuple, list)) and not any(
+            isinstance(node, FragmentNode) for node in nodes):
+        return nodes
     out: list[Node] = []
     for node in nodes:
         if isinstance(node, FragmentNode):

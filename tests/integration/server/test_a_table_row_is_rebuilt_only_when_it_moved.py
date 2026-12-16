@@ -1,17 +1,21 @@
-"""A ``ui.table`` row is rebuilt only when something it depends on moved.
+"""A ``ui.table`` cell is rebuilt only when something it depends on moved.
 
-When an action redraws a list, the rows that did not move are taken back as
-their last render in this session gave them (``render/row_memo.py``).
-Taken back, a row must still be right: its reads keep
-its zone subscribed, its buttons are signed for this render, and a row whose
-build left a trace in the request is never kept.
+When an action redraws a list, the cells that did not move are taken back as
+their last render gave them (``render/row_memo.py``), kept by their
+column: a table that shows other columns takes back the cells of those it
+still shows. Taken back, a cell must still be right: its reads keep its zone
+subscribed, its buttons are signed for this render, and a cell whose build
+left a trace in the request is never kept. A cell is shared by every session
+unless it read something of its own: then it is kept for that session alone.
 
-Builds are counted by a column's ``render=``: one call per row built.
+Builds are counted by a column's ``render=``: one call per cell built.
 """
 
 from __future__ import annotations
 
 import re
+import sys
+import threading
 import time
 from collections import Counter
 from functools import partial
@@ -19,8 +23,9 @@ from functools import partial
 import pytest
 from starlette.testclient import TestClient
 
-from bretzel import Bretzel, page, refresh, refreshable, ui
+from bretzel import Bretzel, Screen, auth, page, refresh, refreshable, ui
 from bretzel.render.row_memo import RowMemo, columns_print, print_of
+from bretzel.runtime.protocol import SCREEN_COOKIE
 from bretzel.server.handlers import encode_action_id, encode_args, sign_action
 from bretzel.state import AppState, SessionState, field
 from tests._carriers import carriers_of
@@ -29,14 +34,23 @@ from tests._session import session_of, zones_header
 
 app = Bretzel(secret_key="memo-test-secret-key-0123456789ab", mode="prod")
 
-#: Calls of the counting column, per row id — one per row built.
+#: Calls of the counting column, per row id — one per cell built.
 builds: Counter = Counter()
+#: Calls of the star column, per row id.
+stars: Counter = Counter()
+#: Calls of the column that obtains a state, per row id.
+obtains: Counter = Counter()
+#: Calls of the columns that ask about their session, per column.
+asks: Counter = Counter()
+#: What the screen column shows.
+SCREENS = re.compile(r">(phone|desk)<")
 ROWS = [{"id": i, "name": f"row {i}"} for i in range(5)]
 
 
 class View(SessionState):
     starred: int = field(default=-1)
     other: int = field(default=0)
+    narrow: bool = field(default=False)
 
 
 class Picked(AppState):
@@ -53,6 +67,7 @@ def counted(value, row):
 
 
 def star(value, row):
+    stars[row["id"]] += 1
     return ui.text("★" if View().starred == row["id"] else "·")
 
 
@@ -66,7 +81,29 @@ def picker(value, row):
 
 def first_obtains(value, row):
     # Obtained here for the first time: the first row's build leaves a trace.
+    obtains[row["id"]] += 1
     return ui.text("x" if OnlyInCells().flag else "-")
+
+
+def screen_cell(value, row):
+    asks["screen"] += 1
+    return ui.text("phone" if Screen().is_mobile else "desk")
+
+
+def who_cell(value, row):
+    asks["who"] += 1
+    return ui.text(auth.user_id() or "anonymous")
+
+
+def save_note(row_id: int, note: str = "") -> None:
+    """Never posted here: the form is there for the token it carries."""
+
+
+def form_cell(value, row):
+    asks["form"] += 1
+    with ui.form(on_submit=partial(save_note, row["id"])) as form:
+        ui.input(name="note", placeholder="Note")
+    return form
 
 
 COLUMNS = [
@@ -76,10 +113,15 @@ COLUMNS = [
 ]
 
 
+#: What a narrow list shows: the star column is left out.
+NARROW = [COLUMNS[0], COLUMNS[2]]
+
+
 @refreshable
 def listing() -> None:
     View().other  # the zone reads it; no row does
-    ui.table(columns=COLUMNS, rows=[dict(r) for r in ROWS], row_key="id")
+    ui.table(columns=NARROW if View().narrow else COLUMNS, rows=[dict(r) for r in ROWS],
+             row_key="id")
 
 
 @refreshable
@@ -101,6 +143,10 @@ def star_row(row_id: int) -> None:
     View().starred = row_id
 
 
+def narrow(on: bool) -> None:
+    View().narrow = on
+
+
 @page("/")
 def home() -> None:
     listing()
@@ -109,6 +155,18 @@ def home() -> None:
 @page("/traced")
 def traced_page() -> None:
     traced()
+
+
+@refreshable
+def asking() -> None:
+    ui.table(columns=[ui.column("name", render=counted), ui.column("id", render=screen_cell),
+                      ui.column("id", render=who_cell), ui.column("id", render=form_cell)],
+             rows=[dict(r) for r in ROWS], row_key="id")
+
+
+@page("/asks")
+def asks_page() -> None:
+    asking()
 
 
 app.include(__name__)
@@ -132,6 +190,8 @@ def client():
     with TestClient(app) as c:
         c.page_html = c.get("/").text  # what the browser holds: its zones, proven
         builds.clear()
+        stars.clear()
+        obtains.clear()
         yield c
 
 
@@ -145,9 +205,17 @@ def test_a_changed_row_alone_is_rebuilt(client) -> None:
     assert builds == Counter({2: 1})
 
 
-def test_a_state_every_row_reads_rebuilds_every_row(client) -> None:
+def test_a_state_every_row_reads_rebuilds_the_cells_that_read_it(client) -> None:
     post(client, star_row, 3)
-    assert builds == Counter(dict.fromkeys(range(5), 1))
+    assert stars == Counter(dict.fromkeys(range(5), 1))
+    assert sum(builds.values()) == 0, builds  # the name cells read no state
+
+
+def test_a_table_that_shows_other_columns_rebuilds_no_cell_it_kept(client) -> None:
+    post(client, narrow, True)
+    assert sum(builds.values()) == 0, builds
+    post(client, narrow, False)  # the star cells come back from the first render
+    assert sum(builds.values()) == 0 and sum(stars.values()) == 0, (builds, stars)
 
 
 def test_a_taken_back_row_is_signed_for_this_render(client) -> None:
@@ -159,12 +227,48 @@ def test_a_taken_back_row_is_signed_for_this_render(client) -> None:
     assert carrier_post(client, button).status_code in (200, 204)
 
 
-def test_a_row_that_leaves_a_trace_is_never_kept(client) -> None:
+def test_a_cell_that_leaves_a_trace_is_never_kept(client) -> None:
     client.get("/traced")
     builds.clear()
+    obtains.clear()
     client.get("/traced")
-    # The first row obtains a state for the first time: rebuilt each time.
-    assert builds == Counter({0: 1}), builds
+    # The first row's cell obtains a state for the first time: rebuilt each
+    # time. Its neighbour left no trace: taken back.
+    assert obtains == Counter({0: 1}), obtains
+    assert sum(builds.values()) == 0, builds
+
+
+def test_a_new_session_takes_back_the_cells_every_session_shares(client) -> None:
+    client.cookies.clear()  # another session, which has never seen the list
+    client.get("/")
+    # The name reads nothing: built once, for every session. The star reads
+    # a session's state: built again for this one.
+    assert sum(builds.values()) == 0, builds
+    assert stars == Counter(dict.fromkeys(range(5), 1)), stars
+
+
+def test_a_cell_that_asks_about_its_session_is_kept_for_it_alone(client) -> None:
+    def shown(html: str) -> tuple[list[str], set[str]]:
+        tokens = {c["form"]["token"] for c in carriers_of(html, save_note)}
+        return SCREENS.findall(html), tokens
+
+    client.cookies.clear()
+    client.cookies.set(SCREEN_COOKIE, "1,0")
+    screens, phone_tokens = shown(client.get("/asks").text)
+    assert screens == ["phone"] * 5 and phone_tokens  # one token: the five forms sign alike
+    asks.clear()
+    builds.clear()
+    client.get("/asks")
+    assert asks == Counter(), "kept for the session that built it"
+
+    client.cookies.clear()  # another session, on a desktop
+    screens, desk_tokens = shown(client.get("/asks").text)
+    assert screens == ["desk"] * 5, "the cell built for another session's screen was served"
+    assert desk_tokens and not desk_tokens & phone_tokens, (
+        "a form token signed for another session was served: its post would be refused"
+    )
+    assert asks == Counter(screen=5, who=5, form=5), asks
+    assert sum(builds.values()) == 0, builds
 
 
 def test_without_the_memo_every_row_is_rebuilt(client, monkeypatch) -> None:
@@ -186,9 +290,38 @@ def test_the_columns_print_still_bites() -> None:
     assert columns_print([ui.column("name", render=lambda v, r, k=unprintable: v)]) is None
 
 
-def test_the_memo_drops_the_oldest_row() -> None:
-    memo = RowMemo(max_rows=2)
+def test_the_memo_drops_the_oldest_cell() -> None:
+    memo = RowMemo(max_cells=2)
     for key in "abc":
         memo.put(key, key)
     assert memo.get("a") is None
     assert memo.get("c") == "c"
+
+
+def test_the_memo_holds_under_threads_side_by_side() -> None:
+    """The zones of a request render in the threads of the pool: a read
+    and an eviction crossing each other must not raise (``KeyError`` on
+    the move to the end, without the lock)."""
+    memo = RowMemo(max_cells=8)
+    failures: list[BaseException] = []
+
+    def churn(offset: int) -> None:
+        try:
+            for i in range(20_000):
+                key = (offset + i) % 24
+                memo.put(key, key)
+                memo.get((key + 7) % 24)
+        except BaseException as exc:  # collected for the assert
+            failures.append(exc)
+
+    interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        threads = [threading.Thread(target=churn, args=(n,)) for n in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    finally:
+        sys.setswitchinterval(interval)
+    assert not failures, failures[:1]

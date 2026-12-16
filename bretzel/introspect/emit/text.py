@@ -20,7 +20,11 @@ from __future__ import annotations
 import textwrap
 
 from bretzel.introspect._signature import REQUIRED_LABEL
-from bretzel.introspect.components import RESERVED_KWARGS, describe_components
+from bretzel.introspect.components import (
+    FOCUS_BOUND_KWARGS,
+    RESERVED_KWARGS,
+    describe_components,
+)
 from bretzel.introspect.model import (
     SOURCE_REACTIVE_PROP,
     AlgebraOp,
@@ -96,8 +100,10 @@ def render_index(*, full: bool = True) -> str:
         "Generated on demand with `bretzel describe`.",
         "",
         "Every component ALSO accepts these universal keyword arguments, omitted",
-        f"below for brevity: {', '.join(k for k in RESERVED_KWARGS if k != 'autofocus')}.",
-        "`autofocus` too, on the components that take the focus (their card says so).",
+        f"below for brevity: {', '.join(k for k in RESERVED_KWARGS if k not in FOCUS_BOUND_KWARGS)}.",
+        f"{' and '.join(f'`{k}`' for k in sorted(FOCUS_BOUND_KWARGS))} too, on the components "
+        "that have an element that acts (their card says so). A card that lists one",
+        "under « Refused » does not take it (`tag` where the element is not the caller's).",
         "",
         "A `click` event is written as `on_click=`. Pass a slot by its name.",
         "A state field is `name: type = field(default=…)` — a bare value is refused.",
@@ -193,22 +199,33 @@ def _render_component(info: ComponentInfo) -> str:
         if info.bindable
         else "Bindable    — (no property supports client-side binding)"
     )
-    if "value" in info.two_way and "on_change" in info.handler_kwargs:
-        # ``(bindable, two-way)`` is the CLIENT's contract. Bound to a
-        # server state, the choice shows at once and reaches the server
-        # only with an action (a Kairos list stayed on the
-        # old tab). Rule ``server-choice-without-action``.
+    prop = info.autoname_from
+    if info.sends_its_value:
+        # ``(bindable, two-way)`` is the CLIENT's contract; this is what
+        # the server learns of it (``base/sent_value.py``).
         out.append(_row("On server", (
-            "value=<state>.<field> reaches the server with the next action; "
-            "on_change= a handler taking the state sends it at once",)))
+            f"{prop}=<state>.<field> is sent on each change and written into "
+            "the state, no handler needed; inside a form, the submit "
+            "carries it",)))
+    elif prop and "on_change" in info.handler_kwargs:
+        out.append(_row("On server", (
+            f"{prop}=<state>.<field> reaches the server with an action that "
+            "posts it: the form's submit, or on_change= a handler taking "
+            "the state",)))
     out.append(_row("Events", info.handler_kwargs))
     out.append(_row("Slots", info.named_slots))
     out.append(_row("Imperative", info.imperative))
     if info.autoname_from:
         out.append(_row("Autoname", (f"from {info.autoname_from}",)))
     out.extend(_theme_lines(info))
+    # The universal kwargs this component refuses: off the list below,
+    # with what to write instead. (Its own refused names are no parameter.)
+    refused = {name: why for name, why in info.refused if name in RESERVED_KWARGS}
+    out.extend(f"{'Refused' if i == 0 else '':<12}{name}= — {why}"
+               for i, (name, why) in enumerate(refused.items()))
 
-    universal = [k for k in RESERVED_KWARGS if k != "autofocus" or info.focus_target is not None]
+    universal = [k for k in RESERVED_KWARGS if k not in refused
+                 and (k not in FOCUS_BOUND_KWARGS or info.focus_target is not None)]
     out.extend(["", f"Accepted universal keyword arguments: {', '.join(universal)}"])
     return "\n".join(out)
 
@@ -233,6 +250,7 @@ def render_symbol(detail: SymbolDetail) -> str:
         out.append(_row("Value", (detail.value_repr,)))
     if detail.state is not None:
         out.append(_row("Scope", (detail.state.scope,)))
+        out.extend(_state_life_lines(detail.state))
         out.extend(_state_url_lines(detail.state))
         out.extend(_state_field_lines(detail.state))
     if len(detail.exported_by) > 1:
@@ -244,6 +262,53 @@ def render_symbol(detail: SymbolDetail) -> str:
     out.extend(_method_lines(detail.methods))
     out.extend(_algebra_lines(detail.algebra))
     return "\n".join(out).rstrip()
+
+
+#: Where a ``ClientState`` is kept, by ``persist=`` (``PERSISTS``).
+_CLIENT_KEPT = {
+    "memory": "in the tab's memory — lost on reload",
+    "session": "in sessionStorage — survives a reload, lost when the tab closes",
+    "local": "in localStorage — survives closing; another tab reads it at its next load",
+}
+
+#: Which other tabs hear a change, by audience (``AUDIENCES``).
+_HEARD_BY = {
+    "session": "the other tabs of the same session",
+    "user": "the other tabs of the same signed-in user, on any device",
+    "everyone": "every other tab showing it",
+}
+
+
+def _state_life_lines(state: StateInfo) -> list[str]:
+    """How long the state is kept, where, and which tabs hear it change.
+
+    The two questions a reader choosing a scope asks, and that the scope's
+    name does not answer: « does it survive a restart, an hour, a
+    reload? », « will the other tab move? ». Both read from the tables
+    the registry and the broadcast obey — a TTL changed there changes
+    this line.
+    """
+    if state.persist is not None:
+        return [
+            _row("Kept", (_CLIENT_KEPT[state.persist],)),
+            _row("Changes", ("stay in the browser — the server reads them with the next action",)),
+        ]
+    from bretzel.server.config import STATE_URL_SCHEMES
+
+    when = ("for good" if state.lifetime is None
+            else f"{_duration(state.lifetime)} after the last request that reads or writes it")
+    schemes = " ".join(f"{scheme}://" for scheme in sorted(STATE_URL_SCHEMES))
+    store = f"in the app's store — memory, lost on restart, unless `state_url` is {schemes}"
+    heard = (f"reach {_HEARD_BY[state.audience]}, over SSE" if state.audience
+             else "stay in its tab — no other tab hears them")
+    return [_row("Kept", (when, store)), _row("Changes", (heard,))]
+
+
+def _duration(seconds: int) -> str:
+    for unit, size in (("h", 3600), ("min", 60)):
+        if seconds % size == 0:
+            return f"{seconds // size} {unit}"
+    return f"{seconds} s"
 
 
 def _state_url_lines(state: StateInfo) -> list[str]:

@@ -390,6 +390,11 @@ _API_DISPLAY: dict[str, tuple[str, str]] = {
             "The page's one tooltip panel: ``open(anchor, opts)`` / "
             '``close()``. Every ``tooltip=`` shows it, and so do the '
             'collapsed sidebar rail and the charts.'),
+    "py": ('shared helpers',
+           "Python's meaning for the client algebra: ``state.x.strip()`` "
+           'emits ``$bz.py.strip(…)``. Negative indices, ``%`` and '
+           "``round`` as Python, a length in characters, ``format`` in the "
+           "page's language; an absent value never throws."),
     "num": ('shared helpers',
             'Pure numeric primitives: precision implied by a step.'),
     "parts": ('shared helpers',
@@ -432,6 +437,11 @@ _API_DISPLAY: dict[str, tuple[str, str]] = {
     "scheduler": ("gesture engine",
                   'Dragging a scheduler card to another time and pulling its '
                   'bottom edge; the card waits while a dialog asks.'),
+    "anywidget": ('shared helpers',
+                  'The engine of ``AnyWidget``: the models of the anywidget '
+                  'modules on the page (``$bz.anywidget.models``), each '
+                  'loaded once, whose traits the server sends and whose '
+                  'saves and messages it receives.'),
     "verbs": ('shared helpers',
               'The client half of the VERBS (``bretzel.copy`` …): a '
               'browser action triggered from an ``on_*=``. Only ``copy`` '

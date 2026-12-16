@@ -157,8 +157,16 @@ class Breadcrumb(Component):
 class BreadcrumbItem(Component):
     """Render one breadcrumb segment with an optional icon and link."""
 
+    #: The element is not the caller's to choose (``tag=`` refused).
+    REFUSED_PROPS: ClassVar[dict[str, str]] = {
+        "tag": "a segment is a link (`href=`) or the page you are on, a `<span>`: the trail decides.",
+    }
+
     THEME_KEY: ClassVar[str] = "breadcrumb"
-    DEFAULT_TAG: ClassVar[str] = "a"
+    #: A segment without a destination is a ``<span>``; ``href=`` makes it
+    #: an ``<a>`` (the socle switches it).
+    DEFAULT_TAG: ClassVar[str] = "span"
+    HREF_MAKES_A_LINK: ClassVar[bool] = True
     IS_CONTAINER: ClassVar[bool] = False
     BINDABLE_PROPS: ClassVar[tuple[str, ...]] = ()
     NAMED_SLOTS: ClassVar[tuple[str, ...]] = ("icon",)
@@ -226,7 +234,7 @@ class BreadcrumbItem(Component):
         if self._href:
             attrs["href"] = str(self._href)
         return Element(
-            tag="a" if self._href else "span",
+            tag=self._tag,
             attrs=attrs,
             children=tuple(body),
         )

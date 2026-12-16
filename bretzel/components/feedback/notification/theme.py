@@ -101,7 +101,7 @@ NOTIFICATION_THEME: dict[str, Any] = {
         "content": (
             "flex-1 flex flex-col gap-0.5 min-w-0 justify-center"
         ),
-        "title": "font-semibold text-sm leading-tight",
+        "title": "font-medium text-sm leading-tight",
         "message": "text-sm leading-snug break-words",
         # The toast's one action (``on_action=``): a word
         # before the dismiss cross.

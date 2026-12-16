@@ -7,10 +7,12 @@ Nine visual cards : full gabarit. ``Tabs.BINDABLE_PROPS = ("value",)``
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
-
-from examples.playground.features.inspection import control, emitted_html_block
-
+from bretzel.state import ClientState, PageState, field
+from examples.playground.features.inspection import (
+    client_handler,
+    control,
+    emitted_html_block,
+)
 
 PATH = "/tabs"
 
@@ -76,17 +78,8 @@ def clear_log() -> None:
     state.log = []
 
 
-def server_changed(state: TabsPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 def playground_change_handler(value: str = "") -> None:
     log(f"playground-server-change(value={value!r})")
-
-
-_CLIENT_CHANGE_EXPR = "$el.classList.toggle('ring-4')"
 
 
 def parse_extra_attrs(blob: str) -> dict:
@@ -127,10 +120,10 @@ def build_preview(state: TabsPlayground) -> dict:
     if state.on_change_mode == "server":
         kwargs["on_change"] = playground_change_handler
     elif state.on_change_mode == "client":
-        kwargs["on_change"] = _CLIENT_CHANGE_EXPR
+        kwargs["on_change"] = client_handler()
     elif state.on_change_mode == "both":
         kwargs["on_change"] = [playground_change_handler,
-                               _CLIENT_CHANGE_EXPR]
+                               client_handler()]
     return kwargs
 
 
@@ -141,54 +134,42 @@ def server_panel() -> None:
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("value (active tab)"):
             ui.select(value=state.value,
-                      options=[("a", "A"), ("b", "B"), ("c", "C")],
-                      on_change=server_changed)
+                      options=[("a", "A"), ("b", "B"), ("c", "C")])
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("name (overrides autoname)"):
-            ui.input(value=state.name, placeholder="active",
-                     on_change=server_changed)
+            ui.input(value=state.name, placeholder="active")
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!gap-6",
-                     on_change=server_changed)
+                     placeholder="!gap-6")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-tabs",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-tabs")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Page sections",
-                     on_change=server_changed)
+                     placeholder="Page sections")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="max-width: 480px",
-                     on_change=server_changed)
+                     placeholder="max-width: 480px")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=tabs",
-                        on_change=server_changed)
+                        placeholder="data-test=tabs")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Switch panels",
-                     on_change=server_changed)
+                     placeholder="Switch panels")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
         with control("on_change mode"):
             ui.select(value=state.on_change_mode,
                       options=[("none", "None (no handler)"),
                                ("server", "Server callable"),
                                ("client", "Client string"),
-                               ("both", "Both (list)")],
-                      on_change=server_changed)
+                               ("both", "Both (list)")])
 
     ui.divider()
 
@@ -680,9 +661,8 @@ def page() -> None:
                             "onto a ClientState list. Zero network.",
                             color="muted", size="sm")
                     cevents = TabsClientEvents()
-                    _new_value = ClientExpression("$event.target.value")
                     with ui.tabs(value="a",
-                                 on_change=cevents.log.push(_new_value)):
+                                 on_change=cevents.log.append("change")):
                         ui.tab("a", label="A")
                         ui.tab("b", label="B")
                         ui.tab("c", label="C")
@@ -703,10 +683,7 @@ def page() -> None:
 
                     ui.divider()
 
-                    log_text = ClientExpression(
-                        '($bz.state.TabsClientEvents.default.log'
-                        ' || []).join("\\n") || "(no events yet)"'
-                    )
+                    log_text = cevents.log.join("\n", empty="(no events yet)")
                     ui.text(log_text,
                             color="muted", size="sm",
                             classes="font-mono whitespace-pre")
@@ -715,7 +692,7 @@ def page() -> None:
 
                     preview = ui.tabs(
                         value="a",
-                        on_change=cevents.log.push(_new_value),
+                        on_change=cevents.log.append("change"),
                     )
                     with preview:
                         ui.tab("a", label="A")

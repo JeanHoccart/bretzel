@@ -66,14 +66,14 @@ def save_raw() -> None:
 @page("/")
 def home() -> None:
     with ui.form(on_submit=save_both, id="both"):
-        ui.input(value=Delivery().mode)
-        ui.input(value=Payment().mode)
+        ui.input(value=Delivery().mode, attrs={"aria-label": "Livraison"})
+        ui.input(value=Payment().mode, attrs={"aria-label": "Paiement"})
     with ui.form(on_submit=save_bare, id="bare"):
-        ui.input(value=Delivery().mode)
+        ui.input(value=Delivery().mode, attrs={"aria-label": "Livraison"})
     with ui.form(on_submit=save_raw, id="raw"):
-        ui.input(value=Payment().mode)
-    ui.input(value=Delivery().mode, name="mode", id="written")
-    ui.input(value=Prefs(key="paris").mode, id="keyed")
+        ui.input(value=Payment().mode, attrs={"aria-label": "Paiement"})
+    ui.input(value=Delivery().mode, name="mode", id="written", attrs={"aria-label": "Mode"})
+    ui.input(value=Prefs(key="paris").mode, id="keyed", attrs={"aria-label": "Mode à Paris"})
 
 
 _app.include(home)

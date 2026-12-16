@@ -17,7 +17,7 @@ from bretzel.components.base.testing import render_isolated
 from bretzel.core.serialize import serialize
 from bretzel.core.tree import Element, TextNode
 from bretzel.runtime.protocol import BZ_ID_ATTR
-from bretzel.state.scopes.client import ClientBinding
+from bretzel.state.scopes.client import ClientAction, ClientBinding
 from bretzel.state.scopes.server import _BoundStr
 
 
@@ -318,7 +318,7 @@ class TestEvents:
 
     def test_string_routes_to_bz_on(self) -> None:
         with render_isolated():
-            btn = _Btn(on_click="$bz.toggle('menu')")
+            btn = _Btn(on_click=ClientAction("$bz.toggle('menu')"))
         attrs = btn.emit_attrs()
         assert attrs["bz-on:click"] == "$bz.toggle('menu')"
         assert "hx-post" not in attrs
@@ -338,7 +338,7 @@ class TestEvents:
         # kwargs, and the second event took the root.
         with render_isolated():
             out = serialize(_Btn(on_focus=_module_handler,
-                                 on_click=["$bz.toggle('menu')", _module_handler]).render())
+                                 on_click=[ClientAction("$bz.toggle('menu')"), _module_handler]).render())
         root = out.split(">", 1)[0]
         assert 'hx-trigger="click"' in root
         assert 'hx-trigger="focusin from:#' in out

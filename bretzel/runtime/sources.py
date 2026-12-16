@@ -20,6 +20,7 @@ MODULES: tuple[str, ...] = (
     "bridge",
     "helpers",
     "locale",
+    "py",
     "inputs/calendar/calendar",
     "inputs/attachments/attachments",
     "feedback/notification/notification",
@@ -43,6 +44,9 @@ MODULES: tuple[str, ...] = (
     "inputs/message_input/message_input",
     "inputs/editor/editor",
     "data/message/message_list",
+    "visible",
+    "shortcuts",
+    "meta/anywidget/anywidget",
 )
 SOURCES: tuple[Path, ...] = tuple(
     (COMPONENTS / f"{name}.js") if "/" in name else (SRC / f"{name}.js")

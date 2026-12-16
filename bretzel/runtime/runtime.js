@@ -126,6 +126,20 @@
     document.dispatchEvent(new CustomEvent("bz:notify", { detail: payload }));
   };
 
+  // A framework text's ``{holes}`` filled — the one filler, for the
+  // runtime's texts and a component's (``attachments.js``).
+  $bz._fill = function (template, holes) {
+    return String(template).replace(/\{(\w+)\}/g, function (hole, name) {
+      return holes && name in holes ? String(holes[name]) : hole;
+    });
+  };
+  // A text the RUNTIME writes (``protocol.RUNTIME_TEXTS``), in the page's
+  // language: the envelope carries the templates. A key the envelope
+  // lacks shows as itself — wrong, but never silent.
+  $bz._text = function (key, holes) {
+    return $bz._fill(($bz._texts || {})[key] || key, holes);
+  };
+
   // ── Bootstrap ───────────────────────────────────────────────────────
   // SSE opens LAZILY : the EventSource is established the first time a
   // subscribe zone is present — at boot OR after a partial-nav swap that
@@ -136,12 +150,12 @@
   // bailed out for good. ``$bz._ensureSse`` is re-called from the bridge's
   // afterSwap, so a zone arriving via partial nav wires up.
   let _sseUrl = null;
-  let _sseSource = null;
+  let _sseStarted = false;
 
   /* THIS tab's identity, drawn once per page load.
      It designates nothing on the server side, does not survive the tab
-     closing, and serves one thing only: letting the server NOT
-     re-broadcast to whoever has just written what it has just received.
+     closing, and serves one thing only: letting this tab drop the
+     broadcast of what it has just written, and has just received.
      Without it, an action on a shared table costs one more request per
      subscribed zone, each returning exactly what the action has just
      delivered.
@@ -205,12 +219,42 @@
       // fingerprint (``render/zone_diff.py``, "A zone inside a zone").
       const zones = [zone, ...zone.querySelectorAll("[data-bz-zone]")];
       const headers = { "X-Bretzel-Zones": zones.map($bz._zoneEntry).join(",") };
-      window.htmx.ajax("GET", url, { source: zone, swap: "none", headers: headers });
+      // ``target`` is written — the sink, as for an action. Left out, the
+      // zone inherits the outlet's and the bridge takes the request for a
+      // navigation (traps.md, "Une requête que le runtime émet à la main
+      // nomme sa cible").
+      window.htmx.ajax("GET", url, {
+        source: zone, target: "#bz-sink", swap: "none", headers: headers,
+      });
     }, REFETCH_WINDOW_MS + _refetchJitter));
   }
   $bz._refetchZone = refetchZone;
 
-  /* When EventSource GIVES UP. It retries a dropped stream by itself,
+  /* ONE stream per browser, not per tab.
+   *
+   * HTTP/1.1 gives a browser SIX connections per host. A stream per tab
+   * would hold all six from the sixth tab on, and every navigation, action
+   * and refetch of every tab would wait for one to free — while the server
+   * answers at once, and nothing says why. So the tabs of a browser
+   * elect one of them through a Web Lock named after the stream: it opens
+   * the ``EventSource`` and relays what arrives on a ``BroadcastChannel``
+   * of the same name. When it goes away (closed, reloaded), the browser
+   * releases its lock and hands it to the next tab waiting.
+   *
+   * Without Web Locks (an insecure context: ``http://`` on another host
+   * than localhost) each tab opens its own stream, as before.
+   *
+   * The signal is ``"<state>"``, or ``"<state> <tab>"`` on the writer's
+   * session's stream: that tab already has its zones from its action's
+   * response, and drops its own echo (``MemoryBroker.publish``).
+   *
+   * ⚠️ A stream handed over (the leader reloads) misses what is
+   * broadcast between the old stream closing and the new one opening —
+   * the same blind window as between a page's render and its stream
+   * opening, which nothing catches up either. A refetch of every zone of
+   * every tab on each handover would cost more than that window does.
+   *
+   * When EventSource GIVES UP. It retries a dropped stream by itself,
    * but a retry answered with anything other than a 200
    * ``text/event-stream`` — the 502 a proxy returns while the app
    * restarts — closes it for good (``readyState === CLOSED``, per the
@@ -220,12 +264,15 @@
    *
    * ``_sseWasDown``: whatever was broadcast during the gap is lost — the
    * broker does not replay. On the ``open`` that ends a gap, every
-   * subscribed zone refetches once, through the same coalescing window
-   * as a ``state-dirty``. */
+   * subscribed zone of every tab refetches once, through the same
+   * coalescing window as a ``state-dirty``. */
   const SSE_RETRY_MIN_MS = 1000;
   const SSE_RETRY_MAX_MS = 30000;
   let _sseRetryMs = SSE_RETRY_MIN_MS;
   let _sseWasDown = false;
+  let _sseLeading = false;
+  let _sseLive = false;
+  let _sseChannel = null;
 
   function refetchSubscribedZones(qualname) {
     for (const zone of document.querySelectorAll("[data-bz-subscribe-state]")) {
@@ -240,39 +287,120 @@
     }
   }
 
-  function ensureSse() {
-    if (_sseSource || !_sseUrl) return;
-    if (!document.querySelector("[data-bz-subscribe-state]")) return;
-    // Framework-owned ``LiveConnection`` builtin ClientState : mirror the
-    // EventSource connection into a store cell apps can bind a live/offline
-    // indicator to (``visible=LiveConnection().connected``). Seeded here (not at
-    // boot) so only pages that actually open the stream carry it. Starts
-    // false ; ``open`` flips it true, ``error`` (transient drop) false —
-    // EventSource auto-reconnects and fires ``open`` again.
-    $bz._persistence.register("LiveConnection.default", "memory");
-    $bz._store.set("LiveConnection.default.connected", false);
+  // ``"<state>"`` or ``"<state> <writer tab>"``: the writer drops it.
+  function onDirty(data) {
+    const cut = data.indexOf(" ");
+    if (cut >= 0) {
+      if (data.slice(cut + 1) === $bz._tabId) return;
+      data = data.slice(0, cut);
+    }
+    refetchSubscribedZones(data);
+  }
+
+  /* ``LiveConnection.offline`` (why and when: ``state/live_connection.py``):
+   * the browser's word at once, a stream that was OPEN after
+   * ``STREAM_LOSS_GRACE_MS`` — past the EventSource's own reconnection
+   * (~3 s). A stream that never opened is not "lost". Never posted
+   * (``send_to_server: false``, set here: the envelope only carries the
+   * config of a state the app rendered). */
+  const STREAM_LOSS_GRACE_MS = 5000;
+  let _streamLost = false;
+  let _streamLossTimer = 0;
+  function showOffline() {
+    $bz._store.set("LiveConnection.default.offline", navigator.onLine === false || _streamLost);
+  }
+  function watchTheNetwork() {
+    $bz._config["LiveConnection.default"] = $bz._config["LiveConnection.default"]
+      || { send_to_server: false };
+    showOffline();
+    window.addEventListener("offline", showOffline);
+    window.addEventListener("online", showOffline);
+  }
+
+  // ``connected`` mirrors the stream into ``LiveConnection``; ``gap``
+  // asks every zone to refetch what the cut may have hidden. The drop of
+  // a stream that was up starts the grace above; any ``open`` ends it.
+  function onStatus(status) {
+    const wasUp = $bz._store.peek("LiveConnection.default.connected") === true;
+    $bz._store.set("LiveConnection.default.connected", status.connected);
+    if (status.connected) {
+      clearTimeout(_streamLossTimer);
+      _streamLost = false;
+      showOffline();
+    } else if (wasUp) {
+      _streamLossTimer = setTimeout(function () {
+        _streamLost = true;
+        showOffline();
+      }, STREAM_LOSS_GRACE_MS);
+    }
+    if (status.gap) refetchSubscribedZones();
+  }
+
+  function share(message) {
+    if (_sseChannel) _sseChannel.postMessage(message);
+  }
+
+  function openStream() {
     const source = new EventSource(_sseUrl);
-    _sseSource = source;
     source.addEventListener("open", function () {
-      $bz._store.set("LiveConnection.default.connected", true);
       _sseRetryMs = SSE_RETRY_MIN_MS;
-      if (_sseWasDown) {
-        _sseWasDown = false;
-        refetchSubscribedZones();
-      }
+      _sseLive = true;
+      const status = { connected: true, gap: _sseWasDown };
+      _sseWasDown = false;
+      onStatus(status);
+      share(status);
     });
     source.addEventListener("error", function () {
-      $bz._store.set("LiveConnection.default.connected", false);
+      _sseLive = false;
       _sseWasDown = true;
+      onStatus({ connected: false });
+      share({ connected: false });
       if (source.readyState !== EventSource.CLOSED) return;
       source.close();
-      if (_sseSource === source) _sseSource = null;
-      setTimeout(ensureSse, _sseRetryMs);
+      setTimeout(openStream, _sseRetryMs);
       _sseRetryMs = Math.min(_sseRetryMs * 2, SSE_RETRY_MAX_MS);
     });
     source.addEventListener("state-dirty", function (event) {
-      refetchSubscribedZones(event.data);
+      onDirty(event.data);
+      share({ dirty: event.data });
     });
+  }
+
+  function ensureSse() {
+    if (_sseStarted || !_sseUrl) return;
+    if (!document.querySelector("[data-bz-subscribe-state]")) return;
+    _sseStarted = true;
+    // Framework-owned ``LiveConnection`` builtin ClientState : mirror the
+    // stream into a store cell apps can bind a live/offline indicator to
+    // (``visible=LiveConnection().connected``). Seeded here (not at boot)
+    // so only pages that actually follow the stream carry it — its sibling
+    // ``offline`` is every page's, seeded at boot. Starts
+    // false ; ``open`` flips it true, ``error`` (transient drop) false —
+    // EventSource auto-reconnects and fires ``open`` again. A tab that
+    // does not hold the stream learns both from the one that does.
+    $bz._persistence.register("LiveConnection.default", "memory");
+    $bz._store.set("LiveConnection.default.connected", false);
+    if (!(window.BroadcastChannel && navigator.locks)) {
+      openStream();
+      return;
+    }
+    const name = "bz-sse " + _sseUrl;
+    _sseChannel = new BroadcastChannel(name);
+    _sseChannel.addEventListener("message", function (event) {
+      const message = event.data || {};
+      if (typeof message.dirty === "string") onDirty(message.dirty);
+      else if (message.ask) {
+        if (_sseLeading) share({ connected: _sseLive });
+      } else if (typeof message.connected === "boolean") onStatus(message);
+    });
+    navigator.locks.request(name, function () {
+      _sseLeading = true;
+      openStream();
+      // Held as long as this page lives: its end releases the lock.
+      return new Promise(function () {});
+    });
+    // A tab joining late asks the leader where the stream stands.
+    share({ ask: true });
   }
   $bz._ensureSse = ensureSse;
 
@@ -416,6 +544,7 @@
       // would lose the state in silence.
       $bz._pageId = config.page_id || null;
       $bz._endpoints = config.endpoints || {};
+      $bz._texts = config.texts || {};
 
       // ── The address, corrected ─────────────────────────────────────
       //
@@ -507,6 +636,9 @@
       });
     });
 
+    // Before the scan: the shell's offline indicator reads the cell.
+    watchTheNetwork();
+
     // Boot scan timing — exposed as a ``performance.measure`` so the
     // load-handler cost can be attributed (our directive binding vs the
     // debug-only in-browser Tailwind compiler). Negligible overhead, kept
@@ -528,11 +660,7 @@
     }
 
     if ($bz._endpoints && $bz._endpoints.sse) {
-      // The identity goes through the URL: `EventSource` has no way of
-      // setting a header.
-      _sseUrl = $bz._endpoints.sse
-        + ($bz._endpoints.sse.indexOf("?") >= 0 ? "&" : "?")
-        + "tab=" + encodeURIComponent($bz._tabId);
+      _sseUrl = $bz._endpoints.sse;
       ensureSse();
     }
 
@@ -823,7 +951,9 @@
   const URL_ATTRS = new Set(["href", "src", "action", "formaction",
     "xlink:href", "poster", "data", "background", "cite", "data-bz-href"]);
   function scriptUrl(value) {
-    return /^(?:javascript|vbscript):/i.test(String(value).replace(/[\u0000- ]/g, ""));
+    const url = String(value).replace(/[\u0000- ]/g, "");
+    return /^(?:javascript|vbscript):/i.test(url)
+      || (/^data:/i.test(url) && !/^data:(?:image|video|audio)\//i.test(url));
   }
 
   // ── Expression compiler ────────────────────────────────────────────
@@ -1693,6 +1823,8 @@
     // load, boosted navigation, morph, position patch, ``bz-for`` row,
     // ``bz-if`` mount, teleport. Every one of them ends here.
     if ($bz.helpers && $bz.helpers.autofocusMounted) $bz.helpers.autofocusMounted(els);
+    // ``on_visible=``: what enters the page is watched (``visible.js``).
+    if ($bz._watchVisible) $bz._watchVisible(els);
   }
 
   $bz._scan = scan;
@@ -1759,6 +1891,9 @@
     // The last value the SERVER rendered for each signal, as JSON — what
     // ``resyncScopes`` compares a fresh render against.
     const seeds = new Map();
+    // The ``_serverSync`` keys: the control's value, whose seed is also
+    // what a failed request puts back (``undoChoice``).
+    const synced = new Set();
     const refs = parent && parent.refs ? Object.create(parent.refs) : {};
 
     const proxy = new Proxy(
@@ -1799,6 +1934,10 @@
       signals: signals,
       helpers: helpers,
       seeds: seeds,
+      synced: synced,
+      // Bumped by each render of the scope: a request answered after one
+      // does not overwrite what the server drew (``confirmChoice``).
+      rendered: 0,
       refs: refs,
       proxy: proxy,
       parentScope() {
@@ -1829,6 +1968,7 @@
         );
       },
       absorb(decl) {
+        if (Array.isArray(decl._serverSync)) decl._serverSync.forEach((k) => synced.add(k));
         for (const key of Object.keys(decl)) {
           if (key === "_serverSync") continue; // swap-resync marker, not a signal
           const v = decl[key];
@@ -1941,10 +2081,14 @@
    * the value it renders has CHANGED since its last render.** A key the
    * server keeps rendering the same (``isOpen: false``, ``_query: ''``)
    * leaves the client's value alone; a key it renders differently is
-   * adopted — the server changed it on purpose. One exception: inside a
-   * component whose text field has the focus, nothing moves under the
-   * user's fingers. ``_serverSync`` keys are adopted on every swap,
-   * whatever the comparison says.
+   * adopted — the server changed it on purpose. ``_serverSync`` keys are
+   * adopted on every swap, whatever the comparison says — except inside a
+   * component whose text field has the focus: there a draft not sent yet
+   * gives way only to a server value that MOVED (another tab renamed the
+   * field), never to the same value redrawn around it. A field bound to a
+   * server state carries its own action, hence a scope with
+   * ``_serverSync``: without this, a zone another tab redraws erased what
+   * the user was typing.
    *
    * Adopting only ``_serverSync`` keys would not do: only a value stamped
    * as a state field earns the marker, so a value the app COMPUTES
@@ -1979,6 +2123,7 @@
       }
       if (!decl) continue;
       const forced = Array.isArray(decl._serverSync) ? decl._serverSync : [];
+      if (forced.length) scope.rendered++;
       const typing = typingIn && el.contains(typingIn);
       for (const key of Object.keys(decl)) {
         const v = decl[key];
@@ -1988,10 +2133,64 @@
         const fresh = seedOf(v);
         const moved = scope.seeds.get(key) !== fresh;
         scope.seeds.set(key, fresh);
-        if (forced.includes(key) || (moved && !typing)) {
+        if (typing ? moved : moved || forced.includes(key)) {
           $bz._writeAsServer(() => sig.set(v));
         }
       }
+    }
+  }
+
+  /* A choice — a toggle, a box, a select — shows at the click, before
+   * the server has it. When the request fails, the toast says nothing
+   * was saved, and the control must agree: it goes back to the last
+   * value the server took — its seed, rendered by the server or
+   * confirmed by a request it answered.
+   *
+   * Only the control that SENT the request: its own scope when the
+   * request leaves from the control (a checkbox) or from its hidden
+   * carrier (a toggle group, a select); a button inside a dialog is
+   * neither, and the dialog is not its control — undoing it would close
+   * the dialog on the form being saved. Never a text field: what was
+   * typed stays on screen, to be sent again. */
+  function choiceScopeOf(el) {
+    if (!el || el.nodeType !== 1 || isTextEntry(el)) return null;
+    let scope = null;
+    if (el.hasAttribute("bz-data")) scope = scopeFor(el);
+    else if (el.tagName === "INPUT" && el.type === "hidden" && el.hasAttribute("bz-ref")) {
+      scope = parentScopeOf(el);
+    }
+    return scope && scope.synced && scope.synced.size ? scope : null;
+  }
+
+  /* What a request from ``el`` carries, taken as it leaves: the seeds
+   * of its control if the server answers (``confirmChoice``), the
+   * control to put back if it fails (``undoChoice``). */
+  function choiceSent(el) {
+    const scope = choiceScopeOf(el);
+    if (!scope) return null;
+    const values = new Map();
+    for (const key of scope.synced) {
+      const sig = scope.signals.get(key);
+      if (sig) values.set(key, seedOf(sig.get()));
+    }
+    return { scope: scope, values: values, rendered: scope.rendered };
+  }
+
+  function confirmChoice(sent) {
+    // A render since the request left already wrote what the server took.
+    if (!sent || sent.scope.rendered !== sent.rendered) return;
+    for (const [key, seed] of sent.values) sent.scope.seeds.set(key, seed);
+  }
+
+  function undoChoice(sent) {
+    if (!sent) return;
+    const scope = sent.scope;
+    for (const key of scope.synced) {
+      const sig = scope.signals.get(key);
+      const seed = scope.seeds.get(key);
+      if (!sig || seed === undefined || seedOf(sig.get()) === seed) continue;
+      // Written as the server's: the control does not post it back.
+      $bz._writeAsServer(() => sig.set(JSON.parse(seed)));
     }
   }
 
@@ -2008,10 +2207,15 @@
    * user is typing even when the server's value moved meanwhile. */
   function textEntryWithFocus() {
     const el = document.activeElement;
-    if (!el || el === document.body) return null;
-    if (el.isContentEditable || el.tagName === "TEXTAREA") return el;
-    if (el.tagName !== "INPUT") return null;
-    return /^(text|search|email|url|tel|password|number|)$/i.test(el.type || "") ? el : null;
+    return el && el !== document.body && isTextEntry(el) ? el : null;
+  }
+
+  /* A field one types a draft in. Not ``helpers.writable``: that one
+   * counts a select and a hidden carrier, which are choices here. */
+  function isTextEntry(el) {
+    if (el.isContentEditable || el.tagName === "TEXTAREA") return true;
+    return el.tagName === "INPUT"
+      && /^(text|search|email|url|tel|password|number|)$/i.test(el.type || "");
   }
 
   $bz._scopes = scopes;
@@ -2020,6 +2224,9 @@
   $bz._makeItemScope = makeItemScope;
   $bz._sweepScopes = sweepScopes;
   $bz._resyncScopes = resyncScopes;
+  $bz._choiceSent = choiceSent;
+  $bz._confirmChoice = confirmChoice;
+  $bz._undoChoice = undoChoice;
 })();
 
 
@@ -2120,10 +2327,9 @@
  *       reactive writes idiomorph clobbered),
  *     - sweep orphaned bz-data scopes.
  *
- *   htmx:responseError
- *     - parse <bz-patch> out of the raw error body (4xx/5xx responses
- *       are not swapped by HTMX), dispatch a reserved ``_error`` directive
- *       via handleError(), else generic notification.
+ *   htmx:responseError / htmx:sendError / htmx:timeout → requestFailed()
+ *     - the ONE owner of "a request failed", whatever the exit (detail at
+ *       the function).
  *
  * ``_error`` dispatch (server emits the envelope via error_envelope()) :
  *   kind "reload"   → window.location.reload() — a stale / rotated HMAC
@@ -2134,8 +2340,9 @@
  *   otherwise / un-enveloped 4xx → generic error toast
  *
  *   (There is NO "redirect" kind: a redirection goes through the
- *   HX-Redirect header, which htmx handles natively, and
- *   `bretzel.redirect()` sets it. The kind stayed here for six months
+ *   HX-Redirect header, which htmx follows natively — after the
+ *   ``htmx:beforeOnLoad`` hook below has landed what the action did —,
+ *   and `bretzel.redirect()` sets it. The kind stayed here for six months
  *   with nothing emitting it on the Python side — and with nothing being
  *   ABLE to, error_envelope() not knowing how to carry a url. Gate:
  *   tests/consistency/test_bridge_error_kinds_are_emitted.py.)
@@ -2150,25 +2357,33 @@
 
   function handleError(err) {
     // Typed error directive from a 4xx body (reserved ``_error`` key).
-    const kind = err && err.kind;
-    if (kind === "reload") {
-      // A reload re-renders the page with a fresh HMAC sig + CSRF token,
-      // healing the stale-token 403 the user would otherwise dead-end on.
-      // Loop-guard : if we already reloaded < 3s ago and hit ANOTHER
-      // reload-error, the reload isn't fixing it — surface a toast instead
-      // of looping forever.
-      let last = 0;
-      try { last = parseInt(sessionStorage.getItem("bzReloadAt") || "0", 10); } catch (e) {}
-      const now = Date.now();
-      if (now - last < 3000) {
-        $bz.notify({ variant: "error", message: (err && err.message) || "Request failed — please reload." });
-        return;
-      }
-      try { sessionStorage.setItem("bzReloadAt", String(now)); } catch (e) {}
+    // A reload re-renders the page with a fresh HMAC sig + CSRF token,
+    // healing the stale-token 403 the user would otherwise dead-end on.
+    if (err && err.kind === "reload" && !reloadedRecently()) {
       window.location.reload();
       return;
     }
-    $bz.notify({ variant: "error", message: (err && err.message) || "Request failed." });
+    refused(err);
+  }
+
+  /* Loop-guard: a reload-error within 3 s of a reload means the reload is
+   * not fixing it — the toast says so instead of looping forever. Stamps
+   * the reload about to happen otherwise. */
+  function reloadedRecently() {
+    let last = 0;
+    try { last = parseInt(sessionStorage.getItem("bzReloadAt") || "0", 10); } catch (e) {}
+    const now = Date.now();
+    if (now - last < 3000) return true;
+    try { sessionStorage.setItem("bzReloadAt", String(now)); } catch (e) {}
+    return false;
+  }
+
+  /* The server's words are for the developer, in its language (a stale
+   * signature, a page idle too long): the console keeps them, the user
+   * reads the framework's text, in the page's. */
+  function refused(err) {
+    if (err && err.message) console.warn("bz: " + err.message);
+    $bz.notify({ variant: "error", message: $bz._text("request.refused") });
   }
 
   function applyPayload(payload) {
@@ -2932,9 +3147,21 @@
         return;
       }
       if (carrier) {
-        const taken = stampsTaken(e.detail.triggeringEvent, e.detail.elt) || stampsOf(carrier);
-        e.detail.headers["X-Bz-Sig"] = taken.sig;
-        if (taken.ts) e.detail.headers["X-Bz-Ts"] = taken.ts;
+        // A request sends the action its gesture aimed at, or nothing.
+        // htmx queues a click on an element whose request is in flight
+        // and sends it once the first response is swapped in: if that
+        // response redrew the element into ANOTHER action (« Dismiss »
+        // now on the next item), the gesture's signature would leave with
+        // the new ``hx-vals``: a 403, and the reload above. Obsolete,
+        // like a detached one, and dropped the same way.
+        const taken = stampsTaken(e.detail.triggeringEvent, elt);
+        if (taken && taken.action !== actionOf(elt)) {
+          e.preventDefault();
+          return;
+        }
+        const stamps = taken || stampsOf(carrier);
+        e.detail.headers["X-Bz-Sig"] = stamps.sig;
+        if (stamps.ts) e.detail.headers["X-Bz-Ts"] = stamps.ts;
       }
     });
 
@@ -3152,6 +3379,26 @@
         // A node a library writes (``ui.editor``'s surface): left whole.
         if (old.nodeType === 1 && fresh.nodeType === 1 && old.hasAttribute("data-bz-client-dom")
             && fresh.hasAttribute("data-bz-client-dom")) return false;
+        // A node whose children a module writes (``AnyWidget``'s ``el``): the
+        // attributes the server rendered are synced, a change of value only —
+        // an attribute or class the module set stays until the server
+        // changes its own — and the children are never visited.
+        if (old.nodeType === 1 && fresh.nodeType === 1 && old.hasAttribute("data-bz-own-children")
+            && fresh.hasAttribute("data-bz-own-children") && old.tagName === fresh.tagName) {
+          const before = old._bzServerAttrs || {};
+          const now = {};
+          Array.from(fresh.attributes).forEach(function (a) { now[a.name] = a.value; });
+          Object.keys(before).forEach(function (name) {
+            if (!(name in now)) old.removeAttribute(name);
+          });
+          Object.keys(now).forEach(function (name) {
+            if (before[name] !== now[name] || !old.hasAttribute(name)) {
+              if (old.getAttribute(name) !== now[name]) old.setAttribute(name, now[name]);
+            }
+          });
+          old._bzServerAttrs = now;
+          return false;
+        }
         if (old.nodeType === 1 && fresh.nodeType === 1
             && old.hasAttribute("data-bz-replace")) {
           if (old.outerHTML !== fresh.outerHTML) {
@@ -3209,20 +3456,19 @@
       document.body.addEventListener(eventName, afterSwap);
     }
 
-    /* A ``redirect()`` that keeps the layout answers ``HX-Location``:
-     * htmx fetches the new page into the outlet and returns BEFORE
-     * swapping this response. Its out-of-band zones include the
-     * layout's, which that navigation never redraws — left alone, they
-     * keep their old version while ``_adoptZoneHashes`` takes the
-     * fingerprint of the new one, and the next patch misses. Land them
-     * first (``swapStyle: "none"`` keeps only the out-of-band parts);
-     * the outlet's are replaced by the navigation anyway. */
+    /* ``redirect()`` answers ``HX-Location`` or ``HX-Redirect``, and htmx
+     * follows the header without swapping this body. The page that stays
+     * — the layout around a new outlet, or the page itself when the
+     * target is a downloaded file — must still show what the action did:
+     * land the body's out-of-band zones (``swapStyle: "none"`` keeps only
+     * those), then its ``<bz-patch>`` (client state, notifications). Gate:
+     * tests/runtime_js/test_a_redirect_lands_its_shell_zones.py. */
     document.body.addEventListener("htmx:beforeOnLoad", function (e) {
       const xhr = e.detail && e.detail.xhr;
-      if (!xhr || !xhr.getResponseHeader || !xhr.getResponseHeader("HX-Location")) return;
-      if (xhr.responseText && window.htmx) {
-        window.htmx.swap(document.body, xhr.responseText, { swapStyle: "none" });
-      }
+      if (!xhr || !(xhr.getResponseHeader("HX-Location") || xhr.getResponseHeader("HX-Redirect"))
+          || !xhr.responseText) return;
+      if (window.htmx) window.htmx.swap(document.body, xhr.responseText, { swapStyle: "none" });
+      applyPatchesOf(xhr);
     });
 
     /* The witness's life cycle. ``htmx:afterRequest`` is the ONLY
@@ -3241,13 +3487,24 @@
       if (!el || !sel || sel.isCollapsed || !sel.rangeCount) return false;
       return el.contains(sel.anchorNode) || el.contains(sel.focusNode);
     }
+    /* A control's own value (``data-bz-own-value``, the action that
+     * writes a value bound to a server state with no handler) waits in a
+     * form: the submit carries it, and a cancel leaves nothing written.
+     * Decided here, from where the element is on the page: a zone redrawn
+     * under a ``ui.form`` is built without the form around it. */
+    function waitsForItsForm(el) {
+      return !!el && el.hasAttribute("data-bz-own-value")
+        && !!(el.form || el.closest("form"));
+    }
     document.body.addEventListener("htmx:confirm", function (e) {
       const ev = e.detail && e.detail.triggeringEvent;
-      if (ev && ev.type === "click" && selectedIn(e.detail.elt)) {
+      const elt = e.detail && e.detail.elt;
+      if ((ev && ev.type === "click" && (selectedIn(elt) || strayClicks.has(ev)))
+          || waitsForItsForm(elt)) {
         e.preventDefault();
         return;
       }
-      takeStamps(ev, e.detail && e.detail.elt);
+      takeStamps(ev, elt);
     });
 
     /* An action's identity is taken at the GESTURE, never read back after
@@ -3264,15 +3521,39 @@
     function stampsOf(carrier) {
       return { sig: carrier.getAttribute("data-bz-sig"), ts: carrier.getAttribute("data-bz-ts") };
     }
+    /* What an element asks the server: its route and its bound
+     * arguments, both written by ``action_attrs``. Two renders of one
+     * button for one item give the same string; the same button redrawn
+     * for the next item does not. */
+    function actionOf(elt) {
+      if (!elt) return null;
+      const route = elt.getAttribute("hx-post");
+      return route === null ? null : route + " " + (elt.getAttribute("hx-vals") || "");
+    }
     function takeStamps(ev, elt) {
       const carrier = ev && elt && elt.closest && elt.closest("[data-bz-sig]");
       const kept = carrier && gestureStamps.get(elt);
-      if (carrier && !(kept && kept.ev === ev)) gestureStamps.set(elt, { ev, ...stampsOf(carrier) });
+      if (carrier && !(kept && kept.ev === ev)) {
+        gestureStamps.set(elt, { ev, action: actionOf(elt), ...stampsOf(carrier) });
+      }
     }
+
     function stampsTaken(ev, elt) {
       const kept = ev && elt && gestureStamps.get(elt);
       return kept && kept.ev === ev ? kept : undefined;
     }
+    /* The clicks of one series (``detail`` 2, 3…) act on ONE action. A
+     * response back before the second click of a double click has drawn
+     * another action under the pointer — the next item's button, validly
+     * signed — and that click sends nothing. The same action clicked
+     * again goes: repeating is the user's, ``@idempotent`` makes it once. */
+    const strayClicks = new WeakSet();
+    let lastClicked = null;
+    document.addEventListener("click", function (e) {
+      const action = actionOf(e.target.closest && e.target.closest("[hx-post]"));
+      if (e.detail > 1 && action !== lastClicked) strayClicks.add(e);
+      lastClicked = action;
+    }, true);
 
     /* A table row that leads to a page (``row_href=``, ``data-bz-href``)
      * is followed like a link: Ctrl/⌘+click, Shift+click or a middle
@@ -3315,10 +3596,15 @@
       }
     }, true);
 
+    /* What a choice sent (``scope.js``, ``choiceSent``), per request:
+     * confirmed when the server answers it, put back when it fails. */
+    const choicesSent = new WeakMap();
     document.body.addEventListener("htmx:beforeRequest", function (e) {
       pendingKeys(e.detail.elt, e.detail).forEach(armPending);
       const busy = busyTarget(e.detail.elt, e.detail);
       if (busy) armBusy(busy);
+      const sent = e.detail.xhr && $bz._choiceSent(e.detail.elt);
+      if (sent) choicesSent.set(e.detail.xhr, sent);
     });
 
     /* The fingerprint of a zone lives ON its element (``data-bz-h``),
@@ -3371,6 +3657,7 @@
     document.body.addEventListener("htmx:afterRequest", function (e) {
       pendingKeys(e.detail.elt, e.detail).forEach(disarmPending);
       if (e.detail.elt && e.detail.elt.nodeType === 1) disarmBusy(e.detail.elt);
+      if (e.detail.successful && e.detail.xhr) $bz._confirmChoice(choicesSent.get(e.detail.xhr));
 
       /* The fingerprints of the zones this response has just shipped.
        * We KEEP them to present them again at the next request: the
@@ -3405,10 +3692,48 @@
       if (typeof title === "string") document.title = title;
     });
 
-    document.body.addEventListener("htmx:responseError", function (e) {
-      const text = e.detail.xhr ? e.detail.xhr.responseText || "" : "";
-      // 4xx/5xx bodies are not swapped by HTMX, so the patch tags never
-      // reach the DOM — extract them from the raw response text.
+    /* A request that failed: ONE owner for every exit. htmx ends a
+     * request that did not succeed in three ways, and each must say so —
+     * a click that looks as if it did nothing is taken for a save, and
+     * the user closes the tab:
+     *
+     *   responseError  the server answered 4xx/5xx. Its <bz-patch> first
+     *                  (a typed ``_error``, a form's field errors); else
+     *                  « Request failed (500) ».
+     *   sendError      no answer at all: connection refused while the app
+     *                  restarts, DNS, a Wi-Fi or VPN cut. No status to
+     *                  show, and nothing reached the server.
+     *   timeout        ``htmx.config.timeout`` passed: the server may
+     *                  still act on it, and the text says so.
+     *
+     * Not ``sendAbort``: an abort is the page's own (``hx-sync``
+     * replacing a request), not a failure. Nothing is swapped on any of
+     * the three, so what was typed stays on screen; a choice that sent
+     * the request (a toggle, a box, a select) goes back to the last
+     * value the server took (``scope.js``, ``undoChoice``), or the
+     * screen would show a filter the toast says was not applied. The witness and
+     * pending counters are NOT disarmed here (``htmx:afterRequest``
+     * above). The texts are the framework's, in the page's language
+     * (``protocol.RUNTIME_TEXTS``). */
+    const FAILURES = {
+      "htmx:responseError": "request.failed",
+      "htmx:sendError": "request.unreachable",
+      "htmx:timeout": "request.timeout",
+    };
+    function requestFailed(e) {
+      const xhr = e.detail && e.detail.xhr;
+      if (xhr) $bz._undoChoice(choicesSent.get(xhr));
+      if (e.type === "htmx:responseError" && applyPatchesOf(xhr)) return;
+      $bz.notify({
+        variant: "error",
+        message: $bz._text(FAILURES[e.type], { status: xhr ? xhr.status : "?" }),
+      });
+    }
+    // A body htmx does not swap — a 4xx/5xx, a redirecting action's —
+    // never brings its patch tags into the DOM: read them out of the raw
+    // response text.
+    function applyPatchesOf(xhr) {
+      const text = xhr ? xhr.responseText || "" : "";
       const re = new RegExp("<" + PATCH_TAG + ">([\\s\\S]*?)</" + PATCH_TAG + ">", "g");
       let handled = false;
       let m;
@@ -3417,16 +3742,14 @@
           applyPayload(JSON.parse(m[1]));
           handled = true;
         } catch (err) {
-          console.error("bz: malformed error <" + PATCH_TAG + ">", err);
+          console.error("bz: malformed <" + PATCH_TAG + ">", err);
         }
       }
-      if (!handled) {
-        $bz.notify({
-          variant: "error",
-          message: "Request failed (" + (e.detail.xhr ? e.detail.xhr.status : "?") + ")",
-        });
-      }
-    });
+      return handled;
+    }
+    for (const name of Object.keys(FAILURES)) {
+      document.body.addEventListener(name, requestFailed);
+    }
   };
 })();
 
@@ -3446,6 +3769,9 @@
  *   autofocusMounted(els)      autofocus= on entering the page ($bz._scan)
  *   autofocusOpen(panel)       autofocus= when an anchored overlay opens
  *   escapeKey(handler, el?)    Escape, the deepest overlay first ; returns unsubscribe
+ *   topModal()                 the open modal on top, or null
+ *   typing() / shown(el)       someone types in a field / el is rendered
+ *   writable(el) / inactive(el) el is a field one types in / nothing acts on el
  *   modal(el, open)            report a modal root opening / closing:
  *                              scroll lock, paint and Escape order
  *   settleModals()             after a swap: drop the gone modals,
@@ -3608,9 +3934,20 @@
   function typing() {
     const a = document.activeElement;
     if (!a || a === document.body || !a.isConnected) return false;
-    if (a.isContentEditable || a.tagName === "TEXTAREA" || a.tagName === "SELECT") return true;
-    return a.tagName === "INPUT" &&
-      !/^(button|submit|reset|checkbox|radio|range|color|file|image)$/i.test(a.type);
+    return writable(a);
+  }
+
+  // A field the keyboard writes in. ``range`` is not one: its keys move it.
+  function writable(el) {
+    if (el.isContentEditable || el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
+    return el.tagName === "INPUT" &&
+      !/^(button|submit|reset|checkbox|radio|range|color|file|image)$/i.test(el.type);
+  }
+
+  // Nothing acts on this element: disabled, under ``inert``, or under
+  // ``aria-disabled`` (``$bz._inert``).
+  function inactive(el) {
+    return el.matches(":disabled") || !!el.closest("[inert]") || $bz._inert(el);
   }
 
   /* Rule 1 — a field takes the focus when its MARK APPEARS: it enters
@@ -3712,6 +4049,12 @@
   // popover inside a drawer does not take the drawer with it on one
   // Escape. A handler without an element, or that returns nothing, never
   // stops the round.
+  //
+  // What takes Escape says so with ``preventDefault()``, here and in every
+  // other handler of the key (a select's own list, a drag, the scheduler's
+  // gesture): the round skips an Escape already taken, so a list open in
+  // a dialog does not close the dialog too, and ``keyshortcuts="Escape"``
+  // (``shortcuts.js``) does not act on it.
   const escapes = [];
 
   function deeperFirst(a, b) {
@@ -3725,10 +4068,13 @@
   }
 
   function onEscape(e) {
-    if (e.key !== "Escape") return;
+    if (e.key !== "Escape" || e.defaultPrevented) return;
     const round = escapes.slice().sort(deeperFirst);
     for (const entry of round) {
-      if (entry.handler(e) === true && entry.el) return;
+      if (entry.handler(e) === true && entry.el) {
+        e.preventDefault();
+        return;
+      }
     }
   }
 
@@ -3741,6 +4087,11 @@
       if (at >= 0) escapes.splice(at, 1);
       if (!escapes.length) document.removeEventListener("keydown", onEscape);
     });
+  }
+
+  // The modal on top, where a key acts while it is open; ``null`` without.
+  function topModal() {
+    return modals.length ? modals[modals.length - 1] : null;
   }
 
   /* Listen for a window-level event (V3 replacement for Alpine's
@@ -4151,6 +4502,12 @@
     autofocusOpen: autofocusOpen,
     pageGivesFocus: pageGivesFocus,
     escapeKey: escapeKey,
+    topModal: topModal,
+    typing: typing,
+    writable: writable,
+    inactive: inactive,
+    shown: shown,
+    within: within,
     onWindow: onWindow,
     pushUrl: pushUrl,
     urlParam: urlParam,
@@ -5005,6 +5362,229 @@
     typedWeek: function (text, weekstart) {
       const day = typed(String(text || "").split(/\s[\u2013\u2014-]\s/)[0]);
       return day ? weekStartOf(day, weekstart) : "";
+    },
+  };
+})();
+
+
+/* py.js — Python's meaning, evaluated in the browser.
+ *
+ * The client algebra (``bretzel/state/scopes/client.py``) turns
+ * ``state.subject.strip()`` into ``$bz.py.strip(…)`` in a directive. Each
+ * function here gives the answer Python gives on the same value, not
+ * JavaScript's: ``x[-1]`` is the last item, ``-7 % 3`` is 2, ``round(2.5)``
+ * is 2, a length counts characters (code points, not UTF-16 units), a list
+ * holds an item that is EQUAL to it, not the same object, an empty list is
+ * false and two equal lists are ``==``.
+ *
+ * One departure, on purpose: an absent value (``null`` / ``undefined``)
+ * never throws — the browser has nowhere to raise Python's error. As a
+ * text it reads ``""``, as a list ``[]``; an index or a key that is not
+ * there gives ``null``.
+ *
+ * The twin is held by
+ * ``tests/runtime_js/test_the_client_algebra_answers_like_python.py``: every
+ * method of the algebra, evaluated in Python and here over one table of
+ * cases; a method without a case turns it red.
+ */
+(function () {
+  "use strict";
+  const $bz = (window.$bz = window.$bz || {});
+  const own = Object.prototype.hasOwnProperty;
+
+  // Python's ``str.isspace()`` set. JS's ``\s`` differs: it has U+FEFF and
+  // lacks U+001C–U+001F and U+0085.
+  const SPACE = "[\\t\\n\\x0b\\x0c\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]";
+  const EDGES = new RegExp("^" + SPACE + "+|" + SPACE + "+$", "g");
+  const SURROGATE = new RegExp("[\\ud800-\\udfff]");
+
+  function text(v) {
+    return v == null ? "" : String(v);
+  }
+
+  // A text as Python indexes it: one entry per code point. Without a
+  // surrogate, the UTF-16 units already are the code points.
+  function units(v) {
+    if (Array.isArray(v)) return v;
+    const s = text(v);
+    return SURROGATE.test(s) ? Array.from(s) : s;
+  }
+
+  // Python's ``==`` on JSON values: by value, lists and dicts included.
+  function eq(a, b) {
+    if (a === b) return true;
+    if (a == null || b == null || typeof a !== "object" || typeof b !== "object") {
+      return a == null && b == null;
+    }
+    if (Array.isArray(a) !== Array.isArray(b)) return false;
+    const ka = Object.keys(a);
+    const kb = Object.keys(b);
+    return ka.length === kb.length &&
+      ka.every(function (k) { return own.call(b, k) && eq(a[k], b[k]); });
+  }
+
+  // Python's ``bool(v)`` on JSON values: an empty list or dict is false,
+  // as are ``0``, ``""`` and ``None`` (JS: ``[]`` and ``{}`` are true).
+  function truth(v) {
+    if (v == null) return false;
+    if (typeof v === "object") return (Array.isArray(v) ? v : Object.keys(v)).length > 0;
+    return typeof v === "number" ? v !== 0 : !!v;
+  }
+
+  function indexOf(list, x) {
+    for (let i = 0; i < list.length; i++) if (eq(list[i], x)) return i;
+    return -1;
+  }
+
+  // ``x % y`` takes the DIVISOR's sign in Python, the dividend's in JS.
+  function mod(a, b) {
+    const m = a % b;
+    return m && (m < 0) !== (b < 0) ? m + b : m;
+  }
+
+  // The decimals of ``x`` rounded to ``f`` places as Python does: on the
+  // number's exact binary value (``2.675`` → ``2.67``), a true tie to the
+  // even digit (``0.125`` → ``0.12``). ``toFixed`` has the first and
+  // breaks ties away from zero; ``Intl`` rounds the SHORTEST decimal
+  // (``2.675`` → ``2.68``), so neither alone is Python.
+  function fixed(x, f) {
+    const s = x.toFixed(f);
+    if (!isFinite(x) || Math.abs(x) >= 1e21) return s;
+    const exact = Math.abs(x).toFixed(Math.min(100, f + 30));
+    const dot = exact.indexOf(".");
+    const kept = exact.slice(0, f ? dot + 1 + f : dot);
+    if (!/^50*$/.test(exact.slice(dot + 1 + f))) return s;
+    if (+kept[kept.length - 1] % 2) return s;
+    return (x < 0 ? "-" : "") + kept;
+  }
+
+  function round(x, n) {
+    if (x == null || x === "" || isNaN(x)) return x;
+    return Number(fixed(Number(x), n || 0));
+  }
+
+  const formats = {};
+  function numberFormat(tag, digits, group, plus) {
+    const key = tag + "|" + digits + "|" + group + "|" + plus;
+    if (!formats[key]) {
+      const options = {
+        minimumFractionDigits: digits,
+        maximumFractionDigits: digits,
+        useGrouping: group,
+        signDisplay: plus ? "always" : "auto",
+      };
+      try {
+        formats[key] = new Intl.NumberFormat(tag, options);
+      } catch (e) {
+        formats[key] = new Intl.NumberFormat("en", options);
+      }
+    }
+    return formats[key];
+  }
+
+  // The language's percent pattern around an already written number:
+  // « 12,5 % » in French, « 12.5% » in English, « %12,5 » in Turkish.
+  // Read once per language: ``[before, after]`` the number.
+  const NUMBER_PARTS = ["integer", "group", "decimal", "fraction", "minusSign", "plusSign"];
+  const percents = {};
+  function percent(tag, number) {
+    if (!percents[tag]) {
+      const around = ["", ""];
+      try {
+        let side = 0;
+        new Intl.NumberFormat(tag, { style: "percent" }).formatToParts(1).forEach(function (p) {
+          if (NUMBER_PARTS.indexOf(p.type) >= 0) side = 1;
+          else around[side] += p.value;
+        });
+      } catch (e) {
+        around[1] = "%";
+      }
+      percents[tag] = around;
+    }
+    return percents[tag][0] + number + percents[tag][1];
+  }
+
+  // ``format(x, spec)``, the spec parsed on the server into its type
+  // (``f`` / ``d`` / ``%``), decimals, grouping and sign. The digits are
+  // Python's (``fixed``); the separators are the page's language's.
+  function format(v, type, digits, group, plus) {
+    if (v == null || v === "") return "";
+    const n = Number(v);
+    if (isNaN(n)) return "";
+    if (!isFinite(n)) return n > 0 ? "inf" : "-inf";
+    const tag = $bz.locale ? $bz.locale.tag() : "en";
+    const plain = fixed(type === "%" ? n * 100 : n, digits);
+    const out = numberFormat(tag, digits, group, plus).format(plain);
+    return type === "%" ? percent(tag, out) : out;
+  }
+
+  // The list writes: a NEW list each time, so the signal sees a change.
+  function removed(list, x) {
+    const l = list || [];
+    const i = indexOf(l, x);
+    return i < 0 ? l : l.slice(0, i).concat(l.slice(i + 1));
+  }
+
+  $bz.py = {
+    eq: eq,
+    truth: truth,
+    // ``x and y`` / ``x or y``: one of the operands, chosen on Python's
+    // truth of the first.
+    and_: function (a, b) { return truth(a) ? b : a; },
+    or_: function (a, b) { return truth(a) ? a : b; },
+    mod: mod,
+    round: round,
+    len: function (v) {
+      if (v == null) return 0;
+      if (Array.isArray(v) || typeof v === "string") return units(v).length;
+      if (typeof v === "object") return Object.keys(v).length;
+      return 0;
+    },
+    contains: function (v, x) {
+      if (v == null) return false;
+      if (Array.isArray(v)) return indexOf(v, x) >= 0;
+      if (typeof v === "object") return typeof x === "string" && own.call(v, x);
+      return text(v).includes(text(x));
+    },
+    strip: function (v) { return text(v).replace(EDGES, ""); },
+    lower: function (v) { return text(v).toLowerCase(); },
+    upper: function (v) { return text(v).toUpperCase(); },
+    startswith: function (v, s) { return text(v).startsWith(text(s)); },
+    endswith: function (v, s) { return text(v).endsWith(text(s)); },
+    // Every occurrence; an empty ``a`` matches between every character,
+    // as in Python (``"ab".replace("", "-")`` is ``"-a-b-"``).
+    replace: function (v, a, b) {
+      const s = text(v), old = text(a), by = text(b);
+      if (old) return s.split(old).join(by);
+      return s ? by + Array.from(s).join(by) + by : by;
+    },
+    item: function (v, k) {
+      if (v == null) return null;
+      if (typeof k === "number") {
+        if (!Number.isInteger(k) || !(Array.isArray(v) || typeof v === "string")) return null;
+        const s = units(v);
+        const i = k < 0 ? s.length + k : k;
+        return i >= 0 && i < s.length ? s[i] : null;
+      }
+      if (typeof v === "object" && !Array.isArray(v) && typeof k === "string" && own.call(v, k)) {
+        return v[k];
+      }
+      return null;
+    },
+    slice: function (v, a, b) {
+      const s = units(v);
+      const out = s.slice(a == null ? 0 : a, b == null ? s.length : b);
+      return Array.isArray(out) && !Array.isArray(v) ? out.join("") : out;
+    },
+    lookup: function (v, pairs, fallback) {
+      const key = v === undefined ? null : v;
+      for (let i = 0; i < pairs.length; i++) if (eq(pairs[i][0], key)) return pairs[i][1];
+      return fallback;
+    },
+    format: format,
+    removed: removed,
+    toggled: function (list, x) {
+      return indexOf(list || [], x) < 0 ? (list || []).concat([x]) : removed(list, x);
     },
   };
 })();
@@ -6110,8 +6690,7 @@
         const uploadUrl = opts.uploadUrl || null;
         // The app's texts (``render/texts.py``), English if absent.
         const texts = opts.texts || {};
-        const say = (key, english, holes) => String(texts[key] || english)
-            .replace(/\{(\w+)\}/g, (m, k) => (holes && k in holes ? holes[k] : m));
+        const say = (key, english, holes) => window.$bz._fill(texts[key] || english, holes);
 
         return {
             // Root element captured from the bz-data expression — the
@@ -6922,7 +7501,10 @@
                     if (points[at]) points[at].dispatchEvent(new MouseEvent('click', { bubbles: true }));
                     if (k === ' ') event.preventDefault();
                     return;
-                } else if (k === 'Escape') { this.unkey(event); return; }
+                } else if (k === 'Escape') {
+                    if (this.kbd >= 0) event.preventDefault();
+                    this.unkey(event); return;
+                }
                 else return;
                 event.preventDefault();
                 if (points[this.kbd]) points[this.kbd].dispatchEvent(new MouseEvent('mouseleave'));
@@ -7867,6 +8449,7 @@
           if (this._selected && cur.indexOf(this._selected) >= 0) this._remove(this._selected);
           else this._selected = cur[cur.length - 1];
         } else if (k === "Escape") {
+          if (this.open || this._selected) e.preventDefault();
           this.open = false; this._selected = "";
         } else {
           this._selected = "";
@@ -9408,10 +9991,13 @@
     if (active && e.pointerId === active.pointerId) cancel();
   }
 
+  // Escape cancels the gesture, and the press is the gesture's: an Escape
+  // shortcut (``keyshortcuts=``) or a dialog around does not take it too.
   function onKeyDown(e) {
-    if (e.key === "Escape") {
+    if (e.key === "Escape" && (armed || active)) {
+      e.preventDefault();
       if (armed) disarm();
-      else if (active) cancel();
+      else cancel();
     }
   }
 
@@ -10649,7 +11235,7 @@
  * DOM contract expected from Python (`components/data/scheduler`):
  *   root    [data-bz-scheduler] data-bz-grid-start, data-bz-grid-end (minutes),
  *           data-bz-px (pixels per minute), data-bz-snap (minutes), data-bz-gap (px)
- *   column  [data-bz-day="YYYY-MM-DD"]
+ *   column  [data-bz-day="YYYY-MM-DD"], [data-bz-resource] with `resources=`
  *   card    [data-bz-event] data-bz-start, data-bz-duration (minutes),
  *           [data-bz-movable] when it can be dragged
  *   edge    [data-bz-resize] inside a card, when it can be pulled
@@ -11001,6 +11587,7 @@
       event_id: card.getAttribute("data-bz-event") || "",
       start: iso(day, a.start),
       end: iso(day, a.end),
+      resource: a.column.getAttribute("data-bz-resource") || "",
     };
     carrier.value = JSON.stringify(told);
     //: A client expression only: no request, so no answer will ever place
@@ -11020,7 +11607,8 @@
     const carrier = carrierOf(a.root, "create");
     if (!carrier) { draft.remove(); return; }
     const day = a.column.getAttribute("data-bz-day");
-    const told = {event_id: "", start: iso(day, a.start), end: iso(day, a.end)};
+    const told = {event_id: "", start: iso(day, a.start), end: iso(day, a.end),
+                  resource: a.column.getAttribute("data-bz-resource") || ""};
     carrier.value = JSON.stringify(told);
     const server = carrier.hasAttribute("hx-post");
     function settle(e) {
@@ -11090,10 +11678,13 @@
     if (active && e.pointerId === active.pointerId) cleanup();
   }
 
+  // Escape cancels the gesture, and the press is the gesture's: an Escape
+  // shortcut (``keyshortcuts=``) or a dialog around does not take it too.
   function onKeyDown(e) {
-    if (e.key !== "Escape") return;
+    if (e.key !== "Escape" || !(armed || active)) return;
+    e.preventDefault();
     if (armed) disarm();
-    else if (active) cleanup();
+    else cleanup();
   }
 
   //: A wheel scroll during a drag moves the columns under the pointer.
@@ -11443,15 +12034,26 @@
  *   (``htmx:beforeSend``: the values are already taken), the text and the
  *   files go — what is typed while the server answers is kept — and come
  *   back if the request fails, unless something new was typed meanwhile.
- * - **Focus** returns to the text after a send by the round button.
- * - **Escape stops** the answer being written (the « Arrêter » button).
+ * - **Shown at once** (``echo``): the message is added to the thread as the
+ *   request leaves, in the very shape the server will give it (a
+ *   ``<template>`` it rendered); the thread's own refresh takes its place.
+ * - **Focus** returns to the text after a send by the round button. On a
+ *   touch screen only if one was typing: after a dictation, the keyboard
+ *   would open over the answer.
+ * - **Escape stops** the answer being written (the « Arrêter » button),
+ *   which reads as pressed at once (``data-stopping``).
  * - **Backspace on an empty text** removes the last file joined.
  * - **The counter** of ``max_length`` follows what is typed.
  * - **The microphone** — the browser's dictation (Web Speech API), in the
- *   page's language, appended to what is written; ``data-listening`` while
- *   it listens. The page says the browser can dictate
- *   (``html[data-bz-can-dictate]``), so a morph re-rendering it changes
- *   nothing.
+ *   page's language, appended to what is written. The box says where it
+ *   stands (``data-voice``: ``starting`` — the browser may be asking for
+ *   the permission —, ``listening``, ``error``), in words beside the
+ *   button, with the time spent; put back after a morph, which strips it.
+ *   A message that leaves takes what is shown, and nothing heard is
+ *   written after it: ``stop()`` still delivers a last result, which
+ *   filled the emptied box again. Typing ends it too. The page says the
+ *   browser can dictate (``html[data-bz-can-dictate]``), so a morph
+ *   re-rendering it changes nothing.
  * - **Files dropped on the box** join, as the clip's picker would: the
  *   box's ``ui.attachments`` listens on it (``drop="form"``). A box switched
  *   off, or taking no file, lets nothing through — and here, never lets the
@@ -11464,7 +12066,7 @@
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const touch = window.matchMedia("(pointer: coarse)");
   const drafts = new WeakMap(); // form → {text, files} while its request is out
-  let listening = null; // {rec, button}
+  let voice = null; // the dictation going on: {rec, form, phase, since, timer}
 
   if (Recognition) document.documentElement.setAttribute("data-bz-can-dictate", "");
 
@@ -11520,8 +12122,118 @@
     if (text && counter) counter.textContent = text.value.length + " / " + text.maxLength;
   }
 
-  function stopListening() {
-    if (listening) listening.rec.stop();
+  // ── The microphone ──────────────────────────────────────────────
+
+  // Where a box stands, said on the box and in words. ``phase``:
+  // "starting", "listening", "error", or "" (at rest).
+  function paint(form, phase, words, since) {
+    const button = form.querySelector("[data-bz-voice]");
+    const status = form.querySelector("[data-bz-voice-status]");
+    if (phase) form.setAttribute("data-voice", phase);
+    else form.removeAttribute("data-voice");
+    const on = phase === "starting" || phase === "listening";
+    if (button) button.setAttribute("aria-pressed", on ? "true" : "false");
+    if (!status) return;
+    const said = status.querySelector("[data-bz-voice-words]");
+    const text = phase ? status.getAttribute("data-bz-say-" + (words || phase)) || "" : "";
+    if (said && said.textContent !== text) said.textContent = text;
+    const clock = status.querySelector("[data-bz-voice-time]");
+    const seconds = since ? Math.floor((Date.now() - since) / 1000) : 0;
+    if (clock) {
+      clock.textContent = since
+        ? Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") : "";
+    }
+  }
+
+  function repaint() {
+    if (!voice) return;
+    // A refresh may have replaced the box: the one that bears its id now.
+    if (!voice.form.isConnected) {
+      const now = voice.form.id && document.getElementById(voice.form.id);
+      if (!now) { dropVoice(); return; }
+      voice.form = now;
+    }
+    paint(voice.form, voice.phase, voice.phase, voice.since);
+  }
+
+  // The words come to rest; a last result may still arrive (``stop()``).
+  function restVoice(one) {
+    if (!one || one.phase === "") return;
+    one.phase = "";
+    clearInterval(one.timer);
+    if (one.form.isConnected) paint(one.form, "");
+  }
+
+  // Over, and nothing it heard is written any more.
+  function dropVoice() {
+    const one = voice;
+    if (!one) return;
+    voice = null;
+    restVoice(one);
+    try { one.rec.abort(); } catch (_) { /* never started */ }
+  }
+
+  function voiceFailed(one, words) {
+    restVoice(one);
+    if (voice === one) voice = null;
+    const form = one.form;
+    if (!form.isConnected) return;
+    paint(form, "error", words);
+    setTimeout(function () {
+      if (form.getAttribute("data-voice") === "error") paint(form, "");
+    }, 5000);
+  }
+
+  // What was heard so far. Chrome on Android gives results that each
+  // repeat all the previous ones: one that starts with what is already
+  // heard replaces it instead of being added.
+  function heardIn(results) {
+    let heard = "";
+    for (let i = 0; i < results.length; i++) {
+      const piece = results[i][0].transcript.trim();
+      if (!piece) continue;
+      heard = piece.toLowerCase().startsWith(heard.toLowerCase())
+        ? piece : heard + " " + piece;
+    }
+    return heard;
+  }
+
+  function startVoice(form) {
+    const text = field(form);
+    if (!text) return;
+    dropVoice();
+    const rec = new Recognition();
+    const one = { rec: rec, form: form, phase: "starting", since: 0, timer: 0 };
+    rec.lang = document.documentElement.lang || navigator.language;
+    rec.continuous = true;
+    rec.interimResults = true;
+    const before = text.value.replace(/\s+$/, "");
+    rec.onstart = function () {
+      if (voice !== one || one.phase !== "starting") return;
+      one.phase = "listening";
+      one.since = Date.now();
+      one.timer = setInterval(repaint, 500);
+      repaint();
+    };
+    rec.onresult = function (event) {
+      if (voice !== one) return; // sent or typed over since
+      const target = field(one.form);
+      const heard = heardIn(event.results);
+      if (target && heard) write(target, before ? before + " " + heard : heard);
+    };
+    rec.onerror = function (event) {
+      if (voice !== one || event.error === "aborted") return;
+      const refused = event.error === "not-allowed" || event.error === "service-not-allowed"
+        || event.error === "audio-capture";
+      voiceFailed(one, refused ? "refused" : event.error === "no-speech" ? "silent" : "failed");
+    };
+    rec.onend = function () {
+      restVoice(one);
+      if (voice === one) voice = null;
+    };
+    voice = one;
+    repaint();
+    try { rec.start(); } catch (_) { voiceFailed(one, "failed"); }
   }
 
   document.addEventListener("keydown", function (e) {
@@ -11552,7 +12264,11 @@
 
   document.addEventListener("input", function (e) {
     const form = e.target.closest && e.target.closest(BOX);
-    if (form && e.target.matches("[data-bz-message-field]")) { count(form); sync(form); }
+    if (!form || !e.target.matches("[data-bz-message-field]")) return;
+    // A key struck (ours are not trusted): the hand takes over from the voice.
+    if (e.isTrusted && voice && voice.form === form) dropVoice();
+    count(form);
+    sync(form);
   });
 
   // A file joined or removed: the attachments list says ``change``.
@@ -11564,6 +12280,17 @@
   // A value the app sets on load (a bound draft) or a box swapped in.
   document.addEventListener("DOMContentLoaded", function () { syncAll(document); });
   document.addEventListener("htmx:load", function (e) { syncAll(e.detail && e.detail.elt); });
+  // A refresh of the box strips what only the browser knows.
+  document.addEventListener("htmx:afterSettle", function () {
+    if (voice && voice.phase) repaint();
+  });
+
+  // On a touch screen the round button leaves the focus where it was: the
+  // keyboard neither closes and reopens on a send, nor opens after a dictation.
+  document.addEventListener("mousedown", function (e) {
+    const button = e.target.closest && e.target.closest("[data-bz-message-send]");
+    if (button && touch.matches && button.closest(BOX)) e.preventDefault();
+  });
 
   document.addEventListener("submit", function (e) {
     const form = e.target;
@@ -11579,22 +12306,53 @@
   document.addEventListener("htmx:beforeSend", function (e) {
     const form = e.detail && e.detail.elt;
     if (!form || !form.matches || !form.matches(BOX)) return;
-    stopListening();
+    dropVoice();
     const text = field(form);
     const files = uploader(form);
-    drafts.set(form, { text: text ? text.value : "",
-                       files: files && files.files ? files.files.map(function (f) { return f.file; }) : [] });
+    const draft = { text: text ? text.value : "", echo: null,
+                    files: files && files.files ? files.files.map(function (f) { return f.file; }) : [] };
+    drafts.set(form, draft);
+    if (form.hasAttribute("data-bz-echo")) draft.echo = echo(form, draft.text.trim());
     if (text) write(text, "");
     if (files && files.clear) files.clear();
-    if (text && document.activeElement && form.contains(document.activeElement)) text.focus();
+    const active = document.activeElement;
+    if (text && active && form.contains(active) && (!touch.matches || active === text)) text.focus();
   });
+
+  // The message as the thread will show it, added now: the server's own
+  // markup (a ``<template>`` in the box) with the words put in.
+  function echo(form, words) {
+    const mould = form.querySelector("template[data-bz-message-echo]");
+    if (!mould || !words || !$bz._echoMessage) return null;
+    const node = mould.content.firstElementChild.cloneNode(true);
+    const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) {
+      if (walk.currentNode.data === "{}") { walk.currentNode.data = words; break; }
+    }
+    for (const el of [node, ...node.querySelectorAll("*")]) {
+      el.removeAttribute("id");
+      el.removeAttribute("bz-id");
+    }
+    node.setAttribute("data-bz-echoed", "");
+    return $bz._echoMessage(node) ? node : null;
+  }
+
+  // The thread's refresh draws the real one over it; nothing did: it goes.
+  function dropEcho(node) {
+    if (node && node.isConnected && node.hasAttribute("data-bz-echoed")) node.remove();
+  }
 
   document.addEventListener("htmx:afterRequest", function (e) {
     const form = e.detail && e.detail.elt;
     if (!form || !form.matches || !form.matches(BOX)) return;
     const draft = drafts.get(form);
     drafts.delete(form);
-    if (!draft || e.detail.successful) return;
+    if (!draft) return;
+    if (e.detail.successful) {
+      if (draft.echo) setTimeout(dropEcho, 400, draft.echo);
+      return;
+    }
+    dropEcho(draft.echo);
     const text = field(form);
     if (text && !text.value) write(text, draft.text);
     const files = uploader(form);
@@ -11604,32 +12362,26 @@
   });
 
   document.addEventListener("click", function (e) {
-    const button = e.target.closest && e.target.closest("[data-bz-voice]");
-    if (!button || !Recognition) return;
-    const form = button.closest(BOX);
-    const text = form && field(form);
-    if (!text) return;
-    if (listening) { stopListening(); return; }
-    const rec = new Recognition();
-    rec.lang = document.documentElement.lang || navigator.language;
-    rec.continuous = true;
-    rec.interimResults = true;
-    const before = text.value.replace(/\s+$/, "");
-    rec.onresult = function (event) {
-      let heard = "";
-      for (let i = 0; i < event.results.length; i++) heard += event.results[i][0].transcript;
-      heard = heard.trim();
-      write(text, before && heard ? before + " " + heard : before || heard);
-    };
-    rec.onend = function () {
-      button.removeAttribute("data-listening");
-      button.setAttribute("aria-pressed", "false");
-      listening = null;
-    };
-    listening = { rec: rec, button: button };
-    button.setAttribute("data-listening", "true");
-    button.setAttribute("aria-pressed", "true");
-    rec.start();
+    const target = e.target.closest ? e.target : null;
+    const stop = target && target.closest("[data-bz-message-stop]");
+    const asked = stop && stop.closest(BOX);
+    if (asked) {
+      // Pressed, and it shows: the server's answer takes the mark away with
+      // the button, the delay is for a stop it did not follow.
+      asked.setAttribute("data-stopping", "");
+      setTimeout(function () { asked.removeAttribute("data-stopping"); }, 3000);
+      return;
+    }
+    const button = target && target.closest("[data-bz-voice]");
+    const form = button && Recognition && button.closest(BOX);
+    if (!form) return;
+    if (voice && voice.form === form && voice.phase) {
+      const one = voice;
+      restVoice(one); // off at once; its last words still come
+      try { one.rec.stop(); } catch (_) { dropVoice(); }
+      return;
+    }
+    startVoice(form);
   });
 
   document.addEventListener("dragover", function (e) {
@@ -12230,7 +12982,8 @@
         // ProseMirror rewrites the node's class and attributes: they are
         // handed to it, read once from the server's paint.
         const own = {};
-        ["class", "role", "aria-multiline", "aria-label", "data-bz-placeholder"].forEach(function (name) {
+        ["class", "role", "aria-multiline", "aria-label", "aria-keyshortcuts",
+         "data-bz-placeholder"].forEach(function (name) {
           if (surface.hasAttribute(name)) own[name] = surface.getAttribute(name);
         });
         surface.replaceChildren();
@@ -12322,7 +13075,15 @@
  * - **scrolled up, it stops following** — the reader is reading; nothing
  *   pulls them down, and « back to the latest message » appears
  *   (``data-away`` on the list, which its theme reads);
- * - **back at the bottom** — by hand or by that button — it follows again.
+ * - **back at the bottom** — by hand or by that button — it follows again;
+ * - **it glides** — an answer grows by a few lines at a time: the list
+ *   eases to its new bottom instead of jumping there;
+ * - **an answer is written, not dropped in** — its text reaches the page in
+ *   pieces (a refresh every few tenths of a second); a piece is uncovered
+ *   letter by letter until the next one, so that it reads as one stream.
+ *   The DOM is the server's, whole and untouched: what is not « written »
+ *   yet is a highlight (CSS Custom Highlight API) drawn transparent. A
+ *   browser without it, or « reduce motion », shows each piece at once.
  *
  * What grows is watched by a ResizeObserver on the thread (a new node, a
  * longer text, an image that loads: all change its height). The state is
@@ -12334,6 +13095,7 @@
  */
 (function () {
   "use strict";
+  const $bz = (window.$bz = window.$bz || {});
   const LIST = "[data-bz-message-list]";
   const NEAR = 48; // px from the bottom that still count as « at the bottom »
   // By the list's id, not its element: a refresh may replace the element,
@@ -12345,13 +13107,32 @@
     return !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
-  function toBottom(list, animated) {
-    list.scrollTo({ top: list.scrollHeight, behavior: animated && smooth() ? "smooth" : "auto" });
+  function toBottom(list) {
+    list.scrollTop = list.scrollHeight;
+  }
+
+  // Ease to the bottom, wherever it is by then. A far one is reached at once.
+  function follow(list) {
+    const state = stateOf(list);
+    if (state.frame) return;
+    if (!smooth()) { toBottom(list); return; }
+    state.frame = requestAnimationFrame(function step() {
+      state.frame = 0;
+      if (!state.stuck || state.held || !list.isConnected) return;
+      const gap = list.scrollHeight - list.clientHeight - list.scrollTop;
+      if (gap < 1) return;
+      if (gap > list.clientHeight) toBottom(list);
+      else list.scrollTop += Math.max(1, gap * 0.2);
+      state.frame = requestAnimationFrame(step);
+    });
   }
 
   function stateOf(list) {
     let state = states.get(list.id);
-    if (!state) { state = { stuck: true, top: 0 }; states.set(list.id, state); }
+    if (!state) {
+      state = { stuck: true, top: 0, held: false, frame: 0 };
+      states.set(list.id, state);
+    }
     return state;
   }
 
@@ -12367,21 +13148,112 @@
       const thread = list.firstElementChild;
       if (thread && window.ResizeObserver) {
         new ResizeObserver(function () {
-          if (stateOf(list).stuck) toBottom(list, false);
+          if (stateOf(list).stuck) follow(list);
         }).observe(thread);
       }
       list.addEventListener("scroll", function () {
         const s = stateOf(list);
-        s.stuck = list.scrollHeight - list.scrollTop - list.clientHeight < NEAR;
+        const near = list.scrollHeight - list.scrollTop - list.clientHeight < NEAR;
+        // Only a move UP leaves the bottom: while the list glides down to it,
+        // it is further than « near », and still following.
+        s.stuck = near || (s.stuck && list.scrollTop >= s.top - 1);
         s.top = list.scrollTop;
         mark(list);
       }, { passive: true });
+      // The reader's hand wins over the glide.
+      list.addEventListener("wheel", function (e) {
+        if (e.deltaY >= 0 || list.scrollTop <= 0) return;
+        stateOf(list).stuck = false;
+        mark(list);
+      }, { passive: true });
+      list.addEventListener("touchstart", function () { stateOf(list).held = true; },
+        { passive: true });
+      for (const end of ["touchend", "touchcancel"]) {
+        list.addEventListener(end, function () {
+          const s = stateOf(list);
+          s.held = false;
+          if (s.stuck) follow(list);
+        }, { passive: true });
+      }
       // A new element of a list met before: back where the reader was.
       if (known && !state.stuck) list.scrollTop = state.top;
+      if (state.stuck) toBottom(list);
+    } else if (state.stuck) {
+      follow(list);
     }
-    if (state.stuck) toBottom(list, false);
     mark(list);
+    write(list);
   }
+
+  // ── The answer being written ─────────────────────────────────────
+
+  const LETTERS = 40; // a second, at least
+  const PIECE = 0.5; // seconds to uncover what just arrived
+  const unwritten = window.CSS && CSS.highlights && window.Highlight ? new Highlight() : null;
+  if (unwritten) CSS.highlights.set("bz-unwritten", unwritten);
+  const pens = new Map(); // message id → {shown, total, speed}
+  let writing = 0, last = 0;
+
+  // Takes up the messages that say they are being written.
+  function write(list) {
+    if (!unwritten || !smooth()) return;
+    list.querySelectorAll("[data-bz-writing][id]").forEach(function (message) {
+      if (!pens.has(message.id)) pens.set(message.id, { shown: 0, total: 0, speed: LETTERS });
+    });
+    if (pens.size && !writing) { last = performance.now(); stroke(last); }
+  }
+
+  function stroke(now) {
+    // A frame's own time may be a hair before the ``performance.now()`` it follows.
+    const elapsed = Math.max(0, Math.min(0.1, (now - last) / 1000));
+    last = now;
+    unwritten.clear();
+    pens.forEach(function (pen, id) {
+      const message = document.getElementById(id);
+      const body = message && message.querySelector("[data-bz-message-text]");
+      const going = message && message.hasAttribute("data-bz-writing");
+      const texts = [];
+      let total = 0;
+      if (body) {
+        const walk = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+        while (walk.nextNode()) { texts.push(walk.currentNode); total += walk.currentNode.length; }
+      }
+      if (total !== pen.total) {
+        pen.total = total;
+        pen.speed = Math.max(LETTERS, (total - pen.shown) / PIECE);
+      }
+      pen.shown = Math.min(total, pen.shown + pen.speed * elapsed);
+      if (pen.shown >= total) {
+        if (!going) pens.delete(id);
+        return;
+      }
+      let at = Math.floor(pen.shown);
+      const first = texts.find(function (t) {
+        if (at < t.length) return true;
+        at -= t.length;
+        return false;
+      });
+      const rest = new Range();
+      rest.setStart(first, at);
+      rest.setEndAfter(body.lastChild);
+      unwritten.add(rest);
+    });
+    writing = pens.size ? requestAnimationFrame(stroke) : 0;
+  }
+
+  // ``message_input.js``: the message just sent, in the thread on screen
+  // before the server has it. False when no thread shows.
+  $bz._echoMessage = function (node) {
+    const list = Array.from(document.querySelectorAll(LIST)).find(function (one) {
+      return one.getClientRects().length > 0;
+    });
+    if (!list || !list.firstElementChild) return false;
+    list.firstElementChild.appendChild(node);
+    stateOf(list).stuck = true; // one who writes looks at what follows
+    mark(list);
+    follow(list);
+    return true;
+  };
 
   function scan(root) {
     (root && root.querySelectorAll ? root : document).querySelectorAll(LIST).forEach(adopt);
@@ -12399,7 +13271,648 @@
     const list = button && button.closest(LIST);
     if (!list) return;
     stateOf(list).stuck = true;
-    toBottom(list, true);
+    follow(list);
     mark(list);
   });
+})();
+
+
+/* visible.js — ``on_visible=``: an element fires ``visible`` when it
+ * comes on screen.
+ *
+ * The server marks the element ``data-bz-visible`` (``base/visible.py``);
+ * every ``$bz._scan`` hands what it bound to ``$bz._watchVisible``, which
+ * puts each marked element under ONE IntersectionObserver. The event is a
+ * plain, non-bubbling ``CustomEvent('visible')`` on the element: the
+ * client part listens there (``bz-on:visible``), the server part from a
+ * hidden carrier (``hx-trigger="visible from:#id"``) — a node inside the
+ * element never receives its parent's.
+ *
+ * It fires on ENTERING the screen, never while staying on it:
+ *
+ * - an element that arrives already on screen fires once;
+ * - one that stays on screen after a redraw does not fire again. The morph
+ *   keeps the node of a redrawn element (paired by id), and the node keeps
+ *   its state here: the "Load more" sentinel the new rows did not push away
+ *   waits for the person, it does not loop;
+ * - one that went off screen fires again when it comes back.
+ *
+ * Under ``inert`` it is off screen: that is how a closed layer is marked
+ * (``closed_inert``, ``overlay_wiring.py``), and a closed dialog keeps its
+ * place and its size — only ``visibility`` hides it, which the observer
+ * does not see. So the observer says where the element is, and ``inert``
+ * whether it shows: a ``MutationObserver`` on that one attribute re-reads
+ * the elements in the viewport when a layer opens or closes, and the
+ * "Load more" of a dialog fires when the dialog opens, again at each
+ * reopening. Hidden by ``visibility`` alone, without ``inert``, it counts
+ * as on screen.
+ *
+ * Disabled (``disabled``, under ``aria-disabled``) it does not fire: it
+ * still counts as seen, so it fires again only after leaving the screen.
+ */
+(function () {
+  "use strict";
+  const $bz = (window.$bz = window.$bz || {});
+
+  const MARK = "data-bz-visible";
+  // element → was it on screen at the last reading. A WeakMap: a node the
+  // page dropped is forgotten with it.
+  const onScreen = new WeakMap();
+  // The watched elements inside the viewport, shown or not: the ones a
+  // change of ``inert`` may show or hide.
+  const inViewport = new Set();
+  let observer = null;
+
+  function forget(el) {
+    observer.unobserve(el);
+    onScreen.delete(el);
+    inViewport.delete(el);
+  }
+
+  function read(el) {
+    if (!el.isConnected || !el.hasAttribute(MARK)) {
+      // Gone, or redrawn without ``on_visible=``: stop watching.
+      forget(el);
+      return;
+    }
+    const now = inViewport.has(el) && !el.closest("[inert]");
+    const was = onScreen.get(el);
+    onScreen.set(el, now);
+    if (now && !was && !$bz.helpers.inactive(el)) {
+      el.dispatchEvent(new CustomEvent("visible"));
+    }
+  }
+
+  function report(entries) {
+    for (const entry of entries) {
+      if (entry.isIntersecting) inViewport.add(entry.target);
+      else inViewport.delete(entry.target);
+      read(entry.target);
+    }
+  }
+
+  // A Set may lose the element being visited (``forget``).
+  function reread() {
+    for (const el of inViewport) read(el);
+  }
+
+  $bz._watchVisible = function (els) {
+    if (typeof IntersectionObserver === "undefined") return;
+    for (const el of els) {
+      if (el.nodeType !== 1 || !el.hasAttribute(MARK) || onScreen.has(el)) continue;
+      if (!observer) {
+        observer = new IntersectionObserver(report);
+        new MutationObserver(reread).observe(document.documentElement, {
+          attributes: true, attributeFilter: ["inert"], subtree: true,
+        });
+      }
+      onScreen.set(el, false);
+      observer.observe(el);
+    }
+  };
+})();
+
+
+/* shortcuts.js — ``keyshortcuts=``: the key acts on the element carrying
+ * ``aria-keyshortcuts``.
+ *
+ * The server puts the standard attribute on the element that acts
+ * (``base/shortcuts.py``): shortcuts separated by spaces, each one
+ * modifiers then a key joined by ``+`` — ``Control+K Meta+K``,
+ * ``Escape``. One listener for the document; on a match:
+ *
+ * - a field (a text input, a textarea, a select, an editable surface, a
+ *   slider…) takes the focus and selects its content;
+ * - anything else is clicked.
+ *
+ * It does not act:
+ *
+ * - on an element hidden, disabled, or under ``aria-disabled`` / ``inert``;
+ * - outside the modal on top while one is open;
+ * - for a key without Control, Meta or Alt while the person types in
+ *   another field (Shift alone writes a character);
+ * - when something before it took the key (``defaultPrevented``) — an
+ *   open dialog, menu or list, a drag in progress: whatever consumes
+ *   Escape calls ``preventDefault()`` (``$bz.helpers.escapeKey``'s round
+ *   for the overlays), and this listener, on ``window``, comes after them
+ *   all;
+ * - on a repeat, or during an IME composition.
+ *
+ * Several elements answering the same shortcut: the first in the page
+ * acts, with a console warning.
+ */
+(function () {
+  "use strict";
+  const $bz = (window.$bz = window.$bz || {});
+
+  const ATTR = "aria-keyshortcuts";
+  // The format's names for the two characters it reserves.
+  const RESERVED = {Space: " ", Plus: "+"};
+  const FIELD_ROLES = /^(textbox|searchbox|slider|spinbutton)$/;
+
+  // "Control+K Meta+K" → [{mods: {Control: true}, key: "K"}, …], by value.
+  const parsed = new Map();
+  function parse(value) {
+    let list = parsed.get(value);
+    if (list) return list;
+    list = [];
+    for (const one of value.trim().split(/\s+/)) {
+      const parts = one.split("+");
+      const key = parts.pop();
+      if (!key) continue;
+      const mods = {};
+      for (const m of parts) mods[m] = true;
+      list.push({mods: mods, key: RESERVED[key] || key});
+    }
+    parsed.set(value, list);
+    return list;
+  }
+
+  function sameKey(e, key) {
+    if (key.length !== 1) return e.key === key;
+    if (e.key.toLowerCase() === key.toLowerCase()) return true;
+    // Alt changes the character on a Mac (Alt+K types "˚"): the physical
+    // key then says which letter or digit it was.
+    return e.altKey && (e.code === "Key" + key.toUpperCase() || e.code === "Digit" + key);
+  }
+
+  function pressed(e, shortcut) {
+    const m = shortcut.mods;
+    if (!!m.Control !== e.ctrlKey || !!m.Meta !== e.metaKey || !!m.Alt !== e.altKey) return false;
+    // Shift is part of a symbol ("?" needs it on most layouts): judged on a
+    // letter or a named key only.
+    const symbol = shortcut.key.length === 1 && shortcut.key.toLowerCase() === shortcut.key.toUpperCase();
+    if (!symbol && !!m.Shift !== e.shiftKey) return false;
+    return sameKey(e, shortcut.key);
+  }
+
+  // A field takes the focus: one the keyboard writes in, a slider, or an
+  // element with a field's role.
+  function isField(el) {
+    if ($bz.helpers.writable(el) || (el.tagName === "INPUT" && el.type === "range")) return true;
+    return FIELD_ROLES.test(el.getAttribute("role") || "");
+  }
+
+  function usable(el) {
+    return !$bz.helpers.inactive(el) && $bz.helpers.shown(el);
+  }
+
+  function act(el) {
+    if (isField(el)) {
+      el.focus();
+      if (typeof el.select === "function") el.select();
+    } else {
+      el.click();
+    }
+  }
+
+  window.addEventListener("keydown", function (e) {
+    // No ``key``: the keydown a browser's autofill sends.
+    if (!e.key || e.defaultPrevented || e.repeat || e.isComposing) return;
+    // A key without Control, Meta or Alt while the person types: only the
+    // field they type in may answer it — no walk of the page per letter.
+    const bare = !(e.ctrlKey || e.metaKey || e.altKey);
+    const active = document.activeElement;
+    const pool = bare && $bz.helpers.typing()
+      ? (active.hasAttribute(ATTR) ? [active] : [])
+      : document.querySelectorAll("[" + ATTR + "]");
+    const top = $bz.helpers.topModal();
+    const hits = [];
+    for (const el of pool) {
+      if (!parse(el.getAttribute(ATTR)).some(function (s) { return pressed(e, s); })) continue;
+      if (top && !$bz.helpers.within(top, el)) continue;
+      if (!usable(el)) continue;
+      hits.push(el);
+    }
+    if (!hits.length) return;
+    const target = hits[0];
+    if (hits.length > 1) {
+      console.warn("bz: " + hits.length + " elements answer " + JSON.stringify(e.key) +
+        "; the first in the page acts.", hits);
+    }
+    e.preventDefault();
+    act(target);
+  });
+})();
+
+
+/* anywidget.js — the AnyWidget component's engine: Bretzel hosts AFM modules.
+ *
+ *   <bz-widget id="…" data-bz-own-children data-bz-esm="/_bz/module/…/sheet.js?v=…"
+ *              data-bz-traits='{"page":1}' data-bz-client='{"tool":"Pens.k.tool"}'
+ *              data-bz-save='{url,args,sig,ts}' data-bz-message='{url,args,sig,ts}'>
+ *
+ * ``data-bz-css`` lists the stylesheets to link, space-separated: those of
+ * the libraries the module imports (``leaflet.css``), then the widget's own.
+ * ``render`` runs once they have loaded: a library reads its own styles as
+ * it starts (Leaflet finds its marker images through ``leaflet.css``).
+ *
+ * The module is an anywidget Front-End Module (https://anywidget.dev/en/afm/):
+ * `export default { initialize({model, signal}), render({model, el, signal}) }`,
+ * or a factory `export default async () => ({…})`, called once per model.
+ *
+ * ── A model per widget, a render per element ──────────────────────────
+ * The model is keyed by the element's id and module address: a redraw
+ * that keeps them keeps the model (``initialize`` ran once), an element
+ * that comes back after a zone swap renders again into the same model. The
+ * model goes when none of its elements is left in the page — judged a
+ * microtask later, so an element MOVED (removed, then inserted) is not
+ * torn down on the way.
+ *
+ * ── The server never touches the children ─────────────────────────────
+ * ``data-bz-own-children`` makes the morph (bridge.js) sync the attributes
+ * the server rendered and stop there. The traits arrive as an attribute
+ * change, which is how ``change:x`` fires — only for the traits whose
+ * value differs from the model's.
+ *
+ * ── What goes up, one request at a time ───────────────────────────────
+ * ``save_changes()`` and ``send()`` queue. One request is in flight at a
+ * time; what queued meanwhile leaves together — consecutive saves merge
+ * (last value wins), consecutive messages travel as one list the server
+ * delivers in order, then redraws once.
+ *
+ * ── Signals ───────────────────────────────────────────────────────────
+ * A render's ``signal`` aborts when its element leaves the page or is
+ * replaced (another module, another id); the model's, when the model goes.
+ * A cleanup function a hook returns runs at that abort, and a listener a
+ * hook registered with ``model.on`` is removed at it.
+ */
+(function () {
+  "use strict";
+  const $bz = (window.$bz = window.$bz || {});
+
+  const TAG = "bz-widget";
+  const MESSAGE_EVENT = "bz-message";
+  const models = new Map();
+  const sheets = new Map(); // url → a promise, settled when the sheet loads
+
+  function parse(el, name, fallback) {
+    const raw = el.getAttribute(name);
+    if (!raw) return fallback;
+    try {
+      return JSON.parse(raw);
+    } catch (err) {
+      console.error("[bz-widget] unreadable " + name, err);
+      return fallback;
+    }
+  }
+
+  function copy(value) {
+    return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+  }
+
+  function same(a, b) {
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+
+  function absolute(url) {
+    return new URL(url, document.baseURI).href;
+  }
+
+  function linkSheets(urls) {
+    const waits = [];
+    for (const url of (urls || "").split(/\s+/)) {
+      if (!url) continue;
+      if (!sheets.has(url)) {
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = url;
+        link.setAttribute("data-bz-widget-css", "");
+        // A sheet that fails still lets the module draw.
+        sheets.set(url, new Promise(function (done) {
+          link.addEventListener("load", done, { once: true });
+          link.addEventListener("error", done, { once: true });
+        }));
+        document.head.appendChild(link);
+      }
+      waits.push(sheets.get(url));
+    }
+    return Promise.all(waits);
+  }
+
+  // Run a module's callback without letting its error stop the host.
+  function guarded(fn, args) {
+    try {
+      return fn.apply(null, args || []);
+    } catch (err) {
+      console.error("[bz-widget]", err);
+      return undefined;
+    }
+  }
+
+  function anySignal(signals) {
+    if (AbortSignal.any) return AbortSignal.any(signals);
+    const controller = new AbortController();
+    for (const s of signals) {
+      if (s.aborted) {
+        controller.abort();
+        break;
+      }
+      s.addEventListener("abort", function () { controller.abort(); }, { once: true });
+    }
+    return controller.signal;
+  }
+
+  function onAbort(signal, fn) {
+    if (typeof fn !== "function") return;
+    if (signal.aborted) guarded(fn);
+    else signal.addEventListener("abort", function () { guarded(fn); }, { once: true });
+  }
+
+  // ── The model ──────────────────────────────────────────────────────
+
+  class Model {
+    constructor(key, el) {
+      this.key = key;
+      this.esm = el.getAttribute("data-bz-esm");
+      this.elements = new Set();
+      this.listeners = new Map();
+      this.values = copy(parse(el, "data-bz-traits", {})) || {};
+      this.dirty = new Set();
+      this.controller = new AbortController();
+      this.queue = [];
+      this.inflight = false;
+      this.effects = [];
+      this.client = {};
+      this.bindClient(parse(el, "data-bz-client", {}));
+      this.ready = this.load();
+    }
+
+    // The element whose attributes carry the current actions: the latest
+    // one still in the page.
+    host() {
+      let last = null;
+      for (const el of this.elements) if (el.isConnected) last = el;
+      return last;
+    }
+
+    emit(event, args) {
+      const set = this.listeners.get(event);
+      if (!set) return;
+      for (const cb of Array.from(set)) guarded(cb, args);
+    }
+
+    on(event, cb, signal) {
+      if (!this.listeners.has(event)) this.listeners.set(event, new Set());
+      this.listeners.get(event).add(cb);
+      const self = this;
+      onAbort(signal, function () { self.off(event, cb); });
+    }
+
+    off(event, cb) {
+      if (event == null) {
+        this.listeners.clear();
+        return;
+      }
+      const set = this.listeners.get(event);
+      if (!set) return;
+      if (cb == null) set.clear();
+      else set.delete(cb);
+    }
+
+    // A trait read from a ClientState field follows the field.
+    bindClient(paths) {
+      for (const e of this.effects) e.dispose();
+      this.effects = [];
+      this.client = paths || {};
+      const self = this;
+      for (const name of Object.keys(this.client)) {
+        const path = this.client[name];
+        let first = true;
+        this.effects.push($bz.effect(function () {
+          const value = $bz._store.get(path);
+          if (first) {
+            first = false;
+            if (value !== undefined) self.values[name] = copy(value);
+            return;
+          }
+          if (value === undefined || same(value, self.values[name])) return;
+          self.values[name] = copy(value);
+          self.emit("change:" + name, []);
+        }));
+      }
+    }
+
+    // A redraw: the traits the server sent, compared with the model's.
+    receive(el) {
+      const client = parse(el, "data-bz-client", {});
+      if (!same(client, this.client)) this.bindClient(client);
+      const traits = parse(el, "data-bz-traits", {});
+      for (const name of Object.keys(traits)) {
+        if (name in this.client) continue;
+        if (same(traits[name], this.values[name])) continue;
+        this.values[name] = copy(traits[name]);
+        this.dirty.delete(name);
+        this.emit("change:" + name, []);
+      }
+    }
+
+    get(name) {
+      return this.values[name];
+    }
+
+    set(name, value) {
+      if (same(value, this.values[name])) return;
+      this.values[name] = copy(value);
+      this.dirty.add(name);
+      this.emit("change:" + name, []);
+    }
+
+    saveChanges() {
+      const saved = {};
+      for (const name of this.dirty) {
+        const value = this.values[name];
+        if (name in this.client) $bz._store.set(this.client[name], copy(value));
+        else saved[name] = value;
+      }
+      this.dirty.clear();
+      if (Object.keys(saved).length) this.enqueue("save", saved);
+    }
+
+    send(content) {
+      this.enqueue("message", copy(content));
+    }
+
+    enqueue(kind, payload) {
+      this.queue.push({ kind: kind, payload: payload });
+      this.pump();
+    }
+
+    pump() {
+      if (this.inflight || !this.queue.length) return;
+      const el = this.host();
+      if (!el || !window.htmx) return;
+      const kind = this.queue[0].kind;
+      const batch = [];
+      while (this.queue.length && this.queue[0].kind === kind) batch.push(this.queue.shift().payload);
+      const action = parse(el, kind === "save" ? "data-bz-save" : "data-bz-message", null);
+      if (!action) {
+        if (kind === "message") {
+          console.warn("[bz-widget] model.send() with no on_message= on " + el.id + ": dropped.");
+        }
+        this.pump();
+        return;
+      }
+      const values = { _args: action.args };
+      if (kind === "save") values.bz_values = JSON.stringify(Object.assign.apply(null, [{}].concat(batch)));
+      else values._bz_messages = JSON.stringify(batch);
+      el.setAttribute("data-bz-sig", action.sig);
+      el.setAttribute("data-bz-ts", action.ts || "");
+      this.inflight = true;
+      const self = this;
+      const done = function () {
+        self.inflight = false;
+        self.pump();
+      };
+      const request = window.htmx.ajax("POST", action.url, {
+        source: el,
+        values: values,
+        target: "#bz-sink",
+        swap: "innerHTML",
+      });
+      if (request && request.then) request.then(done, done);
+      else done();
+    }
+
+    // The facade a hook receives: the AFM model interface, its listeners
+    // tied to the hook's signal.
+    facade(signal) {
+      const self = this;
+      return {
+        get: function (name) { return self.get(name); },
+        set: function (name, value) { self.set(name, value); },
+        save_changes: function () { self.saveChanges(); },
+        on: function (event, cb) { self.on(event, cb, signal); },
+        off: function (event, cb) { self.off(event, cb); },
+        send: function (content) { self.send(content); },
+      };
+    }
+
+    async load() {
+      const mod = await import(absolute(this.esm));
+      let widget = mod.default;
+      if (typeof widget === "function") widget = await widget();
+      widget = widget || {};
+      if (typeof widget.initialize === "function" && !this.controller.signal.aborted) {
+        const signal = this.controller.signal;
+        onAbort(signal, await widget.initialize({ model: this.facade(signal), signal: signal }));
+      }
+      return widget;
+    }
+
+    async render(el, styled) {
+      const own = new AbortController();
+      el._bzAbort = own;
+      const signal = anySignal([this.controller.signal, own.signal]);
+      let widget;
+      try {
+        widget = await this.ready;
+        await styled;
+      } catch (err) {
+        console.error("[bz-widget] " + this.esm + " did not load:", err);
+        return;
+      }
+      if (signal.aborted || typeof widget.render !== "function") return;
+      try {
+        onAbort(signal, await widget.render({ model: this.facade(signal), el: el, signal: signal }));
+      } catch (err) {
+        console.error("[bz-widget]", err);
+      }
+    }
+
+    release(el) {
+      this.elements.delete(el);
+      if (el._bzAbort) el._bzAbort.abort();
+      el._bzAbort = null;
+      if (this.elements.size) return;
+      this.controller.abort();
+      for (const e of this.effects) e.dispose();
+      this.effects = [];
+      this.listeners.clear();
+      models.delete(this.key);
+    }
+  }
+
+  function keyOf(el) {
+    return el.id + "|" + el.getAttribute("data-bz-esm");
+  }
+
+  function attach(el) {
+    // What the server rendered, before the module writes anything: the
+    // morph compares the next render with it (bridge.js).
+    if (!el._bzServerAttrs) {
+      el._bzServerAttrs = {};
+      Array.from(el.attributes).forEach(function (a) { el._bzServerAttrs[a.name] = a.value; });
+    }
+    const key = keyOf(el);
+    let model = models.get(key);
+    if (!model) {
+      model = new Model(key, el);
+      models.set(key, model);
+    } else {
+      model.receive(el);
+    }
+    el._bzModel = model;
+    model.elements.add(el);
+    model.render(el, linkSheets(el.getAttribute("data-bz-css")));
+  }
+
+  function detach(el) {
+    const model = el._bzModel;
+    el._bzModel = null;
+    if (model) model.release(el);
+  }
+
+  class Widget extends HTMLElement {
+    static get observedAttributes() {
+      return ["data-bz-esm", "data-bz-traits", "data-bz-client"];
+    }
+
+    connectedCallback() {
+      this._bzLeaving = false;
+      if (this._bzModel) return;
+      attach(this);
+      if (!this._bzHears) {
+        this._bzHears = true;
+        const el = this;
+        this.addEventListener(MESSAGE_EVENT, function (event) {
+          if (event.target !== el || !el._bzModel) return;
+          event.stopPropagation();
+          const detail = event.detail || {};
+          el._bzModel.emit("msg:custom", [copy(detail.value), []]);
+        });
+      }
+    }
+
+    disconnectedCallback() {
+      this._bzLeaving = true;
+      const el = this;
+      queueMicrotask(function () {
+        if (el._bzLeaving && !el.isConnected) detach(el);
+      });
+    }
+
+    attributeChangedCallback(name, before, after) {
+      const model = this._bzModel;
+      if (!model || before === after) return;
+      if (name === "data-bz-esm" || keyOf(this) !== model.key) {
+        detach(this);
+        attach(this);
+        return;
+      }
+      model.receive(this);
+    }
+  }
+
+  function define() {
+    if (!customElements.get(TAG)) customElements.define(TAG, Widget);
+  }
+
+  $bz.anywidget = {
+    // The models alive, by key — for tests and the console.
+    models: models,
+  };
+
+  if (document.documentElement.classList.contains("bz-ready")) define();
+  else document.addEventListener("bz:ready", define, { once: true });
 })();

@@ -42,7 +42,7 @@ line break as ``\\`` at the end of the line. Syntax the editor does not
 show (a heading, a quote, code) stays as written TEXT, so nothing is lost
 silently.
 
-The brick is ProseMirror, built once into ``bretzel/render/_vendor/``
+The brick is ProseMirror, built once into ``bretzel/render/_third_party/``
 (``scripts/prosemirror/``) and loaded only by a page that has an editor
 (92 KB compressed). Nothing of it shows in this API: the brick can change
 without an app noticing. The browser part — the schema, the keys, the
@@ -130,12 +130,18 @@ class Editor(ValueCommands, FocusCommands, Component):
     COLLECTION_OWNER: ClassVar[str | None] = "author"
     BINDABLE_PROPS: ClassVar[tuple[str, ...]] = ("value",)
     IMPERATIVE: ClassVar[tuple[str, ...]] = ("set", "clear", "insert", "focus", "blur")
-    # Where ``autofocus=`` / ``.focus()`` land: the text ProseMirror edits.
-    FOCUS_TARGET: ClassVar[tuple[str, ...] | None] = ("[contenteditable]",)
+    # Where ``autofocus=`` / ``.focus()`` / ``keyshortcuts=`` land: the text
+    # ProseMirror edits — the surface, which it makes ``contenteditable``
+    # when it mounts, and which the server already paints as the textbox.
+    FOCUS_TARGET: ClassVar[tuple[str, ...] | None] = ("[role=textbox]",)
+    OWN_NAME: ClassVar[str] = "editor.label"
     EVENTS: ClassVar[tuple[str, ...]] = ("change",)
 
+    # Not sent on its own: its ``change`` fires at every edit, so a
+    # server state would get one request per keystroke. The value goes
+    # with the form's submit, or ``on_change=`` with ``debounce=``.
     value: str | None = reactive_prop(default=None, emit_attr=False, writes=True,
-                                      names_field=True)
+                                      names_field=True, sends_itself=False)
     placeholder: str | None = reactive_prop(default=None, emit_attr=False)
     disabled: bool = reactive_prop(default=False, emit_attr=False)
     name: str | None = reactive_prop(default=None, emit_attr=False)
@@ -213,7 +219,7 @@ class Editor(ValueCommands, FocusCommands, Component):
             DATA_BZ_CLIENT_DOM: "",
             "role": "textbox",
             "aria-multiline": "true",
-            "aria-label": text("editor.label"),
+            "aria-label": text(self.OWN_NAME),
         }
         if placeholder:
             surface_attrs["data-bz-placeholder"] = placeholder

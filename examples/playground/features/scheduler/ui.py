@@ -13,10 +13,12 @@ import datetime as dt
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression
-from examples.playground.features.inspection import control, emitted_html_block
+from examples.playground.features.inspection import (
+    client_handler,
+    control,
+    emitted_html_block,
+)
 from examples.playground.features.scheduler.logic import (
-    agenda_changed,
     agenda_next,
     agenda_previous,
     agenda_today,
@@ -29,7 +31,6 @@ from examples.playground.features.scheduler.logic import (
     reset_week,
     resize_event,
     select_event,
-    server_changed,
 )
 from examples.playground.features.scheduler.state import (
     CALENDAR_OF,
@@ -94,12 +95,12 @@ def build_preview(state: SchedulerPlayground) -> dict:
     if state.on_item_click_mode == "server":
         kwargs["on_item_click"] = select_event
     elif state.on_item_click_mode == "client":
-        kwargs["on_item_click"] = "$el.classList.toggle('ring-4')"
+        kwargs["on_item_click"] = client_handler()
     if state.on_move_mode == "server":
         kwargs["on_move"] = move_event
         kwargs["on_resize"] = resize_event
     elif state.on_move_mode == "client":
-        kwargs["on_move"] = "console.log($event.target.value)"
+        kwargs["on_move"] = client_handler()
     if state.classes:
         kwargs["classes"] = state.classes
     if state.custom_id:
@@ -119,50 +120,41 @@ def server_panel() -> None:
     hours = [("", "auto")] + [(str(h), f"{h}:00") for h in range(0, 25)]
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("view"):
-            ui.select(value=state.view, options=[(v, v) for v in VIEWS],
-                      on_change=server_changed)
+            ui.select(value=state.view, options=[(v, v) for v in VIEWS])
         with control("date"):
-            ui.date_picker(value=state.date, on_change=server_changed)
+            ui.date_picker(value=state.date)
         with control("weekend"):
             ui.select(value=state.weekend,
-                      options=[("auto", "None (when used)"), ("on", "True"), ("off", "False")],
-                      on_change=server_changed)
+                      options=[("auto", "None (when used)"), ("on", "True"), ("off", "False")])
         with control("hours — first"):
-            ui.select(value=state.first_hour, options=hours, on_change=server_changed)
+            ui.select(value=state.first_hour, options=hours)
         with control("hours — last"):
-            ui.select(value=state.last_hour, options=hours, on_change=server_changed)
+            ui.select(value=state.last_hour, options=hours)
         with control("snap (minutes)"):
             ui.select(value=state.snap,
-                      options=[(m, m) for m in ("1", "5", "10", "15", "30")],
-                      on_change=server_changed)
+                      options=[(m, m) for m in ("1", "5", "10", "15", "30")])
         with control("weekday_names"):
             ui.select(value=state.weekday_names,
-                      options=[("", "None (from the browser)"), ("fr", "French list")],
-                      on_change=server_changed)
+                      options=[("", "None (from the browser)"), ("fr", "French list")])
         with control("on_item_click mode"):
             ui.select(value=state.on_item_click_mode,
                       options=[("none", "None"), ("server", "Server callable"),
-                               ("client", "Client string")],
-                      on_change=server_changed)
+                               ("client", "Client string")])
         with control("on_move / on_resize mode"):
             ui.select(value=state.on_move_mode,
                       options=[("none", "None (no gesture)"), ("server", "Server callables"),
-                               ("client", "Client string (move only)")],
-                      on_change=server_changed)
+                               ("client", "Client string (move only)")])
         with control("classes"):
-            ui.input(value=state.classes, placeholder="max-w-xl", on_change=server_changed)
+            ui.input(value=state.classes, placeholder="max-w-xl")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-week", on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-week")
         with control("style"):
-            ui.input(value=state.style, placeholder="max-width: 600px",
-                     on_change=server_changed)
+            ui.input(value=state.style, placeholder="max-width: 600px")
         with control("extra_attrs (one per line, key=value)"):
-            ui.textarea(value=state.extra_attrs, rows=2, placeholder="data-test=week",
-                        on_change=server_changed)
+            ui.textarea(value=state.extra_attrs, rows=2, placeholder="data-test=week")
         with control("visible"):
             ui.select(value=state.visible,
-                      options=[("on", "True (default)"), ("off", "False (skip render)")],
-                      on_change=server_changed)
+                      options=[("on", "True (default)"), ("off", "False (skip render)")])
     ui.divider()
     server_preview()
     ui.divider()
@@ -224,9 +216,9 @@ def agenda() -> None:
                            on_click=agenda_next)
     with ui.hstack(justify="between", align="center", wrap=True, gap="md"):
         ui.toggle_group(value=state.view, options=[(v, v) for v in VIEWS],
-                        size="sm", on_change=agenda_changed)
+                        size="sm")
         ui.toggle_group(value=state.calendars, options=CALENDARS, multiple=True,
-                        size="sm", on_change=agenda_changed)
+                        size="sm")
     ui.scheduler(events=events, date=shown, view=state.view, on_item_click=select_event)
 
 
@@ -254,6 +246,17 @@ def page() -> None:
             ui.scheduler(events=week_events(), date=TUESDAY, view="3days")
             ui.heading('view="day" — the phone', level=3)
             ui.scheduler(events=week_events(), date=TUESDAY, view="day")
+            ui.heading('resources= — the day, one column per person (resource= on each item)',
+                       level=3)
+            with ui.scheduler(date=TUESDAY, view="day", hours=(8, 12),
+                              resources=[("ana", "Ana"), ("ben", "Ben"), ("chloe", "Chloé")]):
+                for index, (who, title) in enumerate([("ana", "Boiler service"),
+                                                      ("ben", "Breakdown"),
+                                                      ("chloe", "Gas check"),
+                                                      ("ana", "Repair")]):
+                    start = at(1, "08:30") + dt.timedelta(minutes=75 * (index // 3) + 20 * index)
+                    ui.scheduler_item(key=f"crew-{index}", title=title, resource=who,
+                                      start=start, end=start + dt.timedelta(minutes=60))
             ui.heading('view="month" — chips in their day, bars across the week',
                        level=3)
             ui.scheduler(events=month_events(), date=MONDAY, view="month")
@@ -402,15 +405,12 @@ def page() -> None:
                 events=[lesson(0, "09:00", 55, "4e2", "C209", "violet"),
                         lesson(1, "10:15", 55, "3e1", "C209", "amber")],
                 date=MONDAY, hours=(8, 13),
-                on_item_click=client_log.log.push(ClientExpression("'select ' + $el.dataset.bzEvent")),
-                on_move=client_log.log.push(ClientExpression("'move ' + $event.target.value")),
-                on_resize=client_log.log.push(ClientExpression("'resize ' + $event.target.value")),
+                on_item_click=client_log.log.append("item_click"),
+                on_move=client_log.log.append("move"),
+                on_resize=client_log.log.append("resize"),
             )
             ui.text(
-                ClientExpression(
-                    "($bz.state.SchedulerClientEvents.default.log"
-                    " || []).join(String.fromCharCode(10)) || '(no events yet)'"
-                ),
+                client_log.log.join("\n", empty="(no events yet)"),
                 color="muted", size="sm", classes="font-mono whitespace-pre",
             )
             ui.divider()

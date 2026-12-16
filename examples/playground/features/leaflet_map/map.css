@@ -1,0 +1,7 @@
+/* map.css — the widget's own style, linked after leaflet.css. */
+.playground-map {
+  height: 22rem;
+  width: 100%;
+  border-radius: 0.5rem;
+  margin-bottom: 0.75rem;
+}

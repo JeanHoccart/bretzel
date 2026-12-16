@@ -161,8 +161,10 @@ def add_local_value_scope(
     sync = server_sync_marker(
         prop, enabled=component._value_server_backed(prop)
     )
+    # A value JSON cannot say (``Decimal``, ``UUID``, a ``date``) is the
+    # text the field shows: ``str``, as its ``value`` attribute renders it.
     input_attrs["bz-data"] = (
-        "{" + f"{prop}: {json.dumps(ssr_value)},{sync}" + "}"
+        "{" + f"{prop}: {json.dumps(ssr_value, default=str)},{sync}" + "}"
     )
     input_attrs["bz-model"] = prop
     return True

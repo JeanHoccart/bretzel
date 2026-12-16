@@ -166,6 +166,5 @@ def test_un_etat_que_personne_n_affiche_reste_muet() -> None:
 def test_la_gate_verrait_un_etat_de_page_diffuse(monkeypatch: pytest.MonkeyPatch) -> None:
     """Le versant qui mord : la portée ``page`` admise, l'état part."""
     module = sys.modules["bretzel.render.decorators.refreshable"]
-    monkeypatch.setattr(module, "SHARED_SCOPES",
-                        frozenset({"page", "session", "user", "app"}))
+    monkeypatch.setitem(module.AUDIENCES, "page", "everyone")
     assert state_qualname(Vue) in _sur_le_fil({Vue})

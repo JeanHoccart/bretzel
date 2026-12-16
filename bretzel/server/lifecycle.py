@@ -37,6 +37,7 @@ from bretzel.server.middleware.compression import CompressionMiddleware
 from bretzel.server.middleware.csrf import CSRFMiddleware
 from bretzel.server.middleware.host import HostMiddleware
 from bretzel.server.middleware.render_context import RenderContextMiddleware
+from bretzel.server.middleware.screen_hint import ScreenHintMiddleware
 from bretzel.server.middleware.security import SecurityHeadersMiddleware
 from bretzel.server.middleware.session import SessionMiddleware
 from bretzel.server.routing.actions import register_action_route
@@ -44,6 +45,7 @@ from bretzel.server.routing.api_docs import register_api_docs
 from bretzel.server.routing.datatable import register_datatable_export_route
 from bretzel.server.routing.downloads import register_download_routes
 from bretzel.server.routing.manifest import register_manifest_route
+from bretzel.server.routing.modules import register_library_route, register_module_route
 from bretzel.server.routing.pages import register_pages
 from bretzel.server.routing.realtime import register_realtime_route
 from bretzel.server.routing.sse import register_sse_route
@@ -147,7 +149,7 @@ async def bretzel_startup(app: Bretzel) -> None:
     # ``start`` is a no-op, RedisBroker subscribes + spins its listener.
     await app._sse_broker.start()
     _build_idempotency_store(app)
-    _register_routes(app)
+    _register_routes_once_per_start(app)
     _collect_zones(app)
     await _run_user_hooks(app, getattr(app, "_startup_hooks", []) or [])
     app._is_ready = True
@@ -380,6 +382,23 @@ def _collect_zones(app: Bretzel) -> None:
         app.zones.add(zone)
 
 
+def _register_routes_once_per_start(app: Bretzel) -> None:
+    """Register the framework's routes, in place of the last start's.
+
+    The same app starts again whenever a test client opens on it after
+    the last one closed (each ``Visitor`` test, a page that runs one):
+    without this, every start appended a full copy of the routes, and the
+    table grew for as long as the process lived. The routes the app added
+    itself (``@app.fastapi.get``) were there before any start: they stay.
+    """
+    router = app.fastapi.router
+    previous = {id(route) for route in app._startup_routes}
+    router.routes[:] = [route for route in router.routes if id(route) not in previous]
+    before = {id(route) for route in router.routes}
+    _register_routes(app)
+    app._startup_routes = [route for route in router.routes if id(route) not in before]
+
+
 def _register_routes(app: Bretzel) -> None:
     """Attach static / pages / actions routes to ``app.fastapi``."""
     runtime_js_path = (
@@ -434,6 +453,8 @@ def _register_routes(app: Bretzel) -> None:
         # Cache headers = assets axis, not diagnostics.
         dev=app.config.is_dev,
     )
+    register_module_route(app.fastapi)
+    register_library_route(app.fastapi, app)
     _mount_static_dir(app)
     register_pages(app.fastapi, app)
     _mount_login_doors(app)
@@ -464,6 +485,8 @@ def build_middleware_stack(app: Bretzel) -> None:
     Inbound flow (outermost → innermost):
 
     - ``CompressionMiddleware`` (gzip level 6; a stream builds no compressor).
+    - ``ScreenHintMiddleware`` (a phone's first page, with no ``bz_screen``
+      cookie yet, drawn for a phone from ``Sec-CH-UA-Mobile``).
     - Trusted hosts / CORS — Starlette stock, opt-in via config.
     - ``SessionMiddleware`` (mints / reads ``Bretzel_session``).
     - User middlewares (registration order, first registered outermost):
@@ -555,6 +578,11 @@ def build_middleware_stack(app: Bretzel) -> None:
             allow_methods=["*"],
             allow_headers=["*"],
         )
+
+    # A phone's first page drawn for a phone (``middleware/screen_hint.py``):
+    # outside every layer that reads the cookies, so all of them see the
+    # one it fills in.
+    app.fastapi.add_middleware(ScreenHintMiddleware)
 
     # CompressionMiddleware — the OUTERMOST framework layer, so it sees the final
     # body, after everything else has written.

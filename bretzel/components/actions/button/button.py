@@ -29,11 +29,11 @@ from collections.abc import Callable
 from typing import Any, ClassVar
 
 from bretzel.components.actions._wiring import (
-    anchor_tag,
     apply_loading_disabled,
     build_loading_spinner,
     finish_anchor,
     loading_leading_children,
+    refuse_type_on_a_link,
 )
 from bretzel.components.actions.button.theme import BUTTON_THEME
 from bretzel.components.base import Component, reactive_prop
@@ -52,6 +52,8 @@ class Button(Component):
     THEME: ClassVar[dict[str, Any]] = BUTTON_THEME
     THEME_KEY: ClassVar[str] = "button"
     DEFAULT_TAG: ClassVar[str] = "button"
+    #: ``href=`` makes it an ``<a>`` (the socle switches it).
+    HREF_MAKES_A_LINK: ClassVar[bool] = True
     IS_CONTAINER: ClassVar[bool] = False
     NAMED_SLOTS: ClassVar[tuple[str, ...]] = ("icon_left", "icon_right")
     ICON_SLOTS: ClassVar[tuple[str, ...]] = ("icon_left", "icon_right")
@@ -125,8 +127,7 @@ class Button(Component):
         self._label = label
         self._external = external
 
-        anchor_tag(self, href=href, on_click=on_click, type=type,
-                   kwargs=kwargs, name="button")
+        refuse_type_on_a_link(href=href, type=type, name="button")
 
         # Build the spinner eagerly here (not in render()) : Spinner's ctor
         # needs a live render context for ID allocation, and render() may run

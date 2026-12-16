@@ -400,7 +400,7 @@ SIDEBAR_ITEM_THEME: dict[str, Any] = {
             # which tightens the rhythm without touching the padding and
             # keeps a correct touch target.
             "group/row relative flex flex-row items-center gap-2 w-full "
-            "shrink-0 px-2 py-2 rounded-box cursor-pointer text-sm "
+            "shrink-0 px-2 py-2.5 rounded-box cursor-pointer text-sm "
             # Desktop collapse : turn the row into a FIXED ``w-10 h-10``
             # square, centered in the 64px rail via ``mx-auto`` (the rail
             # inner box is 48px, so 4px gutters), with ``p-0`` so the
@@ -433,12 +433,9 @@ SIDEBAR_ITEM_THEME: dict[str, Any] = {
             "outline-none text-muted "
             # The focus ring is drawn INSIDE the row. An outer ring with an
             # offset left the row by 4 px and covered its neighbours, which
-            # sit 1.5 px away. Inside a solid active row the ``--bz-focus``
-            # ring would vanish (the same hue on itself), so there it takes
-            # the colour written ON the fill.
+            # sit 1.5 px away.
             "focus-visible:ring-2 focus-visible:ring-inset "
             "focus-visible:ring-(--bz-focus) "
-            "data-[active=true]:focus-visible:ring-(--bz-on-solid) "
             # Hover bump aligned with Button's ghost variant (/10
             # rather than /5) so the row clearly responds to pointer.
             "data-[active=false]:hover:bg-hover "
@@ -470,9 +467,12 @@ SIDEBAR_ITEM_THEME: dict[str, Any] = {
         # grey on the active item. The variant raises the specificity to
         # (0,2,0): the verdict does not depend on any order.
         # Guarded by `tests/consistency/test_active_layer_outranks_root.py`.
+        # A tint of the colour and its text, as the navbar's: the page's
+        # one solid fill stays its primary button, and a menu does not
+        # outshout the content it leads to.
         "active": (
-            "bg-(--bz-solid) data-[active=true]:text-(--bz-on-solid) font-medium "
-            "data-[active=true]:hover:bg-(--bz-solid-hover)"
+            "bg-(--bz-bg) data-[active=true]:text-(--bz-text) font-medium "
+            "data-[active=true]:hover:bg-(--bz-bg-hover)"
         ),
         # Icon slot — fixed 1.25rem square, sits before the label.
         "icon": (
@@ -581,7 +581,7 @@ SIDEBAR_FOOTER_THEME: dict[str, Any] = {
             # The enter fade. The three classes go together and none
             # serves alone — the why is in a single copy in
             # ``overlay/dropdown/theme.py``.
-            "shadow-lg "
+            "shadow-md "
             "transition-opacity duration-150 "
             "starting:opacity-0"
         ),

@@ -24,6 +24,7 @@ under any ASGI server :
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from typing import Any, Literal
@@ -32,6 +33,7 @@ from fastapi import FastAPI
 
 from bretzel.core import base_path
 from bretzel.render import RefreshableHandle, RowMemo, ZoneMaps, ZoneNesting, ZoneRegistry
+from bretzel.render.libraries import Vendor, app_vendor
 from bretzel.runtime import PUBLIC_ASSET_ROUTES
 from bretzel.server.config import BretzelConfig
 from bretzel.server.decorators.identity import MARK_DOOR, MARK_SOURCE
@@ -84,6 +86,7 @@ class Bretzel:
         mobile_breakpoint: int = 768,
         base_path: str = "",
         nav_progress: bool = True,
+        offline_indicator: bool = True,
         pwa: Any = None,
         lang: str = "en",
         languages: Sequence[str] = (),
@@ -119,6 +122,7 @@ class Bretzel:
             "mobile_breakpoint": mobile_breakpoint,
             "base_path": base_path,
             "nav_progress": nav_progress,
+            "offline_indicator": offline_indicator,
             "pwa": pwa,
             "lang": lang,
             "languages": tuple(languages),
@@ -246,6 +250,9 @@ class Bretzel:
         # it is deferred to ``__call__`` so the user module can declare
         # its ``@app.middleware`` after building the application.
         self._middleware_stack_built = False
+        # What the last start registered, taken out by the next one
+        # (``lifecycle._register_routes_once_per_start``).
+        self._startup_routes: list[Any] = []
 
         # Exception handlers have the SAME constraint as middlewares :
         # Starlette's ``ExceptionMiddleware`` snapshots
@@ -270,10 +277,10 @@ class Bretzel:
         ``__init__`` froze it before the decorator could exist — cf. the
         comment there.
 
-        ⚠️ **Vendoring happens BEFORE the stack**, and the order is the
+        ⚠️ **Fetching happens BEFORE the stack**, and the order is the
         subject: the content security policy is computed in
         ``build_middleware_stack``, from what the shell will ACTUALLY
-        load (``vendor.url_for``). Vendoring afterwards means publishing
+        load (``third_party.url_for``). Fetching afterwards means publishing
         a policy that allows the CDNs while the pages serve local routes
         — two truths for one page.
         """
@@ -286,7 +293,7 @@ class Bretzel:
         try:
             if not self._middleware_stack_built:
                 self._middleware_stack_built = True
-                await self._vendor_third_party()
+                await self._fetch_third_party()
                 build_middleware_stack(self)
             if base and scope["type"] in ("http", "websocket"):
                 scope = base_path.strip(scope, base)
@@ -295,17 +302,17 @@ class Bretzel:
             if token is not None:
                 base_path.deactivate(token)
 
-    async def _vendor_third_party(self) -> None:
+    async def _fetch_third_party(self) -> None:
         """In dev, serve the third-party scripts from your own host.
 
         A Bretzel page loads four scripts that do not come from us (htmx,
         idiomorph, the iconify component, the dev CSS compiler) and
-        fetches its glyphs from three Iconify hosts. As long as vendoring
+        fetches its glyphs from three Iconify hosts. As long as fetching
         happened ONLY on explicit command, the CDN fallback was the rule
         for anyone unaware the command exists.
 
         ⚠️ **Dev only.** In production the three scripts ship in the
-        wheel (``bretzel/render/_vendor/``, since 0.1.0a3), so nothing is
+        wheel (``bretzel/render/_third_party/``, since 0.1.0a3), so nothing is
         downloaded at startup; a missing one means a broken install and
         is only ANNOUNCED. Going out to the network when a production
         server starts would be a surprise.
@@ -318,11 +325,11 @@ class Bretzel:
             # Not downloaded, but not silent either: a production page
             # that quietly depends on three third-party hosts is exactly
             # what the command exists to avoid, and nothing else says so.
-            from bretzel.render import vendored_assets, vendored_is_available
+            from bretzel.render import third_party_is_local, third_party_scripts
 
             missing = [
-                a.filename for a in vendored_assets()
-                if not vendored_is_available(a)
+                a.filename for a in third_party_scripts()
+                if not third_party_is_local(a)
             ]
             if missing:
                 print(
@@ -330,17 +337,17 @@ class Bretzel:
                     "installed package — the pages will load them from their "
                     "CDNs.\n"
                     "[bretzel]       reinstall bretzel, or run "
-                    "``bretzel vendor`` in the app's working directory."
+                    "``python -m bretzel.render.third_party`` in the app's working directory."
                 )
             return
         from bretzel.core import call_without_blocking
-        from bretzel.render import ensure_vendored
+        from bretzel.render import ensure_third_party
 
         try:
-            await call_without_blocking(ensure_vendored)
+            await call_without_blocking(ensure_third_party)
         except Exception as exc:
             # ⚠️ **Deliberately broad, and that is the point.**
-            # ``ensure_vendored`` already catches per FILE; what remains
+            # ``ensure_third_party`` already catches per FILE; what remains
             # is what it raises — a non-writable cache, a full disk, a
             # ``.bretzel/`` belonging to another user. Without this
             # guard, an app refuses to start because a CONVENIENCE cache
@@ -348,7 +355,7 @@ class Bretzel:
             # by ``test_a_failure_never_stops_the_app`` before anyone
             # saw it.
             print(
-                f"[bretzel] vendoring impossible ({exc}) — the pages "
+                f"[bretzel] third-party fetch impossible ({exc}) — the pages "
                 f"will load their scripts from their CDNs"
             )
 
@@ -461,6 +468,7 @@ class Bretzel:
         from types import ModuleType
 
         self._refuse_once_started("app.include()")
+        self.__dict__.pop("libraries", None)  # new pages may find a vendor/
         for target in targets:
             if isinstance(target, str):
                 resolved = _sys.modules.get(target)
@@ -597,6 +605,15 @@ class Bretzel:
         mounted surface without touching the private registries.
         """
         return (*self._pages, *self._error_handlers.values())
+
+    @functools.cached_property
+    def libraries(self) -> Vendor | None:
+        """The app's JavaScript libraries: the ``vendor/`` its pages find
+        going up from their files (:mod:`bretzel.render.libraries`), read
+        once and checked against its manifest; ``None`` when there is none.
+        Raises :class:`~bretzel.render.libraries.VendorError` on a folder
+        that does not match it — at startup, which reads it."""
+        return app_vendor(self.routables)
 
     # ── Server-side decorators ───────────────────────────────────────────
     #

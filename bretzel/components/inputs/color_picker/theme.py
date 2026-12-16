@@ -22,7 +22,7 @@ COLOR_PICKER_THEME: dict[str, Any] = {
         "root": "bz-color-picker relative flex flex-col w-full",
         "input_frame": (
             "flex items-center gap-2 w-full rounded-field border-(length:--bz-stroke) "
-            "border-line bg-interface transition-colors "
+            "border-line-strong bg-surface transition-colors "
             "focus-within:border-(--bz-solid) "
             "focus-within:ring-2 focus-within:ring-(--bz-focus-soft) "
             "focus-within:ring-offset-2 focus-within:ring-offset-background "
@@ -68,7 +68,7 @@ COLOR_PICKER_THEME: dict[str, Any] = {
         "button_icon": "inline-flex shrink-0 text-current",
         "panel": (
             "absolute z-50 mt-1 rounded-box border-(length:--bz-stroke) border-line "
-            "bg-surface shadow-lg p-3 w-max max-w-[min(20rem,100vw-2rem)] "
+            "bg-surface shadow-md p-3 w-max max-w-[min(20rem,100vw-2rem)] "
             # The enter fade, FIELD cadence (75 ms, half the menus').
             # Mechanism of the three classes: a single copy, in
             # ``overlay/dropdown/theme.py``.

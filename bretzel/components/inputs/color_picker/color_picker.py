@@ -141,6 +141,7 @@ class ColorPicker(ValueCommands, FocusCommands, Component):
     # Where ``autofocus=`` / ``.focus()`` land. NOT ``"input"``: the first
     # ``<input>`` is the HIDDEN carrier, where ``.focus()`` does nothing.
     FOCUS_TARGET: ClassVar[tuple[str, ...] | None] = ("input:not([type=hidden])",)
+    OWN_NAME: ClassVar[str] = "color_picker.label"
     EVENTS: ClassVar[tuple[str, ...]] = ("change", "focus", "blur")
 
     name: str | None = reactive_prop(default=None, emit_attr=False)
@@ -309,7 +310,7 @@ class ColorPicker(ValueCommands, FocusCommands, Component):
             **typed_field_attrs(val, normalise_to_hex_js, lambda v: v),
             "autocomplete": "off",
             "spellcheck": "false",
-            "aria-label": text("color_picker.label"),
+            "aria-label": text(self.OWN_NAME),
         }
         if disabled:
             field_attrs["disabled"] = True

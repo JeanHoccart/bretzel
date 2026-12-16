@@ -24,7 +24,7 @@ want to see working. The event cards, for their part, use items with no
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
+from bretzel.state import ClientState, PageState, field
 
 from examples.playground.features.inspection import control, emitted_html_block
 
@@ -101,13 +101,6 @@ def clear_log() -> None:
     BottomBarEvents().log = []
 
 
-def server_changed(state: BottomBarPlayground) -> None:
-    # A typed param → the dispatcher hydrates the changed control's
-    # value into ``state`` (coerced + persisted). The panel reads that
-    # state, so it re-renders on its own.
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -173,53 +166,42 @@ def server_panel() -> None:
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("item : color (tuile active)"):
             ui.select(value=state.item_color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("item : icon (tuile active)"):
             ui.input(value=state.item_icon,
-                     placeholder='bell / heart / (empty = no icon)',
-                     on_change=server_changed)
+                     placeholder='bell / heart / (empty = no icon)')
         with control("item : badge (tuile active)"):
             ui.input(value=state.item_badge,
-                     placeholder='3 / 99+ / (empty = no badge)',
-                     on_change=server_changed)
+                     placeholder='3 / 99+ / (empty = no badge)')
         with control("item : disabled (tuile active)"):
-            ui.switch(checked=state.item_disabled, on_change=server_changed)
+            ui.switch(checked=state.item_disabled)
         with control('item: active — the resolution mode'):
             ui.select(value=state.active_mode,
                       options=[("auto", 'None — derived from the URL'),
                                ("true", 'True — forced active'),
-                               ("false", 'False — forced inactive')],
-                      on_change=server_changed)
+                               ("false", 'False — forced inactive')])
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!bg-primary/5",
-                     on_change=server_changed)
+                     placeholder="!bg-primary/5")
         with control("id"):
             ui.input(value=state.custom_id,
-                     placeholder="my-tab-bar",
-                     on_change=server_changed)
+                     placeholder="my-tab-bar")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Main navigation",
-                     on_change=server_changed)
+                     placeholder="Main navigation")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="border-top-width: 3px",
-                     on_change=server_changed)
+                     placeholder="border-top-width: 3px")
         with control('extra_attrs (one per line, key=value)'):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=tabbar",
-                        on_change=server_changed)
+                        placeholder="data-test=tabbar")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Navigation",
-                     on_change=server_changed)
+                     placeholder="Navigation")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 
@@ -694,13 +676,13 @@ def page() -> None:
                         with ui.bottom_bar():
                             ui.bottom_bar_item(
                                 "Home", icon="home",
-                                on_click=cevents.log.push("Home"))
+                                on_click=cevents.log.append("Home"))
                             ui.bottom_bar_item(
                                 "Search", icon="search",
-                                on_click=cevents.log.push("Search"))
+                                on_click=cevents.log.append("Search"))
                             ui.bottom_bar_item(
                                 "Profile", icon="user",
-                                on_click=cevents.log.push("Profile"))
+                                on_click=cevents.log.append("Profile"))
 
                     ui.divider()
 
@@ -710,10 +692,7 @@ def page() -> None:
                         ui.button("Clear", variant="ghost", size="xs",
                                   on_click=cevents.log.clear())
 
-                    log_text = ClientExpression(
-                        '($bz.state.BottomBarClientEvents.default.log'
-                        ' || []).join("\\n") || "(no events yet)"'
-                    )
+                    log_text = cevents.log.join("\n", empty="(no events yet)")
                     ui.text(log_text,
                             color="muted", size="sm",
                             classes="font-mono whitespace-pre")
@@ -725,7 +704,7 @@ def page() -> None:
                     with preview:
                         ui.bottom_bar_item(
                             "Home", icon="home",
-                            on_click=cevents.log.push("Home"))
+                            on_click=cevents.log.append("Home"))
                     emitted_html_block(
                         'Emitted HTML — ``bz-on:click`` carries the '
                             'client expression as is, no ``hx-post`` at all.',

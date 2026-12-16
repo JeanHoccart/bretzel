@@ -79,6 +79,10 @@ class TestWhatItSays:
         out = html("Une réponse", variant="plain")
         assert "rounded-box" not in out and "Une réponse" in out
 
+    def test_plain_takes_the_whole_width(self) -> None:
+        assert 'data-plain=""' in html("x", variant="plain")
+        assert "not-data-plain:data-[side=start]:pe-[15%]" in html("x")
+
     def test_what_someone_wrote_is_never_read_as_code(self) -> None:
         out = html("a && b == c", author="x && y")
         assert "a &amp;&amp; b == c" in out and "bz-text" not in out
@@ -105,6 +109,12 @@ class TestWhereItStands:
         out = html("Looking", writing=True)
         assert 'role="status"' in out and 'aria-live="polite"' in out
         assert "aria-live" not in html("Done")
+
+    def test_writing_says_what_is_being_done(self) -> None:
+        out = html("Looking", writing="Reading the report…", key="m1")
+        assert 'aria-label="Reading the report…"' in out and ">Reading the report…</span>" in out
+        assert 'data-bz-writing=""' in out and 'id="' in out, "the runtime follows it by its id"
+        assert "data-bz-writing" not in html("Done")
 
     def test_bound_text_is_plain_and_follows_its_field(self) -> None:
         out = html(bound("text", "Bonj"), markdown=True, writing=bound("busy", True))

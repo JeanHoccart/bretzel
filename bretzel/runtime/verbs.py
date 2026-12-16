@@ -66,7 +66,7 @@ import json
 from collections.abc import Sequence
 from typing import Any
 
-from bretzel.state.scopes.client import ClientBinding
+from bretzel.state.scopes.client import ClientAction, ClientBinding
 
 __all__ = ["copy", "fullscreen", "print_page", "share", "vibrate"]
 
@@ -95,22 +95,22 @@ def _as_client_source(value: Any) -> str:
     return json.dumps(value)
 
 
-def copy(value: Any) -> str:
+def copy(value: Any) -> ClientAction:
     """Copy ``value`` to the clipboard when the action runs.
 
     The TEXT as is — « /etc/hosts » stays « /etc/hosts ». For a link to a
     page of the app, use :func:`share`: it resolves a relative address
     against the page, and copies it where no native share sheet exists.
     """
-    return f"$bz.verbs.copy({_as_client_source(value)})"
+    return ClientAction(f"$bz.verbs.copy({_as_client_source(value)})")
 
 
-def print_page() -> str:
+def print_page() -> ClientAction:
     """Open the browser print dialog when the action runs."""
-    return "window.print()"
+    return ClientAction("window.print()")
 
 
-def fullscreen(target: Any = None) -> str:
+def fullscreen(target: Any = None) -> ClientAction:
     """Enter fullscreen mode when the action runs."""
     if target is None:
         node = "document.documentElement"
@@ -127,7 +127,7 @@ def fullscreen(target: Any = None) -> str:
     # ``?.``: a browser without fullscreen must not raise inside an
     # ``on_click``, where nobody catches. And the ``catch`` covers the
     # refusal — the user may say no, that is not an app error.
-    return (
+    return ClientAction(
         f"({node}.requestFullscreen && "
         f"{node}.requestFullscreen().catch(() => {{}}))"
     )
@@ -135,7 +135,7 @@ def fullscreen(target: Any = None) -> str:
 
 def share(
     url: Any = None, *, title: Any = None, text: Any = None
-) -> str:
+) -> ClientAction:
     """Open the native share sheet, or copy the URL when sharing is unavailable.
 
     A relative ``url`` (``"/partage/x"``) is resolved against the page in
@@ -146,9 +146,9 @@ def share(
         if value is not None:
             charge[key] = _as_client_source(value)
     body = ", ".join(f"{c}: {v}" for c, v in charge.items())
-    return f"$bz.verbs.share({{{body}}})"
+    return ClientAction(f"$bz.verbs.share({{{body}}})")
 
 
-def vibrate(pattern: int | Sequence[int] = 50) -> str:
+def vibrate(pattern: int | Sequence[int] = 50) -> ClientAction:
     """Vibrate the device when the action runs."""
-    return f"$bz.verbs.vibrate({json.dumps(list(pattern) if not isinstance(pattern, int) else pattern)})"
+    return ClientAction(f"$bz.verbs.vibrate({json.dumps(list(pattern) if not isinstance(pattern, int) else pattern)})")

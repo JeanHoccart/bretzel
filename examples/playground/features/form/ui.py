@@ -11,9 +11,6 @@ added in Tasks 2-4 of the redesign plan.
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression
-
-
 from examples.playground.features.form.logic import (
     account_submit,
     clear_log,
@@ -34,7 +31,11 @@ from examples.playground.features.form.state import (
     ProfileForm,
     SignupForm,
 )
-from examples.playground.features.inspection import control, emitted_html_block
+from examples.playground.features.inspection import (
+    client_handler,
+    control,
+    emitted_html_block,
+)
 
 
 def parse_extra_attrs(blob: str) -> dict:
@@ -46,9 +47,6 @@ def parse_extra_attrs(blob: str) -> dict:
         key, _, value = line.partition("=")
         result[key.strip()] = value.strip()
     return result
-
-
-_CLIENT_SUBMIT_EXPR = "$event.preventDefault(); this.classList.toggle('ring-4')"
 
 
 def build_preview(state: FormPlayground) -> dict:
@@ -72,9 +70,9 @@ def build_preview(state: FormPlayground) -> dict:
     if state.on_submit_mode == "server":
         kwargs["on_submit"] = submitted
     elif state.on_submit_mode == "client":
-        kwargs["on_submit"] = _CLIENT_SUBMIT_EXPR
+        kwargs["on_submit"] = client_handler()
     elif state.on_submit_mode == "both":
-        kwargs["on_submit"] = [submitted, _CLIENT_SUBMIT_EXPR]
+        kwargs["on_submit"] = [submitted, client_handler()]
     return kwargs
 
 
@@ -88,36 +86,28 @@ def server_panel() -> None:
     # here ; absent is not.
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("classes"):
-            ui.input(value=state.classes, placeholder="!max-w-sm",
-                     on_change=server_changed)
+            ui.input(value=state.classes, placeholder="!max-w-sm")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-form",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-form")
         with control("aria-label"):
-            ui.input(value=state.aria_label, placeholder="Contact form",
-                     on_change=server_changed)
+            ui.input(value=state.aria_label, placeholder="Contact form")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="background: rebeccapurple",
-                     on_change=server_changed)
+                     placeholder="background: rebeccapurple")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=contact",
-                        on_change=server_changed)
+                        placeholder="data-test=contact")
         with control("tooltip"):
-            ui.input(value=state.tooltip, placeholder="Submit to save",
-                     on_change=server_changed)
+            ui.input(value=state.tooltip, placeholder="Submit to save")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
         with control("on_submit mode"):
             ui.select(value=state.on_submit_mode,
                       options=[("server", "Server callable"),
                                ("client", "Client string"),
-                               ("both", "Both (list)")],
-                      on_change=server_changed)
+                               ("both", "Both (list)")])
 
     ui.divider()
 
@@ -135,12 +125,6 @@ def server_panel() -> None:
         "Emitted HTML",
         serialize_html(ui.form(**kwargs)),
     )
-
-
-def server_changed(state: FormPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
 
 
 @refreshable
@@ -770,14 +754,10 @@ def page() -> None:
                         color="muted", size="sm",
                     )
                     cevents = FormClientEvents()
-                    # Prefix with preventDefault() — a client-string
-                    # on_submit= doesn't stop the native submission on
-                    # its own (unlike a server handler, which routes
-                    # through hx-post and never touches the native
-                    # action), so without it this would navigate away.
-                    _submit_expr = ("$event.preventDefault(); "
-                                    + cevents.log.push("submit"))
-                    with ui.form(on_submit=_submit_expr):
+                    # A client action alone: the form stops the native
+                    # submission itself (``form.py``), so the page stays.
+                    submit_action = cevents.log.append("submit")
+                    with ui.form(on_submit=submit_action):
                         with ui.hstack(align="end", gap="sm"):
                             with ui.form_field(label="Anything"):
                                 ui.input(placeholder="Type something…")
@@ -792,10 +772,7 @@ def page() -> None:
                         ui.button("Clear", variant="ghost", size="xs",
                                   on_click=cevents.log.clear())
 
-                    log_text = ClientExpression(
-                        '($bz.state.FormClientEvents.default.log'
-                        ' || []).join("\\n") || "(no events yet)"'
-                    )
+                    log_text = cevents.log.join("\n", empty="(no events yet)")
                     ui.text(log_text,
                             color="muted", size="sm",
                             classes="font-mono whitespace-pre")
@@ -805,7 +782,7 @@ def page() -> None:
                     emitted_html_block(
                         "Emitted HTML — client expression pushes the "
                         "event name onto the bound list, zero "
-                        "round-trip. preventDefault() is part of the "
-                        "expression, not implicit.",
-                        serialize_html(ui.form(on_submit=_submit_expr)),
+                        "round-trip. The form adds preventDefault() "
+                        "itself: a gesture in the page never leaves.",
+                        serialize_html(ui.form(on_submit=submit_action)),
                     )

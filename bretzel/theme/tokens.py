@@ -72,8 +72,13 @@ WASH_COLOR_NAMES: Final[tuple[str, ...]] = (
 WASH_STEPS: Final[dict[str, str]] = {
     "wash": "--bz-bg", "wash-hover": "--bz-bg-hover", "edge": "--bz-border", "ring": "--bz-focus",
 }
+#: The named step NO bridge carries: a highlight behind a run of text
+#: (``bg-warning-mark``, ``ui.mark``) — as much of the colour as the
+#: line's ink keeps readable on it, measured per mode
+#: (``bridges.step_percentages``, ``pct_mark``).
+MARK_STEP: Final[str] = "mark"
 GENERATED_COLOR_NAMES: Final[tuple[str, ...]] = NEUTRAL_STEP_NAMES + tuple(
-    f"{color}-{suffix}" for color in WASH_COLOR_NAMES for suffix in WASH_STEPS
+    f"{color}-{suffix}" for color in WASH_COLOR_NAMES for suffix in (*WASH_STEPS, MARK_STEP)
 )
 
 

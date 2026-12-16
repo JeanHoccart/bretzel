@@ -20,7 +20,7 @@ from bretzel.components.base.testing import render_isolated
 from bretzel.components.overlay.tooltip import Tooltip
 from bretzel.components.overlay.tooltip.tooltip import tooltip_host
 from bretzel.core.serialize import serialize
-from bretzel.state import ClientExpression
+from bretzel.state.scopes.client import ClientExpression
 from bretzel.theme import Theme
 
 
@@ -82,6 +82,50 @@ class TestStructure:
         assert out.index("<button") < tpl, "the trigger fell into the template"
 
 
+class TestAnchorElement:
+    """The wrapper is a ``<span>`` when its trigger may sit in a line of
+    text, a ``<div>`` otherwise: a block inside a ``<p>`` is invalid."""
+
+    def _wrapper_tag(self, build, **kwargs) -> str:
+        with render_isolated():
+            with Tooltip("Hi", **kwargs) as t:
+                build()
+            return t.render().tag
+
+    def test_an_inline_trigger_gets_an_inline_anchor(self) -> None:
+        from bretzel.components.primitives.text import Text
+
+        assert self._wrapper_tag(lambda: Text("word")) == "span"
+        assert self._wrapper_tag(lambda: Button("X")) == "span"
+
+    def test_a_block_trigger_keeps_a_div(self) -> None:
+        from bretzel.components.layout.stack import VStack
+
+        assert self._wrapper_tag(VStack) == "div"
+
+    def test_a_link_holding_a_block_is_no_longer_in_a_line(self) -> None:
+        from bretzel.components.layout.card.card import Card
+        from bretzel.components.layout.stack import VStack
+
+        def card() -> None:
+            with Card(href="/x"):
+                VStack()
+
+        assert self._wrapper_tag(card) == "div"
+
+    def test_the_callers_tag_wins(self) -> None:
+        from bretzel.components.primitives.text import Text
+
+        assert self._wrapper_tag(lambda: Text("word"), tag="div") == "div"
+
+    def test_the_universal_kwarg_follows_its_trigger(self) -> None:
+        from bretzel.components.primitives.text import Text
+
+        with render_isolated():
+            assert Text("word", tooltip="Hi").render().tag == "span"
+            assert Text("para", tag="p", tooltip="Hi").render().tag == "div"
+
+
 class TestDisabled:
     """``disabled`` is read at HOVER time by the runtime, with ``$el`` =
     the trigger — never frozen at mount (the bug of 2026-07, when it rode
@@ -100,7 +144,7 @@ class TestDisabled:
 
     def test_a_plain_string_is_refused_with_the_remedy(self) -> None:
         """A string is data (2026-11-07): the last prop where it was code."""
-        with pytest.raises(ComponentUsageError, match="ClientExpression"):
+        with pytest.raises(ComponentUsageError, match="binding of a ClientState field"):
             _tip(disabled="window.innerWidth <= 600")
 
 

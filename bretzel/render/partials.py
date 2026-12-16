@@ -285,6 +285,8 @@ async def render_zones(
         # (``render/zone_diff.py``, "A zone inside a zone").
         presented = ctx.zone_hashes
         if held == printed.digest and not stale and not drifted(printed.zones, h.id, presented):
+            if debug:
+                _warn_idle(h, ctx.changed_fields)
             bases[h.id] = held
             continue
         shown = as_shown(known, h.id, presented, maps) if known else None
@@ -501,6 +503,50 @@ def _warn_slid(handle: RefreshableHandle,
             "text) now follows the rank, not the item. Iterate with "
             "ui.each(items, key=...).",
             RuntimeWarning, stacklevel=2)
+
+
+def _warn_idle(handle: RefreshableHandle, changes: dict[type, set[str]]) -> None:
+    """``debug``: say when an action re-rendered a zone for nothing.
+
+    The zone read a field that moved, so it was rendered again — and the
+    browser's copy was already right. The render was paid for nothing,
+    and a list of fifty rows redrawn so can cost most of a click. Named
+    with the line
+    that read the field (:attr:`RefreshableHandle.sites`), since that line
+    is what to move. A zone redrawn by ``refresh()`` or whose reads this
+    process has not learned says nothing: no field explains it. One
+    warning per zone and fields, and Python shows the same text once."""
+    reads = handle.reads or {}
+    moved = sorted(
+        (cls, name) for cls, names in changes.items() if cls in reads
+        for name in (names & reads[cls] if names else reads[cls]))
+    if not moved:
+        return
+    fields = ", ".join(f"{cls.__name__}.{name}" for cls, name in moved)
+    where = "; ".join(filter(None, (_read_at(handle.sites, cls, name)
+                                    for cls, name in moved)))
+    warnings.warn(
+        f"zone {handle.zone_qualname} was rendered again for nothing: {fields} moved, "
+        f"what it shows did not. {f'It reads {where}. ' if where else ''}"
+        "Move what reads it into a zone of its own around the part it changes, "
+        "or stop reading it here.",
+        RuntimeWarning, stacklevel=2)
+
+
+def _read_at(sites: dict[tuple[type, str | None], str], cls: type,
+             name: str) -> str | None:
+    """Where a zone read ``cls.name``: the line that read the field, else
+    where it took the class without reading it field by field — every
+    field counts as read then (``_what_was_read``). ``None``: no line
+    known."""
+    site = sites.get((cls, name))
+    if site is not None:
+        return f"{cls.__name__}.{name} at {site}"
+    site = sites.get((cls, None))
+    if site is None:
+        return None
+    return (f"{cls.__name__} whole at {site} (a bulk read, or the state "
+            "obtained there without reading a field: every field counts)")
 
 
 def _holds_client_state(node: Node) -> bool:

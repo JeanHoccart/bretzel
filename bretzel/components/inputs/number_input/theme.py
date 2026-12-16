@@ -29,7 +29,7 @@ NUMBER_INPUT_THEME: dict[str, Any] = {
         # shell itself).
         "shell": (
             "flex items-stretch w-full rounded-field border-(length:--bz-stroke) "
-            "border-line bg-interface text-text "
+            "border-line-strong bg-surface text-text "
             "transition duration-200 "
             "focus-within:border-(--bz-solid) "
             "focus-within:ring-2 focus-within:ring-(--bz-focus-soft) "

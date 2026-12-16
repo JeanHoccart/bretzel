@@ -12,10 +12,12 @@ the loading mutex (Spinner ↔ Icon).
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
-
-from examples.playground.features.inspection import control, emitted_html_block
-
+from bretzel.state import ClientState, PageState, field
+from examples.playground.features.inspection import (
+    client_handler,
+    control,
+    emitted_html_block,
+)
 
 PATH = "/icon-button"
 
@@ -81,17 +83,8 @@ def clear_log() -> None:
     state.log = []
 
 
-def server_changed(state: IconButtonPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 def playground_click_handler() -> None:
     log("playground-server-click")
-
-
-_CLIENT_CLICK_EXPR = "this.classList.toggle('ring-4')"
 
 
 def parse_extra_attrs(blob: str) -> dict:
@@ -133,10 +126,10 @@ def build_preview(state: IconButtonPlayground):
     if state.on_click_mode == "server":
         kwargs["on_click"] = playground_click_handler
     elif state.on_click_mode == "client":
-        kwargs["on_click"] = _CLIENT_CLICK_EXPR
+        kwargs["on_click"] = client_handler()
     elif state.on_click_mode == "both":
         kwargs["on_click"] = [playground_click_handler,
-                              _CLIENT_CLICK_EXPR]
+                              client_handler()]
     return ui.icon_button(state.icon or "save", **kwargs)
 
 
@@ -146,63 +139,50 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("icon"):
-            ui.input(value=state.icon, placeholder="save",
-                     on_change=server_changed)
+            ui.input(value=state.icon, placeholder="save")
         with control("variant"):
             ui.select(value=state.variant,
-                      options=[(v, v) for v in VARIANTS],
-                      on_change=server_changed)
+                      options=[(v, v) for v in VARIANTS])
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("type"):
             ui.select(value=state.type,
-                      options=[(t, t) for t in TYPES],
-                      on_change=server_changed)
+                      options=[(t, t) for t in TYPES])
         with control("disabled"):
-            ui.switch(checked=state.disabled, on_change=server_changed)
+            ui.switch(checked=state.disabled)
         with control("loading"):
-            ui.switch(checked=state.loading, on_change=server_changed)
+            ui.switch(checked=state.loading)
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!rounded-full",
-                     on_change=server_changed)
+                     placeholder="!rounded-full")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-icon-button",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-icon-button")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Save document",
-                     on_change=server_changed)
+                     placeholder="Save document")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="transform: rotate(15deg)",
-                     on_change=server_changed)
+                     placeholder="transform: rotate(15deg)")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=icon-btn",
-                        on_change=server_changed)
+                        placeholder="data-test=icon-btn")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Save",
-                     on_change=server_changed)
+                     placeholder="Save")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
         with control("on_click mode"):
             ui.select(value=state.on_click_mode,
                       options=[("none", "None (no handler)"),
                                ("server", "Server callable"),
                                ("client", "Client string"),
-                               ("both", "Both (list)")],
-                      on_change=server_changed)
+                               ("both", "Both (list)")])
 
     ui.divider()
 
@@ -546,31 +526,31 @@ def page() -> None:
                         ui.icon_button(
                             "mouse-pointer-click",
                             variant="outline",
-                            on_click=cevents.log.push("click"),
+                            on_click=cevents.log.append("click"),
                             aria_label="click",
                         )
                         ui.icon_button(
                             "focus",
                             variant="outline",
-                            on_focus=cevents.log.push("focus"),
+                            on_focus=cevents.log.append("focus"),
                             aria_label="focus",
                         )
                         ui.icon_button(
                             "eye-off",
                             variant="outline",
-                            on_blur=cevents.log.push("blur"),
+                            on_blur=cevents.log.append("blur"),
                             aria_label="blur",
                         )
                         ui.icon_button(
                             "mouse",
                             variant="outline",
-                            on_mouseenter=cevents.log.push("mouseenter"),
+                            on_mouseenter=cevents.log.append("mouseenter"),
                             aria_label="mouseenter",
                         )
                         ui.icon_button(
                             "mouse-off",
                             variant="outline",
-                            on_mouseleave=cevents.log.push("mouseleave"),
+                            on_mouseleave=cevents.log.append("mouseleave"),
                             aria_label="mouseleave",
                         )
 
@@ -582,10 +562,7 @@ def page() -> None:
                         ui.button("Clear", variant="ghost", size="xs",
                                   on_click=cevents.log.clear())
 
-                    log_text = ClientExpression(
-                        '($bz.state.IconButtonClientEvents.default.log'
-                        ' || []).join("\\n") || "(no events yet)"'
-                    )
+                    log_text = cevents.log.join("\n", empty="(no events yet)")
                     ui.text(log_text,
                             color="muted", size="sm",
                             classes="font-mono whitespace-pre")
@@ -599,7 +576,7 @@ def page() -> None:
                             ui.icon_button(
                                 "mouse-pointer-click",
                                 variant="outline",
-                                on_click=cevents.log.push("click"),
+                                on_click=cevents.log.append("click"),
                                 aria_label="click",
                             )
                         ),

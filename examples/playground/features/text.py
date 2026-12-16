@@ -54,12 +54,6 @@ class TextClient(ClientState, persist="memory"):
     content: str = field(default="Live content — edit me")
 
 
-def server_changed(state: TextPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -107,61 +101,48 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("text"):
-            ui.textarea(value=state.content, rows=3,
-                        on_change=server_changed)
+            ui.textarea(value=state.content, rows=3)
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("weight"):
             ui.select(value=state.weight,
-                      options=[(w, w) for w in WEIGHTS],
-                      on_change=server_changed)
+                      options=[(w, w) for w in WEIGHTS])
         with control("align"):
             ui.select(value=state.align,
-                      options=[(a, a) for a in ALIGNS],
-                      on_change=server_changed)
+                      options=[(a, a) for a in ALIGNS])
         with control("italic"):
-            ui.switch(checked=state.italic, on_change=server_changed)
+            ui.switch(checked=state.italic)
         with control("decoration"):
             ui.select(value=state.decoration,
-                      options=[(d, d) for d in DECORATIONS],
-                      on_change=server_changed)
+                      options=[(d, d) for d in DECORATIONS])
         with control("truncate"):
-            ui.switch(checked=state.truncate, on_change=server_changed)
+            ui.switch(checked=state.truncate)
         with control("color"):
             ui.select(value=state.color,
                       options=[("", "inherit")]
-                              + [(c, c) for c in COLORS],
-                      on_change=server_changed)
+                              + [(c, c) for c in COLORS])
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!tracking-wider",
-                     on_change=server_changed)
+                     placeholder="!tracking-wider")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-text",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-text")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Helper text",
-                     on_change=server_changed)
+                     placeholder="Helper text")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="letter-spacing: 0.05em",
-                     on_change=server_changed)
+                     placeholder="letter-spacing: 0.05em")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=text",
-                        on_change=server_changed)
+                        placeholder="data-test=text")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Hover for help",
-                     on_change=server_changed)
+                     placeholder="Hover for help")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 
@@ -261,6 +242,14 @@ def page() -> None:
                         ui.text("Inner styled span",
                                 color="success", weight="bold"),
                     )
+
+                    ui.heading("No text: a with block of inline runs",
+                               level=3)
+                    with ui.text(size="lg", color="muted"):
+                        ui.text("Invoice for ")
+                        ui.mark("Dupont")
+                        ui.text(" is ")
+                        ui.text("paid", color="success", weight="semibold")
 
                     ui.heading(
                         "content=ClientBinding — see Client playground",

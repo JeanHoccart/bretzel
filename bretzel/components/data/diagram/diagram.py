@@ -257,7 +257,9 @@ class Diagram(Component):
         names_field=True,
     )
     size: str = reactive_prop(default="md", emit_attr=False)
-    color: str = reactive_prop(default="primary", emit_attr=False)
+    #: Grey by default: the nodes are the content, the colour is for the
+    #: ones the app wants to bring forward (``color=`` per node or edge).
+    color: str = reactive_prop(default="muted", emit_attr=False)
 
     def __init__(
         self,

@@ -51,12 +51,6 @@ class HeadingClient(ClientState, persist="memory"):
     content: str = field(default="Live title")
 
 
-def server_changed(state: HeadingPlayground) -> None:
-    # Typed param: the dispatcher hydrates the changed control into state;
-    # ``level`` coerces to int via its field type.
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -102,54 +96,42 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("text"):
-            ui.input(value=state.content, placeholder="Section title",
-                     on_change=server_changed)
+            ui.input(value=state.content, placeholder="Section title")
         with control("level"):
             ui.select(value=state.level,
-                      options=[(l, f"h{l}") for l in LEVELS],
-                      on_change=server_changed)
+                      options=[(l, f"h{l}") for l in LEVELS])
         with control("size (empty = auto from level)"):
             ui.select(value=state.size,
                       options=[("", "auto")]
-                              + [(s, s) for s in SIZES],
-                      on_change=server_changed)
+                              + [(s, s) for s in SIZES])
         with control("weight"):
             ui.select(value=state.weight,
-                      options=[(w, w) for w in WEIGHTS],
-                      on_change=server_changed)
+                      options=[(w, w) for w in WEIGHTS])
         with control("color"):
             ui.select(value=state.color,
                       options=[("", "inherit")]
-                              + [(c, c) for c in COLORS],
-                      on_change=server_changed)
+                              + [(c, c) for c in COLORS])
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!italic !underline",
-                     on_change=server_changed)
+                     placeholder="!italic !underline")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="section-A",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="section-A")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Section A heading",
-                     on_change=server_changed)
+                     placeholder="Section A heading")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="letter-spacing: 0.05em",
-                     on_change=server_changed)
+                     placeholder="letter-spacing: 0.05em")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=heading",
-                        on_change=server_changed)
+                        placeholder="data-test=heading")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Section title",
-                     on_change=server_changed)
+                     placeholder="Section title")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 

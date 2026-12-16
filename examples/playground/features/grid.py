@@ -64,12 +64,6 @@ class GridPlayground(PageState):
     tooltip:     str  = field(default="")
 
 
-def server_changed(state: GridPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -118,48 +112,37 @@ def server_panel() -> None:
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("cols (int / JSON dict / raw class)"):
             ui.input(value=state.cols,
-                     placeholder='3  or  {"base": 1, "md": 3}',
-                     on_change=server_changed)
+                     placeholder='3  or  {"base": 1, "md": 3}')
         with control('min_col (mutually exclusive with cols)'):
             ui.select(value=state.min_col,
                       options=[("", '— (not asked for)'),
-                               *[(w, w) for w in MIN_COLS]],
-                      on_change=server_changed)
+                               *[(w, w) for w in MIN_COLS]])
         with control("gap"):
             ui.select(value=state.gap,
-                      options=[(g, g) for g in GAPS],
-                      on_change=server_changed)
+                      options=[(g, g) for g in GAPS])
         with control("item_count (preview only)"):
-            ui.number_input(value=state.item_count,
-                     on_change=server_changed)
+            ui.number_input(value=state.item_count)
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!auto-rows-fr",
-                     on_change=server_changed)
+                     placeholder="!auto-rows-fr")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-grid",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-grid")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Card grid",
-                     on_change=server_changed)
+                     placeholder="Card grid")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="grid-auto-rows: minmax(80px, auto)",
-                     on_change=server_changed)
+                     placeholder="grid-auto-rows: minmax(80px, auto)")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=grid",
-                        on_change=server_changed)
+                        placeholder="data-test=grid")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Grid container",
-                     on_change=server_changed)
+                     placeholder="Grid container")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 

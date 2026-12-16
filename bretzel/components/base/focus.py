@@ -1,4 +1,4 @@
-"""Where a component takes the focus — one declaration, two readers.
+"""Where a component takes the focus — one declaration, three readers.
 
 A component declares :attr:`Component.FOCUS_TARGET`; from it come
 
@@ -6,7 +6,9 @@ A component declares :attr:`Component.FOCUS_TARGET`; from it come
   carrying the id is stamped :data:`DATA_BZ_AUTOFOCUS`, and the runtime
   focuses the target when that element ENTERS the page (rules in
   ``$bz.helpers.autofocus``, ``helpers.js``);
-- ``.focus()`` / ``.blur()`` (the fields, through :class:`FocusCommands`).
+- ``.focus()`` / ``.blur()`` (the fields, through :class:`FocusCommands`);
+- ``keyshortcuts=``, whose ``aria-keyshortcuts`` lands on the target
+  itself (``base/shortcuts.py``, through :func:`amend_focus_target`).
 
 Before, each field wrote its selector inside its own ``focus()`` — eight
 hand-written copies plus the six pickers' ``focus_selector=``, and four
@@ -25,12 +27,17 @@ it. ``autofocus=`` needs no id: the marker sits on the element itself.
 from __future__ import annotations
 
 import json
+import re
+from collections.abc import Callable, Mapping
+from functools import cache
 from typing import Any, ClassVar
 
 from bretzel.components.base.attrs import ComponentUsageError
+from bretzel.components.base.nodes import amend_first, replace_first
 from bretzel.core.escape import escape_js
 from bretzel.core.tree import Element, Node
 from bretzel.runtime.protocol import DATA_BZ_AUTOFOCUS
+from bretzel.state.scopes.client import ClientAction
 
 
 def _selectors(cls: type) -> str:
@@ -75,24 +82,91 @@ def stamp_autofocus(component: Any, node: Element) -> Element:
     frame. A morph pairs that element by id, so a field the zone merely
     redraws keeps its node and is not focused again (the runtime's
     "entered the page" is "a node it has not seen")."""
-    value = _selectors(type(component))
-    stamped = _stamp_by_id(node, component.id, value)
-    if stamped is not None:
-        return stamped
-    return Element(node.tag, {**node.attrs, DATA_BZ_AUTOFOCUS: value}, node.children)
+    return amend_own_element(component, node, {DATA_BZ_AUTOFOCUS: _selectors(type(component))})[0]
 
 
-def _stamp_by_id(node: Node, ident: str, value: str) -> Element | None:
-    if not isinstance(node, Element):
-        return None
-    if node.attrs.get("id") == ident:
-        return Element(node.tag, {**node.attrs, DATA_BZ_AUTOFOCUS: value}, node.children)
-    for i, child in enumerate(node.children):
-        stamped = _stamp_by_id(child, ident, value)
-        if stamped is not None:
-            children = (*node.children[:i], stamped, *node.children[i + 1:])
-            return Element(node.tag, node.attrs, children)
-    return None
+def amend_own_element(
+    component: Any, node: Element, add: Mapping[str, Any], *, give_id: bool = False,
+) -> tuple[Element, str | None]:
+    """``node`` with ``add`` on the element carrying the component's id —
+    the root when none does, given that id if ``give_id`` and it has none —
+    and the id of the element amended. The element ``autofocus=`` and
+    ``on_visible=`` both mark."""
+    own = amend_first(node, carries_id(component.id), add)
+    if own is not None:
+        return own, component.id
+    attrs = {"id": component.id, **node.attrs, **add} if give_id else {**node.attrs, **add}
+    return Element(node.tag, attrs, node.children), attrs.get("id")
+
+
+def carries_id(ident: str) -> Callable[[Element], bool]:
+    """The match (:func:`~bretzel.components.base.nodes.amend_first`) of
+    the element carrying ``ident``."""
+    return lambda element: element.attrs.get("id") == ident
+
+
+def amend_focus_target(component: Any, node: Node, add: Mapping[str, Any]) -> Element | None:
+    """``node`` with ``add`` on the element the component acts with, its
+    ``FOCUS_TARGET``, found as the runtime finds it (``resolveTarget``,
+    ``helpers.js``): from the element carrying the id, or the root when
+    none does; that element itself for ``()``, else the first element its
+    selector matches. ``None`` when the render holds no such element.
+
+    Read on the server for what must be IN the HTML (``keyshortcuts=``'s
+    ``aria-keyshortcuts``). The first selector only: the next ones are the
+    fallbacks a group's focus moves between with the selection, which a
+    rendered attribute cannot follow (``shortcuts.accept_keyshortcuts``
+    refuses those groups)."""
+    sels = type(component).FOCUS_TARGET or ()
+    match = css_match(sels[0]) if sels else (lambda element: True)
+    own = replace_first(node, carries_id(component.id), lambda e: amend_first(e, match, add))
+    return own if own is not None else amend_first(node, match, add)
+
+
+#: One part of a compound selector — a tag, ``[attr]``, ``[attr=value]``,
+#: ``:not(…)``: what the first selector of a ``FOCUS_TARGET`` writes.
+_PART = re.compile(
+    r"(?P<tag>[a-z][a-z0-9-]*)|\[(?P<attr>[a-z-]+)(?:=(?P<value>[^\]]+))?\]"
+    r"|:not\((?P<neg>[^()]+)\)"
+)
+
+
+def _present(value: Any) -> bool:
+    return value is not None and value is not False
+
+
+def _attr_text(value: Any) -> str:
+    return "true" if value is True else str(value)
+
+
+@cache
+def css_match(selector: str) -> Callable[[Element], bool]:
+    """``selector`` as a test on a rendered :class:`Element`: the compound
+    selectors ``FOCUS_TARGET`` writes, without combinators. Anything else
+    raises, so a new selector is taught here instead of matching nothing."""
+    tests: list[Callable[[Element], bool]] = []
+    pos = 0
+    while pos < len(selector):
+        m = _PART.match(selector, pos)
+        if m is None or (m.group("tag") and pos):
+            raise ComponentUsageError(
+                f"FOCUS_TARGET {selector!r}: css_match (base/focus.py) does not read "
+                "this selector — teach it there, or write the selector it reads."
+            )
+        pos = m.end()
+        if (tag := m.group("tag")) is not None:
+            tests.append(lambda e, tag=tag: e.tag == tag)
+        elif (name := m.group("attr")) is not None:
+            want = m.group("value")
+            if want is None:
+                tests.append(lambda e, name=name: _present(e.attrs.get(name)))
+            else:
+                tests.append(lambda e, name=name, want=want: _present(e.attrs.get(name))
+                             and _attr_text(e.attrs.get(name)) == want)
+        else:
+            inner = css_match(m.group("neg"))
+            tests.append(lambda e, inner=inner: not inner(e))
+    return lambda element: all(test(element) for test in tests)
 
 
 class FocusCommands:
@@ -107,8 +181,9 @@ class FocusCommands:
     FOCUS_TARGET: ClassVar[tuple[str, ...] | None] = ()
     id: str
 
-    def focus(self) -> str:
-        return f"$bz.helpers.focusIn('{escape_js(self.id)}', {_selectors(type(self))})"
+    def focus(self) -> ClientAction:
+        return ClientAction(
+            f"$bz.helpers.focusIn('{escape_js(self.id)}', {_selectors(type(self))})")
 
-    def blur(self) -> str:
-        return f"$bz.helpers.blurIn('{escape_js(self.id)}')"
+    def blur(self) -> ClientAction:
+        return ClientAction(f"$bz.helpers.blurIn('{escape_js(self.id)}')")

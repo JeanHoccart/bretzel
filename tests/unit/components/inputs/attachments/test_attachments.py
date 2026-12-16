@@ -9,6 +9,7 @@ from bretzel.components.base.testing import render_isolated
 from bretzel.components.inputs.attachments import Attachments
 from bretzel.components.inputs.file_upload import FileUpload
 from bretzel.core.serialize import serialize
+from bretzel.state.scopes.client import ClientAction
 
 HELD = [{"name": "devis.pdf", "size": 48213, "type": "application/pdf", "href": "/pj/1"}]
 
@@ -111,7 +112,7 @@ class TestOwnSend:
         assert "watchSend()" in root
 
     def test_a_client_on_change_posts_nothing(self) -> None:
-        root = _render(on_change="console.log(1)").split(">", 1)[0]
+        root = _render(on_change=ClientAction("console.log(1)")).split(">", 1)[0]
         assert "hx-encoding" not in root and "_bz_fields" not in root
 
 

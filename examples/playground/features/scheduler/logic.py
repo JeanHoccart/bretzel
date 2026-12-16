@@ -27,10 +27,6 @@ def clear_log() -> None:
     SchedulerEvents().log = []
 
 
-def server_changed(state: SchedulerPlayground) -> None:
-    """Typed param — the dispatcher hydrates the changed control's value."""
-
-
 def apply_move(event_id: str, start: dt.datetime, end: dt.datetime) -> None:
     week = SchedulerWeek()
     week.moved = {**week.moved, event_id: [start.isoformat(), end.isoformat()]}
@@ -117,5 +113,3 @@ def agenda_today() -> None:
     SchedulerAgenda().date = dt.date.today().isoformat()
 
 
-def agenda_changed(state: SchedulerAgenda) -> None:
-    """Typed param — the view and the calendars come hydrated."""

@@ -36,6 +36,7 @@ from bretzel.components.base.overlay_wiring import (
 from bretzel.components.base.scope_wiring import server_sync_marker
 from bretzel.core.tree import Element, LaterNode, Node
 from bretzel.render import text
+from bretzel.state.scopes.client import ClientAction
 
 
 def render_modal_overlay(
@@ -131,7 +132,7 @@ def render_modal_overlay(
                 size="sm",
                 color="muted",
                 aria_label=text("modal.close"),
-                on_click=f"{open_expr} = false",
+                on_click=ClientAction(f"{open_expr} = false"),
             )
             Component._detach_from_parent(close_btn)
             header_children.append(

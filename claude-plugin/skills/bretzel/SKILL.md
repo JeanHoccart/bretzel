@@ -25,10 +25,18 @@ installed package describes itself, at the version the app runs.
 
 ## Write in this shape
 
-- State is a typed class: `PageState` (one tab), `SessionState`,
-  `UserState`, `AppState` (everyone), `ClientState` (browser only). Mutate
+- State is a typed class: `PageState` (one tab), `SessionState` (one
+  browser, its tabs together), `UserState` (one signed-in account, on all
+  its devices), `AppState` (everyone), `ClientState` (browser only). Mutate
   it in a handler; the regions that read it redraw, in every tab the scope
   allows. There is no refresh to call and no dependency to declare.
+- Ask "whose is it?" before picking the scope. What a person looks at or
+  picked (the open conversation, a tab, a selection, a filter) is theirs:
+  `PageState`, `SessionState` or `UserState`, never `AppState`, where one
+  person's click changes everybody's screen. `AppState` is for what the app
+  does for all (a job running, its report). "This app has one user" is no
+  reason: it gains others. Without a login, `UserState` raises: take
+  `SessionState`. `bretzel check` notes it (`personal-view-in-app-state`).
 - Ask "does the server need to know to render?". No: a `ClientState`, no
   round trip. But branches hidden with `visible=` are still rendered and
   redrawn: what decides WHICH heavy content to render (the app shown, a
@@ -67,7 +75,8 @@ installed package describes itself, at the version the app runs.
   everything under that folder. A file takes from its own folder, the ones
   above, or the ones below — never from the folder beside it. What two
   neighbours both need moves up to the first folder above both; what the
-  whole app uses sits at the root of `features/`. The folders say who shares
+  whole app uses sits at the root of `features/`. `bretzel check` refuses
+  the sideways import (`sideways-import`). The folders say who shares
   code, not the menu: where a page sits on screen stays in the shell.
 - Every handler that creates, sends or pays carries `@idempotent`: a double
   click then acts once.
@@ -84,7 +93,8 @@ installed package describes itself, at the version the app runs.
    `# bretzel: allow <rule> — <why>`. Never to quiet a fault.
 2. `bretzel probe <module>:app --route /path --out shots` — a real browser:
    JavaScript errors, failed requests, overflow, keyboard, both themes, and
-   screenshots. Look at the screenshots before reporting. Once per machine:
+   screenshots. Screens behind a sign-in: `--login <user id>` opens them
+   signed in. Look at the screenshots before reporting. Once per machine:
    `python -m pip install "bretzel[probe]"` then
    `python -m playwright install chromium`. Not installed is not a reason
    to skip it: install it, or say plainly the screen was not seen.

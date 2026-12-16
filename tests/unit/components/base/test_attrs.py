@@ -100,8 +100,12 @@ class TestDeadAlpinePrefixes:
 
     @pytest.mark.parametrize("name", ["hx-get", "bz-show", "bz-on:click", "data-x"])
     def test_leaves_the_living_dialects_alone(self, name: str) -> None:
+        """Une directive vivante passe — écrite par le framework : une chaîne
+        d'app y est refusée comme script (``test_no_script_survives_the_page``)."""
+        from bretzel.state.scopes.client import ClientAction
+
         cls = _stub_component_class()
-        split_kwargs(cls, {name: "whatever"})  # ne lève pas
+        split_kwargs(cls, {name: ClientAction("whatever")})  # ne lève pas
 
 
 # ───────────────────────────────────────────────────────────────────────────

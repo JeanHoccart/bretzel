@@ -16,7 +16,6 @@ Options keep their declared order — no scoring / re-ranking.
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression
 from examples.playground.features.combobox.logic import (
     clear_log,
     log_blur,
@@ -24,7 +23,6 @@ from examples.playground.features.combobox.logic import (
     log_close,
     log_focus,
     log_search,
-    server_changed,
 )
 from examples.playground.features.combobox.state import (
     COLORS,
@@ -103,72 +101,54 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("multiple"):
-            ui.switch(checked=state.multiple,
-                      on_change=server_changed)
+            ui.switch(checked=state.multiple)
         with control("bulk_actions (multiple only)"):
-            ui.switch(checked=state.bulk_actions,
-                      on_change=server_changed)
+            ui.switch(checked=state.bulk_actions)
         with control("creatable — type a country not listed"):
-            ui.switch(checked=state.creatable,
-                      on_change=server_changed)
+            ui.switch(checked=state.creatable)
         with control("placeholder"):
-            ui.input(value=state.placeholder,
-                     on_change=server_changed)
+            ui.input(value=state.placeholder)
         with control("empty_text"):
-            ui.input(value=state.empty_text,
-                     on_change=server_changed)
+            ui.input(value=state.empty_text)
         with control("disabled"):
-            ui.switch(checked=state.disabled,
-                      on_change=server_changed)
+            ui.switch(checked=state.disabled)
         with control("required"):
-            ui.switch(checked=state.required,
-                      on_change=server_changed)
+            ui.switch(checked=state.required)
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("variant (surface / ghost)"):
             ui.select(value=state.variant,
-                      options=[("surface", "surface"), ("ghost", "ghost")],
-                      on_change=server_changed)
+                      options=[("surface", "surface"), ("ghost", "ghost")])
         with control(
             "initial (single : 'fr' / multi : 'fr,de,es')"
         ):
-            ui.input(value=state.initial,
-                     on_change=server_changed)
+            ui.input(value=state.initial)
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!w-72",
-                     on_change=server_changed)
+                     placeholder="!w-72")
         with control("id"):
             ui.input(value=state.custom_id,
-                     placeholder="country-picker",
-                     on_change=server_changed)
+                     placeholder="country-picker")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Pick a country",
-                     on_change=server_changed)
+                     placeholder="Pick a country")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="--ring: 4px",
-                     on_change=server_changed)
+                     placeholder="--ring: 4px")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=country",
-                        on_change=server_changed)
+                        placeholder="data-test=country")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Search and pick",
-                     on_change=server_changed)
+                     placeholder="Search and pick")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 
@@ -252,6 +232,7 @@ def events_panel() -> None:
 
     representative = ui.combobox(
         options=COUNTRIES[:5],
+        placeholder="Country",
         value=ses.value,
         on_change=log_change,
     )
@@ -781,16 +762,14 @@ def page() -> None:
                     # change → push the new selection (JSON-stringified
                     # array for multi, raw string for single — that's
                     # what the relocated hidden input carries).
-                    _new_value = ClientExpression("$event.target.value")
-                    _new_query = ClientExpression("$event.target.value")
                     with ui.flex(justify="center"):
                         ui.combobox(
                             options=COUNTRIES[:8],
                             placeholder="Pick anything",
-                            on_change=cevents.log.push(_new_value),
-                            on_focus=cevents.log.push("focus"),
-                            on_blur=cevents.log.push("blur"),
-                            on_search=cevents.log.push(_new_query),
+                            on_change=cevents.log.append("change"),
+                            on_focus=cevents.log.append("focus"),
+                            on_blur=cevents.log.append("blur"),
+                            on_search=cevents.log.append("search"),
                         )
 
                     ui.divider()
@@ -805,10 +784,7 @@ def page() -> None:
 
                     ui.divider()
 
-                    log_text = ClientExpression(
-                        '($bz.state.ComboboxClientEvents.default.log'
-                        ' || []).join("\\n") || "(no events yet)"'
-                    )
+                    log_text = cevents.log.join("\n", empty="(no events yet)")
                     ui.text(log_text,
                             color="muted", size="sm",
                             classes="font-mono whitespace-pre")
@@ -823,7 +799,7 @@ def page() -> None:
                             ui.combobox(
                                 options=COUNTRIES[:3],
                                 placeholder="Pick anything",
-                                on_change=cevents.log.push(_new_value),
+                                on_change=cevents.log.append("change"),
                             )
                         ),
                     )

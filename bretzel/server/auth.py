@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from http.cookies import SimpleCookie
 from typing import TYPE_CHECKING, Any
 
+from bretzel.core import TRACKER as _TRACKER
 from bretzel.render.context import current_context
 from bretzel.server.crypto import sign as _crypto_sign
 from bretzel.server.crypto import verify as _crypto_verify
@@ -50,6 +51,10 @@ _INTERNAL = [
     # … and the session cookie, signed.
     "session_cookie",
     "session_of_cookie",
+    # A signed-in browser's cookies minted outside a request, and read
+    # back: ``bretzel.probe`` signs a window in and reads its session.
+    "identity_cookies",
+    "identity_of_cookies",
     # The identity chain, played on a raw request. ``AuthMiddleware``
     # calls it on every request and ``user_id(request)`` is its public
     # door — so an app never has to name it.
@@ -194,10 +199,8 @@ def login(user_id: str) -> None:
     _revoke_session(ctx)
     ctx.session_id = secrets.token_hex(16)
 
-    # The auth cookie is signed FOR this session (``sid|user``): it opens
-    # nothing without it, and a revoked session takes it down.
-    cookie_value = _sign_until(_derived_key(ctx, "_auth_key"),
-                               f"{ctx.session_id}{_BOUND}{user_id}", expires_at)
+    cookie_value = _auth_cookie(_derived_key(ctx, "_auth_key"), ctx.session_id,
+                                user_id, expires_at)
     ctx.set_cookie(
         COOKIE_AUTH,
         cookie_value,
@@ -220,6 +223,39 @@ def login(user_id: str) -> None:
     ctx.user_id = user_id
     _forget_identity(ctx)
     _attach_user(ctx, AuthUser(id=user_id))
+
+
+def _auth_cookie(key: bytes, session_id: str, user_id: str, expires_at: int) -> str:
+    """The auth cookie's value. Signed FOR its session (``sid|user``): it
+    opens nothing without it, and a revoked session takes it down."""
+    return _sign_until(key, f"{session_id}{_BOUND}{user_id}", expires_at)
+
+
+def identity_cookies(config: Any, user_id: str) -> dict[str, str]:
+    """The two cookies of a browser signed in as ``user_id``, in a fresh
+    session — what :func:`login` sets, minted without a request.
+
+    For a harness that drives a browser (``bretzel.probe``): the proof is
+    the harness's, as it is the app's in :func:`login`. ``config`` is the
+    app's ``BretzelConfig``, whose derived keys sign both.
+    """
+    if not isinstance(user_id, str) or not user_id:
+        raise TypeError("user_id must be a non-empty string.")
+    session_id = secrets.token_hex(16)
+    expires_at = int(time.time()) + _max_age_days(config) * 86400
+    return {
+        COOKIE_SESSION: session_cookie(session_id, config._session_key),
+        COOKIE_AUTH: _auth_cookie(config._auth_key, session_id, user_id, expires_at),
+    }
+
+
+def identity_of_cookies(config: Any, jar: dict[str, str]) -> tuple[str | None, str | None]:
+    """``(session id, user id)`` a browser's cookies carry, as the app
+    reads them — ``None`` for what this server did not sign, and for a user
+    whose cookie belongs to another session."""
+    session_id = session_of_cookie(jar.get(COOKIE_SESSION), config._session_key)
+    subject = verify_auth_cookie(jar.get(COOKIE_AUTH, ""), config._auth_key)
+    return session_id, _user_bound_to(subject, session_id)
 
 
 #: Kept apart from the session KEYS of :func:`session_key`, signed with the
@@ -314,6 +350,7 @@ def session_key() -> str:
     one they copied.
     """
     ctx = current_context()
+    _TRACKER.note_session()
     expires_at = (int(time.time()) // 86400 + _session_max_age_days(ctx) + 1) * 86400
     return _sign_until(_derived_key(ctx, "_session_key"), ctx.session_id, expires_at)
 
@@ -327,6 +364,7 @@ def user_id(request: Any = None) -> str | None:
     """Return the authenticated user id, or ``None`` for an anonymous request."""
     if request is not None:
         return resolve_identity(request)
+    _TRACKER.note_session()
     return current_context().user_id
 
 
@@ -519,10 +557,18 @@ def _from_signed_cookie(request: Any, bretzel: Any) -> str | None:
         jar = parse_cookies_from_scope(getattr(request, "scope", {}) or {})
     cookie = jar.get(COOKIE_AUTH, "")
     subject = verify_auth_cookie(cookie, key) if cookie else None
+    if not subject:
+        return None
+    return _user_bound_to(subject, _request_session(request, bretzel, jar))
+
+
+def _user_bound_to(subject: str | None, session_id: str | None) -> str | None:
+    """The user an auth cookie's subject names — if it was signed for
+    ``session_id``. Read by the request and by :func:`identity_of_cookies`."""
     if not subject or _BOUND not in subject:
         return None  # absent, forged, or signed before the binding
     bound_session, user = subject.split(_BOUND, 1)
-    return user if bound_session == _request_session(request, bretzel, jar) else None
+    return user if bound_session == session_id else None
 
 
 #: Between the session and the user in an auth cookie's subject. A
@@ -590,7 +636,10 @@ def _derived_key(ctx: object, name: str) -> bytes:
 
 
 def _session_max_age_days(ctx: object) -> int:
-    config = getattr(getattr(ctx, "app", None), "config", None)
+    return _max_age_days(getattr(getattr(ctx, "app", None), "config", None))
+
+
+def _max_age_days(config: object) -> int:
     return int(getattr(config, "session_max_age_days", 30) or 30) if config else 30
 
 

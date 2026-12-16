@@ -15,7 +15,7 @@ composed inside the ``with`` block.
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
+from bretzel.state import ClientState, PageState, field
 
 from examples.playground.features.inspection import control, emitted_html_block
 
@@ -70,12 +70,6 @@ def clear_log() -> None:
     state.log = []
 
 
-def server_changed(state: DrawerPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -121,50 +115,38 @@ def server_panel() -> None:
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("title"):
             ui.input(value=state.title,
-                     placeholder="Navigation",
-                     on_change=server_changed)
+                     placeholder="Navigation")
         with control("side"):
             ui.select(value=state.side,
-                      options=[(s, s) for s in SIDES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIDES])
         with control("width (perpendicular to anchor)"):
             ui.select(value=state.width,
-                      options=[(w, w) for w in WIDTHS],
-                      on_change=server_changed)
+                      options=[(w, w) for w in WIDTHS])
         with control("dismissible"):
-            ui.switch(checked=state.dismissible,
-                      on_change=server_changed)
+            ui.switch(checked=state.dismissible)
         with control("persistent (overrides dismissible)"):
-            ui.switch(checked=state.persistent,
-                      on_change=server_changed)
+            ui.switch(checked=state.persistent)
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!shadow-2xl",
-                     on_change=server_changed)
+                     placeholder="!shadow-2xl")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-drawer",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-drawer")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Navigation drawer",
-                     on_change=server_changed)
+                     placeholder="Navigation drawer")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="--bz-overlay-z: 100",
-                     on_change=server_changed)
+                     placeholder="--bz-overlay-z: 100")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=drawer",
-                        on_change=server_changed)
+                        placeholder="data-test=drawer")
         with control("tooltip (wraps drawer root)"):
             ui.input(value=state.tooltip,
-                     placeholder="Open navigation",
-                     on_change=server_changed)
+                     placeholder="Open navigation")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 
@@ -717,8 +699,8 @@ def page() -> None:
                     with ui.flex(justify="center"):
                         with ui.drawer(
                             title="Client events demo",
-                            on_open=cevents.log.push("open"),
-                            on_close=cevents.log.push("close"),
+                            on_open=cevents.log.append("open"),
+                            on_close=cevents.log.append("close"),
                         ) as ce_drw:
                             ui.text("Close me — the runtime pushes "
                                     "'close' to the local log.",
@@ -736,10 +718,7 @@ def page() -> None:
 
                     ui.divider()
 
-                    log_text = ClientExpression(
-                        '($bz.state.DrawerClientEvents.default.log'
-                        ' || []).join("\\n") || "(no events yet)"'
-                    )
+                    log_text = cevents.log.join("\n", empty="(no events yet)")
                     ui.text(log_text,
                             color="muted", size="sm",
                             classes="font-mono whitespace-pre")
@@ -748,8 +727,8 @@ def page() -> None:
 
                     preview = ui.drawer(
                         title="Client events demo",
-                        on_open=cevents.log.push("open"),
-                        on_close=cevents.log.push("close"),
+                        on_open=cevents.log.append("open"),
+                        on_close=cevents.log.append("close"),
                     )
                     with preview:
                         ui.text("Body")

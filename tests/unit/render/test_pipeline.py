@@ -9,6 +9,8 @@ from collections.abc import Awaitable, Callable
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 from bretzel.core.tree import Element, TextNode
 from bretzel.render.context import RenderContext, current_context
 from bretzel.render.decorators.page import page
@@ -164,6 +166,29 @@ class TestPageMeta:
         assert 'name="description" content="The app"' in bare_body
         assert 'name="description" content="The page"' in own_body
         assert "The app" not in own_body
+
+    def test_paper_prints_without_the_browser_margins(self) -> None:
+        """``paper=`` sets the sheet and removes the browser's margins; a page
+        without it leaves printing to the browser."""
+        app = _StubApp()
+
+        @page("/cv", paper="A4")
+        def sheet() -> Element:
+            return Element("p")
+
+        @page("/plain")
+        def plain() -> Element:
+            return Element("p")
+
+        body = run(render_page(app, sheet, ctx=_ctx(app))).body
+        head = body[:body.index("</head>")]
+        assert "@page{size:A4;margin:0}" in head
+        assert "print-color-adjust:exact" in head
+        assert "@page{" not in run(render_page(app, plain, ctx=_ctx(app))).body
+
+    def test_an_unknown_paper_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="A4"):
+            page("/x", paper="A7")  # type: ignore[arg-type]
 
 
 # ───────────────────────────────────────────────────────────────────────────

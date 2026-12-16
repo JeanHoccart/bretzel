@@ -54,7 +54,7 @@ class TestTheFrame:
     def test_the_brick_is_named_by_the_element_never_by_the_runtime(self) -> None:
         out = html()
         src = re.search(r'data-bz-editor-src="([^"]+)"', out).group(1)
-        assert src.startswith("/_bretzel/vendor/") and src.endswith(".js")
+        assert src.startswith("/_bretzel/third-party/") and src.endswith(".js")
         assert prosemirror_asset().sha256[:8] in src
 
     def test_the_first_paint_is_formatted_not_markdown(self) -> None:
@@ -101,8 +101,8 @@ class TestVariants:
     def test_surface_frames_and_ghost_does_not(self) -> None:
         surface = tag(html(), "data-bz-editor=")
         ghost = tag(html(variant="ghost"), "data-bz-editor=")
-        assert "bg-interface" in surface and "border-line" in surface
-        assert "bg-interface" not in ghost and "border-line" not in ghost
+        assert "bg-surface" in surface and "border-line" in surface
+        assert "bg-surface" not in ghost and "border-line" not in ghost
         assert "[[data-bz-keyboard]_" in ghost
 
     def test_another_word_is_refused(self) -> None:

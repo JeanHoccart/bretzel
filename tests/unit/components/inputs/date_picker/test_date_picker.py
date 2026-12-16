@@ -7,6 +7,7 @@ import datetime as dt
 from bretzel.components.base.testing import render_isolated
 from bretzel.components.inputs.date_picker import DatePicker
 from bretzel.core.serialize import serialize
+from bretzel.state.scopes.client import ClientAction
 
 
 def _render(*args, **kwargs) -> str:
@@ -242,7 +243,7 @@ class TestFocusBlurRelocatedToField:
     it."""
 
     def test_string_focus_lands_on_field_not_root(self) -> None:
-        html = _render(on_focus="console.log(2)")
+        html = _render(on_focus=ClientAction("console.log(2)"))
         root_opening = html[: html.index(">")]
         assert "bz-on:focus" not in root_opening
         i = html.index('type="text"')
@@ -250,7 +251,7 @@ class TestFocusBlurRelocatedToField:
         assert 'bz-on:focus="console.log(2)"' in field_opening
 
     def test_string_blur_combines_with_internal_normalise(self) -> None:
-        html = _render(on_blur="console.log(1)")
+        html = _render(on_blur=ClientAction("console.log(1)"))
         root_opening = html[: html.index(">")]
         assert "bz-on:blur" not in root_opening
         i = html.index('type="text"')
@@ -282,7 +283,7 @@ class TestFocusBlurRelocatedToField:
     def test_a_client_change_rides_the_value_carrier(self) -> None:
         """On the root it would also hear the visible field's own
         ``change``, and run twice for one entry."""
-        html = _render(on_change="console.log(9)")
+        html = _render(on_change=ClientAction("console.log(9)"))
         root_opening = html[: html.index(">")]
         assert 'bz-on:change="console.log(9)"' not in root_opening
         assert 'bz-on:change="console.log(9)"' in html

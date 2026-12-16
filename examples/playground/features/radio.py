@@ -13,10 +13,12 @@ Eight RadioGroup props (``name`` / ``value`` / ``direction`` /
 
 from bretzel import refreshable, ui
 from bretzel.render import serialize_html
-from bretzel.state import ClientExpression, ClientState, PageState, field
-
-from examples.playground.features.inspection import control, emitted_html_block
-
+from bretzel.state import ClientState, PageState, field
+from examples.playground.features.inspection import (
+    client_handler,
+    control,
+    emitted_html_block,
+)
 
 PATH = "/radio"
 
@@ -98,17 +100,8 @@ def clear_log() -> None:
     state.log = []
 
 
-def server_changed(state: RadioPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 def playground_change_handler(value: str = "") -> None:
     log(f"playground-server-change(value={value!r})")
-
-
-_CLIENT_CHANGE_EXPR = "$el.parentElement.classList.toggle('ring-4')"
 
 
 def parse_extra_attrs(blob: str) -> dict:
@@ -150,10 +143,10 @@ def build_preview(state: RadioPlayground):
     if state.on_change_mode == "server":
         kwargs["on_change"] = playground_change_handler
     elif state.on_change_mode == "client":
-        kwargs["on_change"] = _CLIENT_CHANGE_EXPR
+        kwargs["on_change"] = client_handler()
     elif state.on_change_mode == "both":
         kwargs["on_change"] = [playground_change_handler,
-                               _CLIENT_CHANGE_EXPR]
+                               client_handler()]
     # Server-playground preview : the props matrix drives this
     # instance. No binding (value is a PageState scalar), so we
     # provide ``name=`` explicitly — the radios need a shared name
@@ -175,59 +168,47 @@ def server_panel() -> None:
             ui.select(value=state.value,
                       options=[("a", "Option A"),
                                ("b", "Option B"),
-                               ("c", "Option C")],
-                      on_change=server_changed)
+                               ("c", "Option C")])
         with control("direction"):
             ui.select(value=state.direction,
-                      options=[(d, d) for d in DIRECTIONS],
-                      on_change=server_changed)
+                      options=[(d, d) for d in DIRECTIONS])
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("disabled (whole group)"):
-            ui.switch(checked=state.disabled, on_change=server_changed)
+            ui.switch(checked=state.disabled)
         with control("required"):
-            ui.switch(checked=state.required, on_change=server_changed)
+            ui.switch(checked=state.required)
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!gap-4",
-                     on_change=server_changed)
+                     placeholder="!gap-4")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-radio-group",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-radio-group")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Plan selection",
-                     on_change=server_changed)
+                     placeholder="Plan selection")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="margin-top: 4px",
-                     on_change=server_changed)
+                     placeholder="margin-top: 4px")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=radio-group",
-                        on_change=server_changed)
+                        placeholder="data-test=radio-group")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Choose your plan",
-                     on_change=server_changed)
+                     placeholder="Choose your plan")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
         with control("on_change mode"):
             ui.select(value=state.on_change_mode,
                       options=[("none", "None (no handler)"),
                                ("server", "Server callable"),
                                ("client", "Client string"),
-                               ("both", "Both (list)")],
-                      on_change=server_changed)
+                               ("both", "Both (list)")])
 
     ui.divider()
 
@@ -426,8 +407,8 @@ def page() -> None:
 
                     ui.heading("Empty labels", level=3)
                     with ui.radio_group(name="edge_empty", value="a"):
-                        ui.radio(value="a", label="")
-                        ui.radio(value="b", label="")
+                        ui.radio(value="a", label="")  # bretzel: allow unnamed-control — the section shows a control with no name
+                        ui.radio(value="b", label="")  # bretzel: allow unnamed-control — the section shows a control with no name
 
                     ui.heading("Very long labels (100 chars)", level=3)
                     with ui.radio_group(name="edge_long", value="a"):
@@ -742,11 +723,10 @@ def page() -> None:
                     # change bubbles from the picked radio up to the
                     # group ; $event.target.value reads the input's
                     # value attribute = the new group selection.
-                    _new_value = ClientExpression("$event.target.value")
                     with ui.radio_group(
                         name="client_events",
                         value="a",
-                        on_change=cevents.log.push(_new_value),
+                        on_change=cevents.log.append("change"),
                     ):
                         ui.radio(value="a", label="Option A")
                         ui.radio(value="b", label="Option B")
@@ -762,10 +742,7 @@ def page() -> None:
 
                     ui.divider()
 
-                    log_text = ClientExpression(
-                        '($bz.state.RadioClientEvents.default.log'
-                        ' || []).join("\\n") || "(no events yet)"'
-                    )
+                    log_text = cevents.log.join("\n", empty="(no events yet)")
                     ui.text(log_text,
                             color="muted", size="sm",
                             classes="font-mono whitespace-pre")
@@ -775,7 +752,7 @@ def page() -> None:
                     preview = ui.radio_group(
                         name="client_events_preview",
                         value="a",
-                        on_change=cevents.log.push(_new_value),
+                        on_change=cevents.log.append("change"),
                     )
                     with preview:
                         ui.radio(value="a", label="A")

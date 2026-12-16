@@ -18,7 +18,11 @@ from bretzel import refreshable, ui
 from bretzel.components import Move
 from bretzel.render import serialize_html
 from bretzel.state import ClientState, PageState, field
-from examples.playground.features.inspection import control, emitted_html_block
+from examples.playground.features.inspection import (
+    client_handler,
+    control,
+    emitted_html_block,
+)
 
 PATH = "/dnd"
 
@@ -216,13 +220,6 @@ def trash_card(m: Move) -> None:
         state.trashed += 1
 
 
-def server_changed(state: DndPlayground) -> None:
-    """A typed parameter — the dispatcher hydrates the changed control's
-    value into ``state`` (coerced + persisted). No ``**kwargs``, no
-    ``setattr``, no ``name=`` to set by hand: it is every bench page's
-    idiom, and an example stays in tier 1."""
-
-
 def clear_log() -> None:
     DndEvents().log = []
 
@@ -272,7 +269,7 @@ def build_preview(state: DndPlayground) -> object:
     if state.on_move_mode == "server":
         kwargs["on_move"] = reorder_bench
     elif state.on_move_mode == "client":
-        kwargs["on_move"] = "console.log('move')"
+        kwargs["on_move"] = client_handler()
 
     zone = ui.dropzone(**kwargs)
     with zone, ui.vstack(gap="sm"):
@@ -303,45 +300,38 @@ def server_playground() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("name"):
-            ui.input(value=state.name, on_change=server_changed)
+            ui.input(value=state.name)
         with control("accepts"):
-            ui.input(value=state.accepts, on_change=server_changed)
+            ui.input(value=state.accepts)
         with control("group"):
-            ui.input(value=state.group, on_change=server_changed)
+            ui.input(value=state.group)
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c.title()) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c.title()) for c in COLORS])
         with control("on_move"):
             ui.select(value=state.on_move_mode,
-                      options=[(m, m.title()) for m in MOVE_MODES],
-                      on_change=server_changed)
+                      options=[(m, m.title()) for m in MOVE_MODES])
         with control("visible"):
             ui.select(value=state.visible,
-                      options=[("on", "On"), ("off", "Off")],
-                      on_change=server_changed)
+                      options=[("on", "On"), ("off", "Off")])
         with control("locked"):
-            ui.switch(checked=state.locked, label="locked",
-                      on_change=server_changed)
+            ui.switch(checked=state.locked, label="locked")
         with control("handle"):
-            ui.switch(checked=state.handle, label="handle",
-                      on_change=server_changed)
+            ui.switch(checked=state.handle, label="handle")
         with control("disabled"):
-            ui.switch(checked=state.disabled, label="disabled",
-                      on_change=server_changed)
+            ui.switch(checked=state.disabled, label="disabled")
         with control("classes"):
-            ui.input(value=state.classes, on_change=server_changed)
+            ui.input(value=state.classes)
         with control("custom_id"):
-            ui.input(value=state.custom_id, on_change=server_changed)
+            ui.input(value=state.custom_id)
         with control("style"):
-            ui.input(value=state.style, on_change=server_changed)
+            ui.input(value=state.style)
         with control("aria_label"):
-            ui.input(value=state.aria_label, on_change=server_changed)
+            ui.input(value=state.aria_label)
         with control("tooltip"):
-            ui.input(value=state.tooltip, on_change=server_changed)
+            ui.input(value=state.tooltip)
         with control("attrs (k=v par ligne)"):
-            ui.textarea(value=state.extra_attrs, rows=3,
-                        on_change=server_changed)
+            ui.textarea(value=state.extra_attrs, rows=3)
 
     ui.divider()
     # A LIVE instance, one for the HTML block — cf. ``client_events``'s
@@ -391,14 +381,14 @@ def client_events() -> None:
     # disappear from the page: the card showed only a code block, with
     # nothing to grab. The stand-in is there for the HTML, the live zone
     # for the gesture — it is what the §4 card already does.
-    with ui.dropzone(name="client", on_move=log.log.push("move")):
+    with ui.dropzone(name="client", on_move=log.log.append("move")):
         with ui.vstack(gap="sm"):
             for label in ui.drag_each(["Un", "Deux", "Trois"]):
                 card(label)
     ui.text("Journal client (aucun aller-retour) :", size="sm", color="muted")
     ui.text(log.log, size="sm", color="muted")
 
-    representative = ui.dropzone(name="client_sample", on_move=log.log.push("move"))
+    representative = ui.dropzone(name="client_sample", on_move=log.log.append("move"))
     with representative:
         with ui.draggable(key="a"):
             ui.text("A")

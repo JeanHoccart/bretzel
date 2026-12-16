@@ -24,12 +24,10 @@ each symbol's file. The routes badge is clickable → the table.
 
 from __future__ import annotations
 
-import json
-
 from bretzel import refreshable, ui
 from bretzel.render import maybe_current_context
 from bretzel.server import AppGraph, describe_app
-from bretzel.state import ClientState, PageState, field
+from bretzel.state import ClientBinding, ClientState, PageState, field
 
 # The colour lives in the icon (the name stays neutral). One glyph per
 # rank.
@@ -57,12 +55,6 @@ _BRANCH_KINDS = ("shell", "layout")
 #: sources and will never see `font-medium`. The HTML is identical on both
 #: sides, so nothing would say so.
 _WEIGHT_CLASS = {"normal": "font-normal", "medium": "font-medium"}
-
-_CLOSED = "$bz.state.MapUI.default.closed"
-_LIT = "$bz.state.MapUI.default.lit"
-_VIA = "$bz.state.MapUI.default.via"
-_SEL = "$bz.state.MapUI.default.sel"
-_PANEL = "$bz.state.MapUI.default.panel"
 
 
 #: The icon per kind, reused by the dependency graph.
@@ -281,27 +273,18 @@ def reach_label(node, by: dict) -> str:
 # ───────────────────────────────────────────────────────────────────────────
 
 
-def row_state(name: str) -> dict:
+def row_classes(m: MapUI, name: str) -> ClientBinding:
     """Reactive class: a background if selected; a strong ring if consumed
     directly by the hovered feature, dimmed if transitive.
 
-    ``bz-class`` and NOT ``bz-attr:class`` — although that is what the
-    base layer's error message advises when it refuses a ``:class``. Here
-    it would be wrong: the button already carries a static ``classes=``
-    (``flex-1 min-w-0 justify-start …``), and ``bz-attr:class`` REPLACES
-    the whole string, whereas ``bz-class`` MERGES its tokens on top. The
-    first would have rendered the page — by erasing every rank's layout.
+    A binding on ``classes=`` MERGES its tokens on top of the button's own
+    (``bz-class``); the static layout goes in ``class_=``, which the
+    binding leaves alone.
     """
-    sel = f"{_SEL} === '{name}'"
-    lit = f"({_LIT} || []).includes('{name}')"
-    via = f"({_VIA} || []).includes('{name}')"
-    return {
-        "bz-class": (
-            f"({sel} ? 'bg-primary/15 ' : '') + "
-            f"({lit} ? 'ring-1 ring-warning/70 bg-warning/5' : "
-            f"({via} ? 'ring-1 ring-warning/25' : ''))"
-        )
-    }
+    ring = m.lit.contains(name).then_else(
+        "ring-1 ring-warning/70 bg-warning/5",
+        m.via.contains(name).then_else("ring-1 ring-warning/25", ""))
+    return (m.sel == name).then_else("bg-primary/15 ", "") + ring
 
 
 def row(node, m: MapUI, hover: tuple[list[str], list[str]], *,
@@ -311,13 +294,9 @@ def row(node, m: MapUI, hover: tuple[list[str], list[str]], *,
     direct, via = hover
     with ui.hstack(gap="none", align="center", classes="w-full"):
         if chevron_key:
-            # The key goes in as a JS literal (json.dumps), outside any quotes.
-            padded = json.dumps(f" {chevron_key} ")
-            trailing = json.dumps(f"{chevron_key} ")
-            shut = f"{_CLOSED}.includes({padded})"
-            toggle = (f"{_CLOSED} = {shut} ? "
-                      f"{_CLOSED}.replace({padded}, ' ') : "
-                      f"{_CLOSED} + {trailing}")
+            padded = f" {chevron_key} "
+            toggle = m.closed.set(m.closed.contains(padded).then_else(
+                m.closed.replace(padded, " "), m.closed + f"{chevron_key} "))
             # Unfolded/folded state with NO ambiguity: two glyphs
             # toggled by ``visible`` (bz-show) — open = chevron down (v),
             # folded = chevron right (>). Robust: both are in the DOM, no
@@ -343,11 +322,11 @@ def row(node, m: MapUI, hover: tuple[list[str], list[str]], *,
                               color=_KIND_COLOR.get(node.kind, "muted"),
                               size="sm"),
             on_click=m.sel.set(node.name),
-            on_mouseenter=m.lit.set(direct) + "; " + m.via.set(via),
-            on_mouseleave=m.lit.set([]) + "; " + m.via.set([]),
-            classes=f"flex-1 min-w-0 justify-start font-mono {_WEIGHT_CLASS[weight]} "
-                    "transition-shadow overflow-hidden",
-            **row_state(node.name),
+            on_mouseenter=[m.lit.set(direct), m.via.set(via)],
+            on_mouseleave=[m.lit.set([]), m.via.set([])],
+            class_=f"flex-1 min-w-0 justify-start font-mono {_WEIGHT_CLASS[weight]} "
+                   "transition-shadow overflow-hidden",
+            classes=row_classes(m, node.name),
         )
         if right:
             ui.badge(right, color="warning", variant="outline",
@@ -503,12 +482,12 @@ def render_app_map(graph: AppGraph | None = None, *,
             ui.button(
                 f"{len(graph.routes)} routes", variant="soft", size="xs",
                 color="info", icon_left="route",
-                on_click=f"{_PANEL} = {_PANEL} === 'routes' ? '' : 'routes'",
+                on_click=m.panel.set((m.panel == "routes").then_else("", "routes")),
             )
             ui.button(
                 f"{len(graph.edges)} dependencies", variant="soft", size="xs",
                 color="warning", icon_left="workflow",
-                on_click=f"{_PANEL} = {_PANEL} === 'graph' ? '' : 'graph'",
+                on_click=m.panel.set((m.panel == "graph").then_else("", "graph")),
             )
         with ui.card(visible=(m.panel == "routes")):
             with ui.vstack(gap="xs"):

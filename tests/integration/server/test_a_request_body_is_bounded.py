@@ -238,6 +238,34 @@ def test_a_spilled_body_is_replayed_whole(monkeypatch) -> None:
         tampon.close()
 
 
+def test_past_the_body_the_replay_listens_to_the_client() -> None:
+    """Le corps rejoué, la relecture passe la main au ``receive`` du serveur.
+
+    Lui seul sait si le client est parti. Répondre ``http.disconnect`` à
+    sa place coupait au premier octet toute réponse en flux à un
+    formulaire posté : la ``StreamingResponse`` de Starlette écoute la
+    déconnexion pendant qu'elle envoie, et s'arrête dessus.
+    """
+    tampon = asyncio.run(rc._buffer_body(_recevoir([b"a=1"])))
+    vu: list[str] = []
+
+    async def serveur() -> dict[str, Any]:
+        vu.append("serveur")
+        return {"type": "http.disconnect"}
+
+    async def lire() -> list[dict[str, Any]]:
+        relecture = rc._replay_receive(tampon, serveur)
+        return [await relecture(), await relecture()]
+
+    try:
+        corps, ensuite = asyncio.run(lire())
+        assert corps == {"type": "http.request", "body": b"a=1", "more_body": False}
+        assert ensuite == {"type": "http.disconnect"}
+        assert vu == ["serveur"]
+    finally:
+        tampon.close()
+
+
 def test_the_buffer_stops_at_the_ceiling(monkeypatch) -> None:
     """On cesse de LIRE au plafond — pas seulement de garder.
 

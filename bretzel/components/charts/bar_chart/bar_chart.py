@@ -35,6 +35,7 @@ from bretzel.components.base import (
     reactive_prop,
 )
 from bretzel.components.base.attrs import ComponentUsageError
+from bretzel.components.base.container import HIDDEN_BELOW
 from bretzel.components.base.theme_values import theme_context
 from bretzel.components.charts._layers import (
     PLOT_MARGIN_RIGHT,
@@ -1312,23 +1313,6 @@ def _render_reference_labels_horizontal(
     )
 
 
-#: Container widths, in px, under which a category label may hide —
-#: with their class WRITTEN OUT: the Tailwind compiler reads the source,
-#: and an assembled ``@max-[{w}px]:hidden`` would exist in dev only.
-_HIDDEN_BELOW: tuple[tuple[int, str], ...] = (
-    (240, "@max-[240px]:hidden"),
-    (320, "@max-[320px]:hidden"),
-    (400, "@max-[400px]:hidden"),
-    (480, "@max-[480px]:hidden"),
-    (560, "@max-[560px]:hidden"),
-    (640, "@max-[640px]:hidden"),
-    (768, "@max-[768px]:hidden"),
-    (896, "@max-[896px]:hidden"),
-    (1024, "@max-[1024px]:hidden"),
-    (1280, "@max-[1280px]:hidden"),
-    (1536, "@max-[1536px]:hidden"),
-)
-
 #: The room between two category labels, in px.
 _LABEL_GAP = 8
 
@@ -1352,9 +1336,9 @@ def thinned(labels: list[str], axis_font: int, margin_left: int) -> list[str]:
 
 def _hidden_below(needed: float) -> str:
     """The class hiding a label below the container width ``needed``."""
-    if needed <= _HIDDEN_BELOW[0][0]:
+    if needed <= next(iter(HIDDEN_BELOW)):
         return ""
-    return next((cls for width, cls in _HIDDEN_BELOW if width >= needed), "hidden")
+    return next((cls for width, cls in HIDDEN_BELOW.items() if width >= needed), "hidden")
 
 
 def _render_x_axis_labels(

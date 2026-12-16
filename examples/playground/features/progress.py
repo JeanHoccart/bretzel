@@ -51,12 +51,6 @@ class ProgressClient(ClientState, persist="memory"):
     label: str   = field(default="")
 
 
-def server_changed(state: ProgressPlayground) -> None:
-    # Typed param → the dispatcher hydrates the changed
-    # control's value into ``state`` (coerced + persisted).
-    pass
-
-
 def parse_extra_attrs(blob: str) -> dict:
     result: dict = {}
     for raw in blob.splitlines():
@@ -103,57 +97,43 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("value (0 → max)"):
-            ui.number_input(value=state.value,
-                     on_change=server_changed)
+            ui.number_input(value=state.value)
         with control("max"):
-            ui.number_input(value=state.max,
-                     on_change=server_changed)
+            ui.number_input(value=state.max)
         with control("indeterminate"):
-            ui.switch(checked=state.indeterminate,
-                      on_change=server_changed)
+            ui.switch(checked=state.indeterminate)
         with control("color"):
             ui.select(value=state.color,
-                      options=[(c, c) for c in COLORS],
-                      on_change=server_changed)
+                      options=[(c, c) for c in COLORS])
         with control("size"):
             ui.select(value=state.size,
-                      options=[(s, s) for s in SIZES],
-                      on_change=server_changed)
+                      options=[(s, s) for s in SIZES])
         with control("show_label"):
-            ui.switch(checked=state.show_label,
-                      on_change=server_changed)
+            ui.switch(checked=state.show_label)
         with control("label (overrides percentage)"):
             ui.input(value=state.label,
-                     placeholder="Uploading…",
-                     on_change=server_changed)
+                     placeholder="Uploading…")
         with control("classes"):
             ui.input(value=state.classes,
-                     placeholder="!h-2",
-                     on_change=server_changed)
+                     placeholder="!h-2")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-progress",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-progress")
         with control("aria-label"):
             ui.input(value=state.aria_label,
-                     placeholder="Upload progress",
-                     on_change=server_changed)
+                     placeholder="Upload progress")
         with control("style"):
             ui.input(value=state.style,
-                     placeholder="max-width: 320px",
-                     on_change=server_changed)
+                     placeholder="max-width: 320px")
         with control("extra_attrs (one per line, key=value)"):
             ui.textarea(value=state.extra_attrs, rows=3,
-                        placeholder="data-test=progress",
-                        on_change=server_changed)
+                        placeholder="data-test=progress")
         with control("tooltip"):
             ui.input(value=state.tooltip,
-                     placeholder="Sync in progress",
-                     on_change=server_changed)
+                     placeholder="Sync in progress")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", "True (default)"),
-                               ("off", "False (skip render)")],
-                      on_change=server_changed)
+                               ("off", "False (skip render)")])
 
     ui.divider()
 

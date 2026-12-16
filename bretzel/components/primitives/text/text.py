@@ -1,17 +1,26 @@
-"""``Text`` — typographic primitive (Archetype 1, leaf).
+"""``Text`` — typographic primitive.
 
 Polymorphic over the underlying HTML tag (``span`` by default) so the
 same component covers paragraphs, labels, captions, helper text, etc.
 without dragging variant-bloat.
 
+Rich text is composed, not written as markup: without a text, a
+``with`` block takes inline children, and the modifiers apply to the
+whole line::
+
+    with ui.text(size="sm"):
+        ui.text("Invoice for ")
+        ui.mark("Dupont")
 """
 
 from __future__ import annotations
 
 from typing import Any, ClassVar
 
-from bretzel.components.base import Component, reactive_prop
+from bretzel.components.base import Component, ComponentUsageError, reactive_prop
+from bretzel.components.base.theme_values import _ui_name_for_error
 from bretzel.components.primitives.text.theme import TEXT_THEME
+from bretzel.core import in_a_line
 from bretzel.core.tree import Element, TextNode
 from bretzel.state.scopes.client import ClientBinding
 
@@ -19,16 +28,18 @@ from bretzel.state.scopes.client import ClientBinding
 class Text(Component):
     """Inline / block text with typographic modifiers.
 
-    Pure leaf : no children, no `with` block. Pass the text as a
-    positional argument or via ``text=``. Tag defaults to ``span``
-    so the element drops cleanly inside another flow ; switch to
-    ``"p"`` for paragraphs, ``"label"`` for form labels, etc.
+    Pass the text as a positional argument or via ``text=``. Without
+    one, a ``with`` block composes the line from inline children
+    (``ui.text``, ``ui.mark``, ``ui.link``, ``ui.icon``…): the modifiers
+    apply to the whole, and a child that renders a block is refused.
+    A text AND a ``with`` block is refused too. Tag defaults to
+    ``span`` so the element drops cleanly inside another flow ; switch
+    to ``"p"`` for paragraphs, ``"label"`` for form labels, etc.
     """
 
     THEME: ClassVar[dict[str, Any]] = TEXT_THEME
     THEME_KEY: ClassVar[str] = "text"
     DEFAULT_TAG: ClassVar[str] = "span"
-    IS_CONTAINER: ClassVar[bool] = False
     # Curated reactive surface — only the text text. Visual axes
     # (size / weight / color / align / italic / decoration / truncate)
     # are design-time. ``text`` is the first positional arg.
@@ -73,7 +84,19 @@ class Text(Component):
         # pass through verbatim — ``render()`` decides how to emit each shape.
         # We skip ``text or ""`` because ``ClientBinding.__bool__``
         # raises (it would freeze a reactive value at server-render time).
+        self._has_text = text is not None
         self._text = "" if text is None else text
+
+    def __enter__(self) -> Text:
+        if self._has_text:
+            raise ComponentUsageError(
+                "ui.text() got a text AND a `with` block: the line is one or "
+                "the other. Write `ui.text(\"Invoice for Dupont\")`, or drop "
+                "the text and compose: `with ui.text(): ui.text(\"Invoice "
+                "for \"); ui.mark(\"Dupont\")`."
+            )
+        super().__enter__()
+        return self
 
     # ── Render ─────────────────────────────────────────────────────────
 
@@ -93,9 +116,11 @@ class Text(Component):
         # writes the property directly. ``ClientExpression`` IS a
         # ``ClientBinding`` subclass — the check below covers both, and
         # ``path_of`` resolves each to its full JS expression.
-        if isinstance(self._text, ClientBinding):
+        if self._children:
+            children: tuple[Any, ...] = self._render_inline_children()
+        elif isinstance(self._text, ClientBinding):
             attrs = {**attrs, "bz-text": self.path_of(self._text)}
-            children: tuple[Any, ...] = ()
+            children = ()
         elif isinstance(self._text, Component):
             # Universal contract : every text slot accepts a Component too.
             # The constructor already took it out of its parent
@@ -105,6 +130,39 @@ class Text(Component):
             children = (TextNode(str(self._text)),)
 
         return Element(tag=self._tag, attrs=attrs, children=children)
+
+    def _render_inline_children(self) -> tuple[Any, ...]:
+        """The children of a composed line, each one refused if it renders a block.
+
+        A block (a ``<div>``, a ``<p>``, a list) inside a ``<span>`` is
+        invalid markup, and inside a ``<p>`` the parser closes the
+        paragraph before it: the line breaks in two and the next morph no
+        longer matches the server's tree. What may sit in a line is HTML's
+        phrasing content (``core.in_a_line``: a link is judged by what it holds).
+
+        Judged on the RENDERED element, what the browser parses: a
+        ``tooltip=`` on a word wraps it in an anchor that is inline
+        because the word is. A child that renders no element
+        (``visible=False``, ``ui.fragment``) adds nothing to judge.
+        ``_render_one`` returns ``None`` only for a ``None`` child, so the
+        nodes line up with the children that are not ``None``.
+        """
+        nodes = self._render_children()
+        present = [child for child in self._children if child is not None]
+        for child, node in zip(present, nodes, strict=True):
+            if not (isinstance(child, Component) and isinstance(node, Element)):
+                continue
+            if in_a_line(node):
+                continue
+            tag = node.tag
+            raise ComponentUsageError(
+                f"ui.{_ui_name_for_error(child)}() renders a <{tag}> inside ui.text(): a "
+                "line of text only holds inline content (text, mark, link, "
+                "icon, badge…). Put the block beside the text, in a "
+                "ui.vstack or ui.hstack, or give it an inline tag "
+                "(`tag=\"span\"`)."
+            )
+        return nodes
 
     # ── Class composition ──────────────────────────────────────────────
 

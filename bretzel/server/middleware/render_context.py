@@ -400,7 +400,7 @@ async def _collect_form(
         # The body is truncated: nothing to parse, and the caller
         # answers 413.
         return {}, _replay_receive(buffered), _TOO_LARGE, buffered
-    replay = _replay_receive(buffered)
+    replay = _replay_receive(buffered, receive)
     if not buffered.size:
         return {}, replay, None, buffered
     if is_urlencoded:
@@ -524,7 +524,7 @@ async def _buffer_body(receive: Receive) -> _BufferedBody:
     return _BufferedBody(spool=spool, size=size)
 
 
-def _replay_receive(buffered: _BufferedBody) -> Receive:
+def _replay_receive(buffered: _BufferedBody, after: Receive | None = None) -> Receive:
     """Replay the body from the buffer, in chunks.
 
     Each call returns an INDEPENDENT ``Receive``: it carries its own
@@ -532,6 +532,12 @@ def _replay_receive(buffered: _BufferedBody) -> Receive:
     consumers (the parse here, then the downstream route) both read it
     from the start. A shared cursor would give the second an empty body,
     which is exactly the bug a buffer exists to avoid.
+
+    Past the body, the replay hands over to ``after``, the server's own
+    ``receive``: it alone knows whether the client has left. Answering
+    ``http.disconnect`` there cut every streamed response to a posted
+    form at its first byte — Starlette's ``StreamingResponse`` listens
+    for the disconnect while it streams, and stops on it.
     """
     position = 0
     done = False
@@ -539,7 +545,7 @@ def _replay_receive(buffered: _BufferedBody) -> Receive:
     async def replay() -> Message:
         nonlocal position, done
         if done:
-            return {"type": "http.disconnect"}
+            return await after() if after is not None else {"type": "http.disconnect"}
         buffered.spool.seek(position)
         chunk = buffered.spool.read(_REPLAY_CHUNK_BYTES)
         position = buffered.spool.tell()

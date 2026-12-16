@@ -14,11 +14,6 @@ from examples.playground.features.date_picker.state import (
 )
 
 
-def server_changed(state: DatePickerPlayground) -> None:
-    """Typed param - the dispatcher hydrates the changed control's value
-    into ``state`` (coerced + persisted). No ``**kwargs`` / ``setattr``."""
-
-
 def log(name: str) -> None:
     """Append ``name`` to the event log (keep last 12)."""
     state = DatePickerPlayground()

@@ -7,6 +7,312 @@ change between alpha releases.
 
 ## [Unreleased]
 
+## [0.1.0a11] - 2026-12-16
+
+### Added
+
+- `bretzel check` notes (`personal-view-in-app-state`) an `AppState` field
+  that reads like what one person looks at (`current`, `selected`, `open`…):
+  shared, it changes on everybody's screen. A note, it fails nothing.
+- `ui.scheduler(resources=[(id, label), …])` in the `day` view: one column
+  per person, room or van. An item names its column (`resource=`), and
+  dragging it to another one arrives as `Reschedule.resource`.
+- `@page(paper="A4")`: a page made to be printed, without the browser's own
+  margins and with its backgrounds kept (`A3`, `A4`, `A5`, `letter`, `legal`).
+- `bretzel check` (`sideways-import`): inside `features/`, a module imports
+  from its own folder, above or below, never from a cousin folder; the
+  message says where to move the shared piece.
+
+- `ui.message_input(echo=True)`: the message shows in the page's
+  `ui.message_list` as it is sent, before the server answers; a failed
+  send takes it back.
+- `ui.message_input(voice=True)` says where the dictation stands: the
+  button lights up, the bar reads « Listening… 0:07 », a refused
+  microphone is said. « Stop » reads as pressed at once.
+- `ui.message(writing="Reading the report…")`: what is being done, beside
+  the spinner.
+- In a `ui.message_list`, the text of a `writing` message is uncovered
+  letter by letter between two refreshes, and the list glides to its new
+  bottom. Nothing under "reduce motion".
+
+- The showcase has a `/testing` page: a small app, its `Visitor` test, and
+  a button that runs that test on the server, gesture by gesture — then a
+  test with a wrong name, to show what Visitor answers.
+- A phone's first visit loads once: with no `bz_screen` cookie yet,
+  `Sec-CH-UA-Mobile: ?1` (sent unasked by Chrome, Edge, Samsung Internet)
+  makes `Screen` draw the phone layout and sets the cookie, so the boot
+  script no longer reloads to correct a desktop paint. Safari and Firefox
+  send no hint and keep the one corrective reload.
+
+- `ui.column(hide_below=896)`: a table column that hides itself when the
+  table has less room than that width — a list beside an open panel, a
+  phone. Decided in the browser by a container query: no state is read
+  for it, and no request redraws the table. The widths are those of
+  `base/container.HIDDEN_BELOW` (240 … 1536 px); another is refused.
+- In `debug`, an action that re-renders a zone for nothing — a field it
+  read moved, what it shows did not — raises a `RuntimeWarning` naming
+  the zone, the field and the line of the app that read it.
+- `bretzel.testing.Visitor`: test an app without a browser. `open`,
+  `click`, `fill`, `check`, `select`, `should_see`, `should_not_see`
+  find elements by visible text, label or `aria-label` (`within=` to
+  narrow) and replay what `bridge.js` sends and applies, in-process on
+  Starlette's `TestClient`. Toasts are readable; two visitors share
+  `AppState` and the second one gets the first one's redraws. A refusal
+  lists what the page offers, the `within=` that disambiguates, or says
+  the gesture only runs browser code (`NoMatchError`,
+  `AmbiguousMatchError`, `ClientOnlyGestureError`). Needs `httpx`:
+  `pip install 'bretzel[testing]'`, a new extra.
+- App JavaScript libraries without npm: `py -m bretzel vendor add leaflet`
+  downloads a library once from the npm registry, checks its SHA-256 and
+  writes it under the app's `vendor/` with a manifest
+  (`bretzel-vendor.toml`); `list`, `remove`, `verify`. A known library
+  (`leaflet` 1.9.4, `katex` 0.19.1) carries its pinned fingerprint; any
+  other needs `--sha256`. A library that imports another is refused.
+- An AnyWidget module imports a vendored library by name
+  (`import * as L from "leaflet"`): every page carries one import map,
+  hashed into `script-src`; the library's stylesheet is linked before the
+  widget's; `/_bretzel/lib/` serves only the files the manifest lists.
+- `bretzel check` (`anywidget-module`) names the `vendor add` command for a
+  missing library and refuses a `vendor/` that differs from its manifest;
+  the app refuses to start on such a folder.
+- Playground: `/leaflet` (a map whose clicked marker reaches Python) and
+  `/katex` (a formula bound to a `ClientState` field).
+- `AnyWidget`: Bretzel hosts anywidget front-end modules (AFM). Traits are
+  class annotations and take a value, a server state field (written back by
+  `save_changes()`, signed at render) or a `ClientState` field;
+  `on_message=` receives `model.send(...)`; `.send(...)` is a client action
+  that fires `msg:custom`. Modules, stylesheets and their relative imports
+  are served under `/_bretzel/module/`, CSP-compatible.
+- `bretzel describe module:Class` describes an app's widget; new lint rule
+  `anywidget-module`.
+- Playground: `/anywidget`, a counter widget whose traits are bound to
+  server and client state.
+- `ui.text` with no text takes inline children in a `with` block: its
+  modifiers apply to the whole line, and a block child is refused. A
+  composed line works as a button or link label and as a table cell.
+- `ui.mark(text)`: the HTML `<mark>`, highlighted with the theme's warning
+  wash, keeping the line's ink; bindable like `ui.text`.
+- `on_visible=` on every component: an event (server function, client
+  expression or list) when the element comes on screen, again each time it
+  comes back, without looping. `ui.button("Load more", on_click=load_more,
+  on_visible=load_more)` replaces a hand-written `hx-trigger="intersect"`.
+- `keyshortcuts=` in the `aria-keyshortcuts` format (`"Control+K Meta+K"`,
+  `"Escape"`): the key focuses a field or clicks the element; nothing while
+  typing elsewhere, on a hidden or disabled element, or when an open dialog
+  or list takes Escape. A wrong format is refused at construction.
+- `ui.sidebar_trigger(label=…)`: an accessible name per button; the default
+  stays `texts["sidebar.toggle"]`.
+- Two `bretzel check` rules: `unnamed-control` refuses a control with no
+  accessible name (no `label=`, `placeholder=`, `aria-label`, nor a
+  `ui.form_field` around it); `unknown-color` refuses a colour the theme
+  does not have.
+- `bretzel probe --login USER --port N`; `p.login()` and
+  `p.state(…, of=window)` read the session or user state of a window.
+- `bretzel describe` of a state says how long it is kept (`Kept`) and which
+  tabs receive its changes (`Changes`).
+
+- `ui.mark` highlights with a generated step, `bg-<color>-mark`, dosed per
+  mode by the ink (text 7:1, muted text 4.5:1): it reads on dark pages.
+- Dev mode warns when a shell wraps its `ui.outlet()` inside a `ui.pane`
+  while a page asks for the remaining height with `flex-1`, and says what
+  to write.
+- `bretzel check` refuses a hand-written `hx-trigger` of `intersect` /
+  `revealed` (use `on_visible=`) or a key listened `from:` elsewhere (use
+  `keyshortcuts=`).
+- `on_visible=` fires when a closed dialog or drawer opens, and on each
+  reopening.
+
+- Python string and list methods on a `ClientState` field, evaluated in
+  the browser with Python's semantics: `strip`, `lower`, `upper`,
+  `startswith`, `endswith`, `replace`, indexing (`x[-1]`, `x["key"]`),
+  slicing (`x[a:b]`), `lookup(table, default)`, and `format(spec)`
+  (`[+][,][.N](f|d|%)`, separators in the page's language; other specs are
+  refused at construction).
+- List writes on a client field: `append(x)`, `remove(x)` (first
+  occurrence, no error when absent), `toggle(x)`; `set()` accepts an
+  expression.
+- An offline indicator on every page: a small sign at the foot of the
+  screen while the browser is offline, or while a live stream that was open
+  stays down for more than 5 s; it goes when the link comes back. It shows
+  `LiveConnection().offline`, a new field; `Bretzel(offline_indicator=False)`
+  turns it off, for an app that binds its own sign to that field.
+
+### Changed
+
+- **Lighter defaults.** Fields sit on the surface with a visible line instead
+  of a grey fill; the solid button and the current page of a pager lose their
+  shadow; a segmented choice is a pill edged in the colour; the active entry
+  of a sidebar is tinted, no longer solid; anchored panels, chart grids,
+  alerts, banners and skeletons weigh less. An app that styles these parts in
+  its theme keeps its look.
+- The dark theme starts from a dark grey, no longer from near black.
+- `ui.avatar` is `variant="soft"`, `color="muted"` by default (was `solid` /
+  `primary`), and `ui.diagram` is `color="muted"` (was `primary`).
+- One live stream (SSE) per browser, no longer one per tab: a sixth tab on
+  HTTP/1.1 used to block the whole app.
+- The render caches keep one copy of what they held many times: 78 -> 61 MB
+  of traced memory on the comparison's Helpdesk with 20 users.
+
+- A table cell is now kept once for every session when all it read is the
+  same for everyone: the row, the language, the column, fields of an
+  `AppState`. A cell that read a session's, a user's or a page's state, or
+  asked who or where it renders for (`auth.user_id()`, `Screen()`, a form
+  token), stays kept for its own session. A session's first list no
+  longer rebuilds every cell: 149-159 ms -> 66-68 on the comparison's
+  Helpdesk (50 rows, in process), and the memo no longer keeps one copy per
+  user of the same rows.
+- The framework's own copied scripts are "third-party":
+  `bretzel/render/third_party.py`, cache `.bretzel/third-party/`, route
+  `/_bretzel/third-party`. `bretzel vendor --force` is removed; use
+  `python -m bretzel.render.third_party --force`.
+- `interpolated-handler-script` is now `handler-script`: it reports any
+  string an app writes into an `on_*`, any `ClientAction(...)` an app
+  builds, and a `<script>` given to `ui.html`.
+- Imperative methods and client field actions return `ClientAction`;
+  several actions are given as a list.
+- The `server-choice-without-action` rule is removed: a value bound to a
+  server state now sends itself (below), no empty handler needed.
+- `href=` / `target=` / `download=` / `rel=` on a component that does not
+  render an `<a>` raise a `ComponentUsageError` at construction, no longer
+  at render.
+
+- Every control bound to a server state with no `on_change=` writes its
+  value into the state on `change` — text fields when left or on Enter,
+  `slider`, `number_input`, date pickers, `pagination`, `checkbox` /
+  `switch` (`checked`) and the choices. Inside a form nothing is sent
+  before the submit, even in a zone redrawn under the form. Not sent:
+  `editor` (its change fires per keystroke), `diagram`, `message_input`.
+- Components that draw their own element (`input`, `heading`, `checkbox`,
+  `radio`, `switch`, `sidebar_trigger`, the bar tools, and the children
+  their parent draws: `tab`, `tab_panel`, `step`, `step_panel`,
+  `accordion_item`, `tree_node`, `scheduler_item`, `toggle_button`,
+  `breadcrumb_item`) refuse `tag=` at construction; `bretzel describe`
+  lists it under "Refused".
+- `href=` turns a component into an `<a>` through one framework rule; an
+  explicit `tag=` that cannot carry a link is refused instead of silently
+  dropping the link.
+- A tooltip on an inline element is anchored by a `<span>`, so a sentence
+  with tooltips stays valid HTML.
+- Escape goes to whatever takes it: open overlays, a select's list, a
+  drag, a scheduler gesture and a chart's keyboard walk call
+  `preventDefault()`, and `keyshortcuts="Escape"` no longer fires on the
+  same press. A list open inside a dialog now closes alone.
+
+- `%`, `round`, `length()` and `contains()` on client fields follow
+  Python: `-7 % 3` is 2, `round(2.5)` is 2, a length counts characters,
+  `contains` compares by value.
+
+### Removed
+
+- Raw JavaScript strings in `on_*` handlers (refused at construction) and
+  `<script>` in `ui.html`: an app's own JavaScript lives in an AnyWidget
+  module.
+- `push()` on a client field: write `append()`.
+- `to_fixed()`: write `format(".2f")`.
+- `ClientExpression` from the public exports: compose from a `ClientState`
+  field; `bretzel check` refuses the import in an app.
+
+### Security
+
+- An app no longer writes script through `attrs=` or `**kwargs`: an attribute
+  the page runs (`on…`, a `bz-*` directive, `hx-on*`, `hx-vars`, a `js:`
+  `hx-vals`/`hx-headers`, an `hx-trigger` filter) given as a string is
+  refused at construction, with what to write instead; `tag="script"` too.
+- `ui.html` and `ui.markdown` clean their markup on a whitelist (standard
+  library parser, no dependency): inline handlers, `javascript:` and
+  document `data:` URLs, `<script>`, `<object>`, `<embed>`, external SVG
+  `<use>` are dropped, a `srcdoc` is cleaned as a document. A `<script>`
+  in `ui.html` is now removed rather than refused; `bretzel check`
+  (`handler-script`) reports markup written in the code that the cleaning
+  would cut.
+- A `data:` URL holding a document (`data:text/html,…`) is treated as a
+  script URL, on the server and in the runtime.
+
+### Fixed
+
+- A double click never acts on the next item: when the first click redraws the
+  zone under the pointer, the second one sends nothing.
+- `redirect()` from an action no longer loses what the action did: the
+  notification, the client state it wrote and the zones it redrew reach a page
+  that stays (a file download, a dialog that closes).
+- An error page drawn after `abort()` starts from a blank page: the half-drawn
+  shell no longer comes twice.
+- `ui.code` and the code blocks of `ui.markdown` take the theme's surface and
+  line height, no longer Pygments' grey box.
+- A truncated text with a tooltip stays truncated.
+
+- **The default primary stays visible on every dark plane.** When the dark
+  planes rose a step, the brown fell to 2.96:1 on the field grey: a chosen
+  `ui.toggle_group` pill, edged in it, no longer stood out from its rail
+  (WCAG 1.4.11 asks 3:1). It is lifted by a hair, `#9e5e34` → `#a05f35`.
+
+- A zone refreshed over the live stream is patched again in a page with a
+  layout. Its request inherited the target of boosted links, so the runtime
+  announced the shell's zones in place of the zone asked for: the server
+  shipped it whole every time, and the whole outlet was wired again. One
+  status change in the comparison's Helpdesk (four zones refreshed) cost
+  320 KB of HTML and 83 ms of JavaScript; 6 KB and 19 ms now.
+- Inserting an element no longer makes the browser restyle everything
+  around it. The editor spaced its blocks with `[&>*+*]`, and a sibling
+  combinator between two `*` gives Chromium nothing to key on: it
+  recalculated the whole parent of every element inserted anywhere, in
+  every app (the rule is in every sheet, editor on the page or not).
+  Measured on the comparison's Helpdesk, a panel opening beside a
+  50-row table: 23 ms of style recalculation per open, 9 ms now. The
+  editor looks the same (`:where(:not(:first-child))`).
+
+- An app that starts again — a test client opened after the last one
+  closed, each `Visitor` test — no longer adds a second copy of its routes:
+  a start takes out the routes of the previous one. The table grew by one
+  full copy per start for as long as the process lived.
+- `form.errors.get("x")` and `form.errors["x"]` are a read of the field
+  `x`, no longer of the whole state; reading them all (`if form.errors`,
+  a loop) still follows every field. `ui.form_field` read its message
+  that way, so a list holding a field bound to a view state was redrawn
+  by each change of that state. Measured on the bench Helpdesk: opening a ticket
+  42 → 21 ms server side, closing it 38 → 6 ms.
+- An action that cannot reach the server is no longer silent: a refused
+  connection, a network cut or a timeout shows an error toast like a
+  4xx/5xx does ("Server unreachable: nothing was saved."), and what was
+  typed stays on screen. The failure texts, "Request failed (500)"
+  included, come from the framework's text table (`request.failed`,
+  `request.unreachable`, `request.timeout`) and follow `lang=` and
+  `translations=`.
+- A choice whose request fails goes back: a toggle group, a checkbox, a
+  select bound to a server state returns to the last value the server
+  took, instead of showing a filter the toast says was not applied.
+  Text typed in a field still stays on screen.
+- The error toast draws its icon with the server cut off: every full page
+  carries the glyph data of that toast and of its close button (about
+  1 kB), where it used to ask the network for them, just when there was
+  none, and showed an empty box.
+- A request the server refuses (a stale signature, a page idle too long)
+  is said in the page's language ("The server refused the request: please
+  reload the page.", text `request.refused`); the server's own words, for
+  the developer, go to the console.
+- Client expressions follow Python's truth and equality on lists and
+  dicts: an empty list is false for `~`, `&`, `|`, `.then_else` and
+  `visible=`, and `==` / `!=` compare two lists or dicts by value.
+- A page under the top bar of a `ui.viewport` + `ui.pane` shell fills the
+  remaining room with `flex-1 min-h-0` on its root, with no height copied
+  from the shell.
+- An `input` bound to a `Decimal` or `UUID` field no longer fails to
+  render once it carries an action.
+- A draft being typed in a server-bound field survives another tab's
+  redraw of its zone unless the server's value for that field changed.
+- A `form_field` nested in another one is no longer labelled by the outer
+  field.
+- A child drawn by its parent (tab, step, tree node) keeps the carriers of
+  its extra server handlers.
+- CRM example: the management account no longer crashes `/accounts`.
+- A page no longer pays htmx's history snapshot on every request that
+  pushes or replaces the URL: htmx cloned and serialized the whole
+  `<body>` even with its history cache at 0 (~40 ms of main thread on a
+  page of a few thousand elements).
+- Past a posted form's body, the request's `receive` asks the server
+  whether the client left instead of answering that it did: a streamed
+  response to a form post was cut at its first byte.
+
 ## [0.1.0a10] - 2026-12-03
 
 ### Added

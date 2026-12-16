@@ -52,10 +52,6 @@ class EmbedPlayground(PageState):
     visible: str = field(default="on")
 
 
-def server_changed(state: EmbedPlayground) -> None:
-    pass
-
-
 def build_preview(state: EmbedPlayground):
     kwargs: dict = {"title": state.title}
     if state.ratio:
@@ -81,34 +77,27 @@ def server_panel() -> None:
 
     with ui.grid(cols={"base": 1, "sm": 2, "md": 3}, gap="md"):
         with control("title (obligatoire)"):
-            ui.input(value=state.title, placeholder='Describe the frame',
-                     on_change=server_changed)
+            ui.input(value=state.title, placeholder='Describe the frame')
         with control("ratio"):
             ui.select(value=state.ratio,
-                      options=[("", "aucun")] + [(r, r) for r in RATIOS],
-                      on_change=server_changed)
+                      options=[("", "aucun")] + [(r, r) for r in RATIOS])
         with control("sandbox"):
             ui.select(value=state.sandbox_mode,
                       options=[("baseline", 'default (Bretzel base)'),
                                ("custom", "liste explicite"),
                                ("maximal", 'sandbox="" — everything refused'),
-                               ("none", "None — aucune restriction")],
-                      on_change=server_changed)
+                               ("none", "None — aucune restriction")])
         with control("liste explicite (si sandbox=liste)"):
             ui.input(value=state.custom_sandbox,
-                     placeholder="allow-scripts",
-                     on_change=server_changed)
+                     placeholder="allow-scripts")
         with control("classes"):
-            ui.input(value=state.classes, placeholder="rounded-lg",
-                     on_change=server_changed)
+            ui.input(value=state.classes, placeholder="rounded-lg")
         with control("id"):
-            ui.input(value=state.custom_id, placeholder="my-frame",
-                     on_change=server_changed)
+            ui.input(value=state.custom_id, placeholder="my-frame")
         with control("visible"):
             ui.select(value=state.visible,
                       options=[("on", 'True (default)'),
-                               ("off", 'False (nothing rendered)')],
-                      on_change=server_changed)
+                               ("off", 'False (nothing rendered)')])
 
     ui.divider()
 

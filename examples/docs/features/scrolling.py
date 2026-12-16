@@ -77,6 +77,26 @@ def scrolling_page() -> None:
 
             with ui.card():
                 with ui.vstack(gap="sm"):
+                    ui.heading('A page that fills the room left', level=2)
+                    ui.text(
+                        'Under the shell\'s top bar, a page that must take '
+                        'the whole height left — columns that scroll each '
+                        'on their own, a detail panel — writes `flex-1 '
+                        'min-h-0` on its root, like any region that takes '
+                        'the remaining space. No height copied from the '
+                        'shell, no `calc()`. A page without it grows with '
+                        'its content, and the pane scrolls it. The outlet '
+                        'must be the pane\'s own child: its padding goes on '
+                        '`ui.outlet(classes="p-8")`, not on a wrapper.',
+                        color="muted", size="sm",
+                    )
+                    ui.code(
+                        '@page("/board", layout=shell)\ndef board() -> None:\n    with ui.hstack(align="stretch", classes="flex-1 min-h-0"):\n        with ui.pane(): ...      # scrolls on its own\n        with ui.pane(): ...\n',
+                        lang="python",
+                    )
+
+            with ui.card():
+                with ui.vstack(gap="sm"):
                     ui.heading("Which one to pick", level=2)
                     ui.table(
                         columns=[
