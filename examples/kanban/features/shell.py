@@ -6,7 +6,11 @@ would take the other three along and the banner with them.
 
 **One row**, read left to right as a sentence: which board, which cards,
 what I can do. The project and its sprint, then the filters, then the
-history, the display settings, who I am, and the one creative action.
+history, who I am, and the one creative action. What one sets once —
+the theme, the language, the API key — waits behind one button
+(:func:`reglages`): beside the filters, it weighed as much as they do and
+pushed the bar to three rows on a laptop. Below 1280 px the filters take
+a second row.
 
 **The filter controls live HERE, outside any ``@refreshable`` zone.** A
 zone containing the search field would re-render it at every debounced
@@ -40,18 +44,22 @@ from examples.kanban.features.donnees import (
     ETIQUETTES,
     INITIALES,
     MEMBRES,
-    NOMS,
     Tableau,
     colonnes,
 )
 from examples.kanban.features.logic import (
+    GROUPE,
+    ZONE_ARCHIVE,
     annuler,
+    archiver,
     creer,
     devenir,
     filtrer,
     refaire,
 )
 from examples.kanban.features.state import Filtres, Moi, Nouvelle
+from examples.shared.brand import SHARE_IMAGE
+from examples.shared.sites import HOME
 
 
 @refreshable
@@ -70,11 +78,10 @@ def identite() -> None:
     """
     moi = Moi().membre
     with ui.dropdown(
-        trigger=ui.button(
-            NOMS[moi].split()[0], variant="ghost", size="md",
-            icon_left=ui.avatar(variant="solid", initials=INITIALES[moi], size="xs",
-                                color=COULEURS[moi]),
-            icon_right="chevron-down",
+        trigger=ui.icon_button(
+            ui.avatar(variant="solid", initials=INITIALES[moi], size="sm",
+                      color=COULEURS[moi]),
+            variant="ghost", size="md",
             tooltip=t("Who you are on this board"),
         ),
         align="end",
@@ -96,19 +103,21 @@ def connexion() -> None:
     responses it claims to describe.
     """
     live = LiveConnection()
-    with ui.hstack(align="center", gap="xs", classes="shrink-0"):
-        ui.icon("radio", color="success", size="sm", visible=live.connected,
-                tooltip=t("Live — your other windows follow"))
-        ui.icon("radio", color="muted", size="sm", visible=~live.connected,
-                tooltip=t("Stream interrupted"))
+    ui.icon("radio", color="success", size="sm", visible=live.connected,
+            tooltip=t("Live — your other windows follow"))
+    ui.icon("radio", color="muted", size="sm", visible=~live.connected,
+            tooltip=t("Stream interrupted"))
 
 
-def langue() -> None:
-    """The language selector — two entries, and the current one is ticked.
+def reglages() -> None:
+    """What one sets once: the theme, the language, the board's API.
 
-    A dropdown and not a toggle: ``Language.set`` is the framework's
-    door, it writes a year-long cookie and reloads the page in that
-    language. What the app owns is its own sentences
+    **The theme is three ticked rows**: the choice lives in the browser,
+    and ``checked=`` follows it there, with no request.
+
+    **The languages are two ticked rows**: ``Language.set`` is the
+    framework's door, it writes a year-long cookie and reloads the page in
+    that language. What the app owns is its own sentences
     (:mod:`examples.kanban.core.i18n`); what Bretzel owns is the
     resolution and the transport.
 
@@ -121,41 +130,33 @@ def langue() -> None:
     in. Every real app meets the same boundary.
     """
     code = Language().code
+    api = dialogue_api()
     with ui.dropdown(
-        trigger=ui.icon_button("languages", variant="ghost", size="md",
-                               tooltip=t("Language")),
+        trigger=ui.icon_button("settings", tooltip=t("Settings")),
         align="end",
     ):
+        for mode, libelle, icone in (("light", t("Light"), "sun"),
+                                     ("dark", t("Dark"), "moon"),
+                                     ("system", t("System"), "monitor")):
+            ui.dropdown_item(label=libelle, icon_left=icone,
+                             checked=ColorScheme().mode == mode,
+                             on_click=ColorScheme.set(mode))
+        ui.divider()
         for cle, libelle in (("en", "English"), ("fr", "Français")):
             ui.dropdown_item(
-                label=libelle,
+                label=libelle, icon_left="languages",
                 checked=code.startswith(cle),
                 on_click=partial(Language.set, cle),
             )
+        ui.divider()
+        ui.dropdown_item(label=t("This board's API"), icon_left="code",
+                         on_click=api.open())
 
 
-def theme_sombre() -> None:
-    """Light / dark, one button each and CSS shows the right one.
-
-    Two buttons rather than one whose icon would depend on the scheme:
-    the scheme lives in the browser, so the server cannot pick the icon.
-    """
-    ui.icon_button(
-        "moon", variant="ghost", size="md",
-        on_click=ColorScheme.toggle(),
-        tooltip=t("Switch to dark"),
-        classes="dark:hidden",
-    )
-    ui.icon_button(
-        "sun", variant="ghost", size="md",
-        on_click=ColorScheme.toggle(),
-        tooltip=t("Switch to light"),
-        classes="hidden dark:inline-flex",
-    )
-
-
-def dialogue_api() -> None:
+def dialogue_api() -> ui.dialog:
     """This board's API: a ready command, and the reference.
+
+    Returns the dialog, closed: the settings menu opens it.
 
     The routes, and why the key reaches THIS board:
     :mod:`examples.kanban.features.api`.
@@ -206,8 +207,7 @@ Invoke-RestMethod @request""",
         ui.text(t("The key opens your session: your board, nobody else's. "
                    "Keep it to yourself."),
                 size="sm", color="muted", tag="p")
-    ui.icon_button("code", variant="ghost", size="md",
-                   tooltip=t("API"), on_click=boite.open())
+    return boite
 
 
 def dialogue_nouvelle() -> None:
@@ -227,8 +227,40 @@ def dialogue_nouvelle() -> None:
                       on_click=boite.close())
             ui.button(t("Create"), type="submit",
                       color="primary", icon_left="plus")
-    ui.button(t("New card"), color="primary",
-              size="md", icon_left="plus", on_click=boite.open())
+    # On a phone only the plus shows; the words stay for a screen reader.
+    ui.button(ui.text(t("New card"), classes="max-sm:sr-only"),
+              icon_left="plus", on_click=boite.open(), classes="max-sm:px-3")
+
+
+def bande_archive() -> None:
+    """The board's exit: a strip over the banner, shown while dragging.
+
+    This is a terminal action, not a fifth column: the runtime reports a
+    drop to this zone without inserting a card into it. The floating
+    preview stays visible until release.
+
+    **It covers the banner, whatever its height, and takes no room.**
+    Nobody filters with a card in hand, so the place is free at that
+    moment; a strip under the columns kept 60 px empty all the rest of the
+    time, and one laid over their foot would archive the card one meant to
+    put last.
+
+    At rest it is transparent and lets clicks through; the drag engine
+    marks every zone that would accept the card in flight with
+    ``data-bz-drop-ok``, and that mark is what makes it appear.
+    """
+    with ui.dropzone(
+        name=ZONE_ARCHIVE, accepts=[GROUPE], locked=True,
+        terminal=True, on_move=archiver,
+        color="error",
+        classes="absolute inset-x-3 inset-y-2 z-10 flex items-center "
+                "justify-center gap-2 opacity-0 pointer-events-none "
+                "transition-opacity duration-150 "
+                "data-[bz-drop-ok=true]:opacity-100 "
+                "data-[bz-drop-ok=true]:pointer-events-auto",
+    ):
+        ui.icon("archive", size="sm", color="error")
+        ui.text(t("Drop here to archive"), size="sm", color="error")
 
 
 @refreshable
@@ -239,8 +271,8 @@ def commandes() -> None:
     changes with every write.
 
     Archiving has no button here: it acts on ONE card, so it lives with
-    the card — the strip that appears under the board while one drags,
-    and the drawer's button.
+    the card — the strip that appears while one drags
+    (:func:`bande_archive`), and the drawer's button.
     """
     tableau = Tableau()
     with ui.hstack(align="center", gap="none", classes="shrink-0"):
@@ -267,7 +299,7 @@ def commandes() -> None:
 
 
 def filtres_du_bandeau() -> None:
-    """Search, assignee, label — the three server-side filters.
+    """Search, label, assignee — the three server-side filters, then undo.
 
     The assignee is a row of avatars and not a list: on a board one
     recognises a face before a name, and the current filter stays in
@@ -280,26 +312,31 @@ def filtres_du_bandeau() -> None:
     # filter would be a bug on a board whose cards get dragged.
     ui.input(
         value=filtres.q, on_input=filtrer, debounce=350,
-        placeholder=t("Search a card"),
+        placeholder=t("Search"),
         icon_left="search", size="md", clearable=True,
-        classes="w-[15rem]",
+        # The field gives way first: the faces and the label keep their size.
+        classes="flex-1 min-w-[9rem] max-w-[15rem]",
     )
-    with ui.toggle_group(value=filtres.qui, on_change=filtrer, size="md",
-                         color="primary"):
-        ui.toggle_button(value="tous", label=t("All"),
-                         tooltip=t("The whole team"))
-        for cle, nom, initiales, couleur in MEMBRES:
-            ui.toggle_button(
-                value=cle,
-                icon=ui.avatar(variant="solid", initials=initiales, size="xs", color=couleur),
-                tooltip=t("{nom}'s cards", nom=nom),
-            )
     ui.select(
         value=filtres.etiquette, on_change=filtrer, size="md",
-        classes="w-[9rem]", attrs={"aria-label": t("Labels")},
+        classes="w-[10.5rem]", attrs={"aria-label": t("Labels")},
         options=[("toutes", t("All labels")),
                  *[(cle, lib) for cle, lib, _ in ETIQUETTES]],
     )
+    # One block: on a phone the faces and the two arrows share a row, and the
+    # faces scroll rather than push the arrows to a row of their own.
+    with ui.hstack(gap="sm", classes="min-w-0 max-sm:w-full"):
+        with ui.toggle_group(value=filtres.qui, on_change=filtrer, size="md",
+                             color="primary"):
+            ui.toggle_button(value="tous", label=t("All"),
+                             tooltip=t("The whole team"))
+            for cle, nom, initiales, couleur in MEMBRES:
+                ui.toggle_button(
+                    value=cle,
+                    icon=ui.avatar(variant="solid", initials=initiales, size="xs", color=couleur),
+                    tooltip=t("{nom}'s cards", nom=nom),
+                )
+        commandes()
 
 
 #: The demo's head, in English like the default language: this is the
@@ -309,7 +346,6 @@ DESCRIPTION = (
     "A shared Kanban board written in Python only with Bretzel: drag cards, "
     "undo, and watch a second browser window follow — no JavaScript to write."
 )
-SHARE_IMAGE = "https://bretzel-py.dev/assets/share-card.png"
 
 
 @layout
@@ -324,46 +360,43 @@ def shell() -> None:
     ui.meta_tag(name="twitter:card", content="summary_large_image")
     ui.meta_tag(name="twitter:image", content=SHARE_IMAGE)
     with ui.viewport(direction="col"):
-        with ui.hstack(justify="between", align="center", gap="md",
-                       wrap=True,
-                       classes="shrink-0 px-5 py-4 border-b "
+        with ui.hstack(tag="header", justify="between", gap="md", wrap=True,
+                       classes="relative shrink-0 px-5 py-3 border-b "
                                "border-text/10"):
-            with ui.hstack(align="center", gap="lg", wrap=True):
+            with ui.hstack(gap="sm", classes="shrink-0"):
                 # The way back to the site this demo is shown from: a
-                # visitor who landed here from the Demos page, or straight
-                # from a link, gets home in one click.
-                ui.button(t("Bretzel demos"), href="https://bretzel-py.dev/demos/",
-                          icon_left="arrow-left", variant="ghost", size="sm")
-                with ui.hstack(align="center", gap="sm", classes="shrink-0"):
-                    with ui.hstack(align="center", justify="center",
-                                   classes="bz-c-primary h-10 w-10 "
-                                           "rounded-field bg-(--bz-solid) "
-                                           "text-(--bz-on-solid)"):
-                        ui.icon("kanban", size="md")
+                # visitor who landed here straight from a link gets home in
+                # one click.
+                ui.icon_button("arrow-left",
+                               href=HOME,
+                               tooltip=t("Bretzel website"))
+                with ui.vstack(gap="none"):
                     ui.heading(t("Client portal rework"),
-                               level=1, size="md", weight="semibold")
-                    ui.badge("Sprint 24", variant="soft", color="primary",
-                             size="md")
-                with ui.hstack(align="center", gap="md", wrap=True):
-                    filtres_du_bandeau()
-
-            with ui.hstack(align="center", gap="sm", classes="shrink-0"):
-                connexion()
-                commandes()
-                ui.divider(orientation="vertical", classes="h-6")
-                theme_sombre()
-                langue()
-                dialogue_api()
+                               level=1, size="sm", weight="semibold")
+                    with ui.hstack(gap="xs"):
+                        ui.text("Sprint 24", size="xs", color="muted")
+                        connexion()
+            # Under 1280 px the filters are the second row, whole, rather
+            # than split between two rows.
+            with ui.hstack(gap="sm", wrap=True,
+                           classes="min-w-0 max-xl:order-last "
+                                   "max-xl:w-full xl:flex-1 "
+                                   "xl:justify-center"):
+                filtres_du_bandeau()
+            with ui.hstack(gap="xs", classes="shrink-0"):
+                reglages()
                 identite()
                 dialogue_nouvelle()
+            bande_archive()
 
         ui.outlet(classes="flex-1 min-h-0 flex")
 
 
 feature = Feature(
     name="shell", kind="shell",
-    provides=[shell, identite, connexion, langue, theme_sombre,
-              dialogue_api, dialogue_nouvelle, commandes, filtres_du_bandeau,
+    provides=[shell, identite, connexion, reglages,
+              dialogue_api, dialogue_nouvelle, bande_archive, commandes,
+              filtres_du_bandeau,
               DESCRIPTION, TITLE],
     uses=["donnees", "state", "logic"],
 )

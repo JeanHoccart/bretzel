@@ -14,6 +14,7 @@ from bretzel.components.base.events import (
     client_event_attr,
     cross_check_events,
     encode_handler_id,
+    split_handlers,
 )
 from bretzel.server.handlers import encode_args
 
@@ -30,6 +31,9 @@ class _Holder:
 
     @classmethod
     def class_handler(cls) -> None:
+        pass
+
+    def instance_handler(self) -> None:
         pass
 
 
@@ -68,6 +72,10 @@ class TestEncode:
 
         with pytest.raises(HandlerError, match="Closure"):
             outer()
+
+    def test_method_of_an_object_rejected(self) -> None:
+        with pytest.raises(HandlerError, match="method of an object"):
+            encode_handler_id(_Holder().instance_handler)
 
     def test_non_callable_rejected(self) -> None:
         with pytest.raises(HandlerError, match="callable"):
@@ -272,3 +280,13 @@ class TestPending:
 
         html = self._html(lambda: ui.skeleton(visible=ui.pending(my_handler)))
         assert "display:none" in html
+
+
+class TestHandlerLists:
+    @pytest.mark.parametrize("lost", [42, {"a": 1}, object()])
+    def test_an_entry_nothing_can_run_is_refused(self, lost: object) -> None:
+        with pytest.raises(HandlerError, match="on_click"):
+            split_handlers("Button", "on_click", [my_handler, lost])
+
+    def test_none_stays_a_way_to_leave_one_out(self) -> None:
+        assert split_handlers("Button", "on_click", [my_handler, None]) == (my_handler, None)

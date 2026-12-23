@@ -158,7 +158,9 @@ def validate_component_overrides(
 
     1. a **component key** no ``THEME_KEY`` carries;
     2. a **group** that component does not have;
-    3. a ``slots`` key that component never composes.
+    3. a ``slots`` key that component never composes;
+    4. a value of the wrong shape: a string where a mapping goes, or a
+       slot that is not a string of classes.
     """
     for name, override in components.items():
         groups = vocabulary.get(name)
@@ -170,7 +172,10 @@ def validate_component_overrides(
                 f"`'sidebar'`. `bretzel describe <name>` gives it."
             )
         if not isinstance(override, Mapping):
-            continue
+            raise ThemeError(
+                f"Theme(components={{{name!r}: {override!r}}}): expected a "
+                f'mapping, for example {{{name!r}: {{"slots": {{"root": "…"}}}}}}.'
+            )
         for group, entries in override.items():
             if group not in groups:
                 raise ThemeError(
@@ -178,8 +183,15 @@ def validate_component_overrides(
                     f"`{name}` has no `{group}` group. Its groups: "
                     f"{', '.join(sorted(groups)) or '(none)'}."
                 )
-            if group != CLOSED_GROUP or not isinstance(entries, Mapping):
+            if group != CLOSED_GROUP:
                 continue
+            if not isinstance(entries, Mapping) or not all(
+                    isinstance(classes, str) for classes in entries.values()):
+                raise ThemeError(
+                    f"Theme(components={{{name!r}: {{'slots': {entries!r}}}}}): "
+                    f"expected a mapping of slot names to classes, each a "
+                    f'string: {{"root": "rounded-full p-2"}}.'
+                )
             unknown = sorted(set(entries) - set(groups[group]))
             if unknown:
                 raise ThemeError(

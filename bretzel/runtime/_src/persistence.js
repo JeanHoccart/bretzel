@@ -13,6 +13,10 @@
  * saves that one field: tabs sharing localStorage each write only what
  * they changed, so none erases another's field. A tab sees what another
  * wrote at its next load.
+ *
+ * Storage the browser refuses (site data blocked) or that is full costs
+ * the persistence, never the page: the value lives in memory, and the
+ * console says so.
  */
 (function () {
   "use strict";
@@ -20,9 +24,14 @@
 
   const storages = new Map(); // instancePath → Storage
 
+  // Reading ``window.localStorage`` is itself what a browser refuses.
   function storageFor(mode) {
-    if (mode === "session") return window.sessionStorage;
-    if (mode === "local") return window.localStorage;
+    try {
+      if (mode === "session") return window.sessionStorage;
+      if (mode === "local") return window.localStorage;
+    } catch (e) {
+      console.warn("bz: browser storage refused, nothing persists —", e);
+    }
     return null;
   }
 
@@ -64,7 +73,11 @@
     if (!storage) return;
     const saved = readSnapshot(storage, path);
     saved[fullPath.slice(cut + 1)] = value;
-    storage.setItem(storageKey(path), JSON.stringify(saved));
+    try {
+      storage.setItem(storageKey(path), JSON.stringify(saved));
+    } catch (e) {
+      console.warn("bz: browser storage full,", fullPath, "not saved —", e);
+    }
   }
 
   $bz._persistence = { register: register, notify: notify };

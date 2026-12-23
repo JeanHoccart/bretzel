@@ -11,16 +11,25 @@ from typing import Any, ClassVar
 
 from bretzel.components.base import Component, reactive_prop
 from bretzel.components.base.attrs import ComponentUsageError
+from bretzel.components.base.events import split_handlers
 from bretzel.components.base.overlay_wiring import (
     FLOATING_ALIGNS,
     FLOATING_POSITIONS,
     install_open_close_toggle,
 )
 from bretzel.components.base.scope_wiring import bound_wire_name
+from bretzel.state.scopes.client import ClientAction
 
 
 class Overlay(Component):
-    """A panel that opens and closes, from a binding or from its commands."""
+    """A panel that opens and closes, from a binding or from its commands.
+
+    Args:
+        open: Whether it is open, ``False`` by default; ``.open()``,
+            ``.close()`` and ``.toggle()`` change it too. A ``ClientState``
+            field follows it both ways; a server field also needs an
+            ``on_close=`` that sets it back to ``False``.
+    """
 
     BINDABLE_PROPS: ClassVar[tuple[str, ...]] = ("open",)
     IMPERATIVE: ClassVar[tuple[str, ...]] = ("open", "close", "toggle")
@@ -35,8 +44,8 @@ class Overlay(Component):
     def __init__(
         self,
         *,
-        on_open: Callable[..., Any] | str | None = None,
-        on_close: Callable[..., Any] | str | None = None,
+        on_open: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_close: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(on_open=on_open, on_close=on_close, **kwargs)
@@ -51,7 +60,7 @@ def _refuse_a_close_the_server_never_hears(overlay: Overlay, on_close: object) -
     ``on_close=`` to write it back (a client expression does not reach the
     server): the field keeps ``True``, and setting it again reopens
     nothing."""
-    if on_close is not None and not isinstance(on_close, str):
+    if split_handlers(type(overlay).__name__, "on_close", on_close)[0] is not None:
         return
     if not overlay._reactive_values.get("dismissible") or not overlay._value_server_backed("open"):
         return
@@ -66,7 +75,17 @@ def _refuse_a_close_the_server_never_hears(overlay: Overlay, on_close: object) -
 
 
 class ModalOverlay(Overlay):
-    """An overlay above the page, with a backdrop."""
+    """An overlay above the page, with a backdrop.
+
+    Args:
+        title: The heading at the top of the panel, which also names it
+            for screen readers.
+        dismissible: Shows a close button and lets Escape or a click on the
+            backdrop close it, ``True`` by default; with ``False``, only the
+            app closes it.
+        persistent: Keeps it open on Escape and on a click on the backdrop;
+            the close button stays, unless ``dismissible=False``.
+    """
 
     title: str | Component | None = reactive_prop(default=None, emit_attr=False)
     width: str = reactive_prop(default="md", emit_attr=False)
@@ -80,8 +99,8 @@ class ModalOverlay(Overlay):
         width: str | None = None,
         dismissible: bool | None = None,
         persistent: bool | None = None,
-        on_open: Callable[..., Any] | str | None = None,
-        on_close: Callable[..., Any] | str | None = None,
+        on_open: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_close: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(
@@ -97,7 +116,20 @@ class ModalOverlay(Overlay):
 
 
 class AnchoredOverlay(Overlay):
-    """An overlay floating next to its trigger."""
+    """An overlay floating next to its trigger.
+
+    Args:
+        trigger: The element that opens and closes it on click, usually a
+            button; the panel is placed against it.
+        position: The side of the trigger it opens on: ``auto`` (the
+            default, the side with the most room), ``top``, ``bottom``,
+            ``left`` or ``right``; a chosen side gives way when it lacks
+            room.
+        align: How it lines up with the trigger along that side: ``start``
+            (the default), ``center`` or ``end``.
+        dismissible: Closes it on Escape or on a click outside, ``True`` by
+            default; with ``False``, only the trigger or the app closes it.
+    """
 
     # ``auto`` = best-fit (``$bz.helpers.floating`` picks the roomiest side
     # that fits); pin a side to override.
@@ -112,8 +144,8 @@ class AnchoredOverlay(Overlay):
         position: str | None = None,
         align: str | None = None,
         dismissible: bool | None = None,
-        on_open: Callable[..., Any] | str | None = None,
-        on_close: Callable[..., Any] | str | None = None,
+        on_open: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_close: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(

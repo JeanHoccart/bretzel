@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 
 import pytest
+from starlette.testclient import TestClient
 
+from bretzel import Bretzel
 from bretzel.theme import (
     DEFAULT_SEMANTIC_LIGHT,
     SEMANTIC_COLOR_NAMES,
@@ -177,6 +179,11 @@ class TestScrollbarIconsCoercion:
         # Style + size fall through.
         assert theme.get_icons().default_style == IconConfig().default_style
 
+    @pytest.mark.parametrize("section", ["scrollbar", "icons"])
+    def test_an_unknown_field_is_named(self, section: str) -> None:
+        with pytest.raises(ThemeError, match=rf"{section}=.*widht"):
+            Theme(**{section: {"widht": "8px"}})
+
 
 # ───────────────────────────────────────────────────────────────────────────
 # Generators
@@ -266,3 +273,23 @@ class TestSpacingFamilies:
     def test_an_empty_family_is_refused(self) -> None:
         with pytest.raises(ThemeError, match="non-empty CSS"):
             Theme(spacing={"gap": " "})
+
+
+def test_a_colour_redefined_drops_the_base_dark_value() -> None:
+    """Le sombre de la base allait avec SON clair, pas avec le nouveau."""
+    base = Theme(palette={"brand": "#ff0066"}, palette_dark={"brand": "#660022"})
+    kept = Theme(base=base).get_palette()
+    changed = Theme(base=base, palette={"brand": "#0066ff"}).get_palette()
+    alone = Theme(palette={"brand": "#0066ff"}).get_palette()
+    assert kept.resolve("brand", "dark").bg_hex == "#660022"
+    assert changed.resolve("brand", "dark") == alone.resolve("brand", mode="dark")
+
+
+@pytest.mark.parametrize("override", [
+    {"badge": "rounded-none"}, {"badge": None}, {"badge": {"slots": "rounded-none"}},
+    {"badge": {"slots": {"root": None}}}, {"badge": {"slots": {"root": ["p-2"]}}},
+])
+def test_an_override_of_the_wrong_shape_stops_the_app(override: dict) -> None:
+    app = Bretzel(theme=Theme(components=override), secret_key="k" * 32, mode="dev")
+    with pytest.raises(ThemeError, match="expected a mapping"), TestClient(app):
+        pass

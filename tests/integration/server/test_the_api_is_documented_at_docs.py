@@ -128,3 +128,12 @@ def test_an_included_fastapi_app_with_its_own_docs_refuses_to_start() -> None:
     app.fastapi.include_router(existing.router)
     with pytest.raises(RuntimeError, match="/docs"), TestClient(app):
         pass
+
+
+def test_under_a_base_path_the_schema_names_it() -> None:
+    """« Try it out » appelle ``servers[0]`` + le chemin : sans lui, l'essai
+    part à la racine du site, chez une autre app."""
+    with TestClient(make_app(api_docs=True, mode="dev", base_path="/x")) as client:
+        assert client.get("/x/openapi.json").json()["servers"] == [{"url": "/x"}]
+    with TestClient(make_app(api_docs=True)) as client:
+        assert "servers" not in client.get("/openapi.json").json()

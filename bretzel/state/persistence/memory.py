@@ -42,6 +42,8 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
 
+from bretzel.state.persistence.base import encode_json
+
 
 @dataclass
 class _Entry:
@@ -167,7 +169,7 @@ class MemoryBackend:
                 return
             expires_at = None if ttl is None else time.time() + ttl
             self._data[full_key] = _Entry(
-                text=json.dumps(data), expires_at=expires_at
+                text=encode_json(data, full_key), expires_at=expires_at
             )
 
     async def merge(
@@ -234,7 +236,7 @@ class MemoryBackend:
             else:
                 expires_at = None
             self._data[full_key] = _Entry(
-                text=json.dumps(document), expires_at=expires_at
+                text=encode_json(document, full_key), expires_at=expires_at
             )
 
     # ── Verrou ──────────────────────────────────────────────────────────

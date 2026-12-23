@@ -235,6 +235,25 @@ class TestOriginCheck:
             )
         assert response.status_code == 200
 
+    @pytest.mark.parametrize(("host", "origin", "trusted", "status"), [
+        ("[::1]:8000", "http://[::1]:8000", (), 200),
+        ("[::1]:8000", "http://[::2]:8000", (), 403),
+        ("App.Example.com", "https://example.com", ("*.example.com",), 200),
+        ("app.example.com", "https://badexample.com", ("*.example.com",), 403),
+        ("app.example.com", "https://app.example.com@evil.test", (), 403),
+        # Answering every host is not trusting every origin.
+        ("app.example.com", "https://evil.test", ("*",), 403),
+        ("app.example.com", "null", ("*",), 403),
+    ])
+    def test_read_as_the_host_check_reads_them(
+        self, host: str, origin: str, trusted: tuple[str, ...], status: int,
+    ) -> None:
+        with TestClient(_build_app(trusted_hosts=trusted)) as client:
+            token = csrf_token_for(_prime_session(client), _CSRF_KEY)
+            response = client.post("/submit", headers={
+                "X-Bretzel-CSRF": token, "Host": host, "Origin": origin})
+        assert response.status_code == status
+
     def test_referer_fallback_when_no_origin(self) -> None:
         # Some legitimate paths only send Referer (browser default for
         # top-level GET-then-POST chains). Same check applies.

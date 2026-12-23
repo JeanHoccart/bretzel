@@ -217,3 +217,13 @@ class TestComposer:
     def test_dark_block_propagates(self, palette: Palette) -> None:
         out = generate_theme_css_full(palette)
         assert ".dark {" in out
+
+    def test_an_import_of_the_app_opens_the_sheet(self, palette: Palette) -> None:
+        """Un navigateur ignore un ``@import`` placé après une règle."""
+        font = '@import url("https://fonts.example/css2?family=Inter:wght@400;700&display=swap");'
+        out = generate_theme_css_full(
+            palette, extra_css=f'/* @import "gone.css"; */\n.a {{ color: red; }}\n{font}\n@import "b.css";')
+        assert out.index(font) < out.index('@import "b.css";') < out.index("@theme {")
+        assert out.count(font) == 1
+        # Le reste garde le dernier mot, son commentaire compris.
+        assert out.rstrip().endswith('/* @import "gone.css"; */\n.a { color: red; }')

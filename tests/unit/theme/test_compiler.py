@@ -9,6 +9,7 @@ the binary isn't present).
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -19,7 +20,6 @@ from bretzel.theme.compiler import (
     CompileResult,
     compile_with_lightning,
     find_lightning_binary,
-    start_lightning_watch,
 )
 
 # ───────────────────────────────────────────────────────────────────────────
@@ -200,6 +200,23 @@ class TestCompileWithLightning:
         ):
             compile_with_lightning("x", output_path=out, binary=tmp_path / "tw")
 
+    def test_the_binary_is_spoken_to_in_utf_8(self, tmp_path: Path) -> None:
+        """Windows' code page broke an accent of the CSS, or of the path
+        the binary answers with."""
+        binary = tmp_path / "tw.py"
+        binary.write_text(
+            "import pathlib, sys\n"
+            "out = pathlib.Path(sys.argv[sys.argv.index('-o') + 1])\n"
+            "out.write_bytes(sys.stdin.buffer.read())\n"
+            "sys.stderr.buffer.write('théo → fini'.encode())\n", encoding="utf-8")
+        real, out = subprocess.run, tmp_path / "style.css"
+        css = "/* été → 日本 */ .a{content:'é'}"
+        with patch("subprocess.run", side_effect=lambda args, **kw: real(
+                [sys.executable, *args], **kw)):
+            result = compile_with_lightning(css, output_path=out, binary=binary)
+        assert out.read_bytes().decode() == css
+        assert result.stderr == "théo → fini"
+
     def test_creates_parent_dir(self, tmp_path: Path) -> None:
         out = tmp_path / "deep" / "nest" / "style.css"
         assert not out.parent.exists()
@@ -211,23 +228,3 @@ class TestCompileWithLightning:
         with patch("subprocess.run", side_effect=fake_run):
             compile_with_lightning("x", output_path=out, binary=tmp_path / "tw")
         assert out.exists()
-
-
-# ───────────────────────────────────────────────────────────────────────────
-# start_lightning_watch
-# ───────────────────────────────────────────────────────────────────────────
-
-
-class TestStartLightningWatch:
-    def test_invokes_popen_with_watch_flag(self, tmp_path: Path) -> None:
-        fake_popen = MagicMock()
-        with patch("subprocess.Popen", fake_popen):
-            start_lightning_watch(
-                tmp_path / "in.css",
-                tmp_path / "out.css",
-                binary=tmp_path / "tw",
-            )
-        args = fake_popen.call_args.args[0]
-        assert "--watch" in args
-        assert str(tmp_path / "in.css") in args
-        assert str(tmp_path / "out.css") in args

@@ -45,7 +45,8 @@ from bretzel.core.tree import Element
 
 
 class Dropdown(AnchoredOverlay):
-    """Anchored menu of clickable rows."""
+    """A menu of actions or links that opens from a button; picking a row
+    closes it."""
 
     THEME: ClassVar[dict[str, Any]] = DROPDOWN_THEME
     THEME_KEY: ClassVar[str] = "dropdown"
@@ -69,6 +70,24 @@ class DropdownItem(MenuItem):
     and the ``$dispatch('bz-dropdown-pick')`` close-on-click — lives in
     :class:`~bretzel.components.primitives.menu_item.MenuItem`. This shell
     only binds the dropdown theme.
+
+    Args:
+        label: The text of the row.
+        icon_left: An icon before the label: a name such as ``"pencil"``,
+            or a ``ui.icon(...)``.
+        icon_right: An icon at the end of the row; not with ``checked=``,
+            whose check mark takes that place.
+        shortcut: A keyboard shortcut written at the right end, such as
+            ``"Ctrl+K"``; it is only shown, no key is bound.
+        href: The page the row leads to; the row becomes a link.
+        checked: Makes the row one choice of a set, with a check mark when
+            ``True``. Without it, a plain action row; a ``ClientState``
+            field keeps it live.
+        color: Tints the row's text and highlight: ``error``, ``warning`` or
+            ``success``, for a destructive or notable action. Without it, a
+            plain row.
+        disabled: Greys the row out; it neither navigates nor runs its
+            action until it is enabled again.
     """
 
     THEME: ClassVar[dict[str, Any]] = DROPDOWN_ITEM_THEME

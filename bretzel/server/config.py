@@ -131,7 +131,7 @@ def weak_secret(key: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class BretzelConfig:
-    """The resolved, validated configuration of a :class:`Bretzel` app.
+    """An app's settings once checked, as ``app.config`` gives them.
 
     Construction goes through :py:meth:`from_kwargs` so we can apply
     env-var fallbacks consistently. Direct ``BretzelConfig(...)`` use

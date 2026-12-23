@@ -93,6 +93,8 @@ from bretzel.components.layout.carousel.theme import (
 from bretzel.components.primitives.icon import Icon
 from bretzel.core.tree import Element, Node
 from bretzel.render import text
+from bretzel.render.fusion import _flatten_fragments
+from bretzel.state.scopes.client import ClientAction
 
 
 def _per_view_class(value: Any, table: dict[str, str]) -> str:
@@ -175,7 +177,20 @@ def _per_view_at_base(value: Any) -> int:
 
 
 class Carousel(IndexCommands, Component):
-    """Render a snapping track whose direct children are slides."""
+    """A row of slides the user swipes or steps through; each child is one slide.
+
+    Args:
+        value: The index of the slide shown, from 0; a ``ClientState`` field
+            follows the slide the user moves to.
+        per_view: How many slides show at once, 1 to 12, or a dict by screen
+            width such as ``{"base": 1, "md": 3}``.
+        autoplay: Seconds between automatic slides; it stops for good at the
+            user's first gesture. Without it, no rotation.
+        gap: The space between slides: ``none``, ``xs``, ``sm``, ``md`` (the
+            default), ``lg`` or ``xl``.
+        name: The form field that sends the slide index; without it, the name
+            comes from the state field given to ``value``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = CAROUSEL_THEME
     THEME_KEY: ClassVar[str] = "carousel"
@@ -213,7 +228,7 @@ class Carousel(IndexCommands, Component):
         size: str | None = None,
         color: str | None = None,
         name: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Direct forward: the base layer drops reactive None kwargs (keeps the default).
@@ -284,8 +299,8 @@ class Carousel(IndexCommands, Component):
             ),
         )
         slides: list[Element] = []
-        for child in self._children:
-            rendered = self._render_one(child)
+        # A ``ui.fragment`` is not a slide: each thing it groups is one.
+        for rendered in _flatten_fragments([self._render_one(c) for c in self._children]):
             if isinstance(rendered, Element):
                 slides.append(
                     Element(

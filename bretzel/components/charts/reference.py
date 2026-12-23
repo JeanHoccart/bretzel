@@ -39,7 +39,7 @@ from typing import Any
 
 from bretzel.components.base.attrs import ComponentUsageError
 from bretzel.components.charts._svg import PLOT_SPAN, _fmt, _pct, format_value
-from bretzel.components.charts.series import x_bound
+from bretzel.components.charts.series import is_number, x_bound
 from bretzel.core.tree import Element
 from bretzel.core.tree import TextNode as TextNode
 
@@ -76,14 +76,14 @@ def coerce_references(owner: str, refs: Any) -> list[Reference]:
             value = r[0]
             label = str(r[1]) if len(r) > 1 and r[1] is not None else ""
             color = str(r[2]) if len(r) > 2 and r[2] else None
-        elif isinstance(r, (int, float)) and not isinstance(r, bool):
+        elif is_number(r):
             # A bare value: the line, without a label (``[4]``).
             value, label, color = r, "", None
         else:
             raise ComponentUsageError(
                 f"{owner}: y_reference_lines item {r!r} — expected a number, "
                 "(value, label), (value, label, color) or a Reference.")
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
+        if not is_number(value):
             raise ComponentUsageError(
                 f"{owner}: y_reference_lines value {value!r} — expected a number, "
                 "on the y axis.")

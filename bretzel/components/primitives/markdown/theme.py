@@ -44,9 +44,15 @@ MARKDOWN_THEME: dict[str, Any] = {
         "ol": "list-decimal pl-6 mb-3 space-y-1",
         "li": "",
         "blockquote": "border-l-(length:--bz-stroke-strong) border-current/20 pl-4 italic mb-3 text-current/70",
-        "a": "text-primary underline hover:no-underline",
-        # Its own chip (``bg-surface``), so its own ink.
-        "code": "px-1 py-0.5 rounded bg-surface border-(length:--bz-stroke) border-line font-mono text-xs text-muted",
+        # The primary's TEXT step (``--bz-text`` under ``bz-c-primary``),
+        # as ``ui.link`` takes it: it holds 4.5:1 on the page in both
+        # modes, which the fill colour ``text-primary`` does not on a dark
+        # page. Code inside a link (``[`ui.card`](…)``) takes the link's
+        # ink, not its chip's grey: a grey link reads as text.
+        "a": "bz-c-primary text-(--bz-text) underline hover:no-underline [&_code]:text-current",
+        # Its own chip (``bg-surface``), so its own ink; ``text-sm``, one
+        # step under the prose, like the code blocks.
+        "code": "px-1 py-0.5 rounded bg-surface border-(length:--bz-stroke) border-line font-mono text-sm text-muted",
         "hr": "border-t-(length:--bz-stroke) border-current/[0.125] my-4",
         "table": "w-full border-collapse mb-3",
         "th": "border-b-(length:--bz-stroke) border-current/25 px-3 py-2 text-start font-semibold",

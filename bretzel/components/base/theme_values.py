@@ -274,7 +274,10 @@ def color_bridge_class(component: Any, node: Node) -> str | None:
 
     root_class = str(node.attrs.get("class", ""))
     user_written = component._user_classes_str() + " " + component._raw_class_str
-    if BRIDGE_CLASS_PREFIX in root_class + " " + user_written:
+    # The class itself, not the word: ``[&_.bz-c-muted]:…`` dresses a child, and
+    # taking it for a bridge left the component with no colour at all.
+    if any(name.rpartition(":")[2].startswith(BRIDGE_CLASS_PREFIX)
+           for name in f"{root_class} {user_written}".split()):
         return None
 
     if isinstance(color, str):

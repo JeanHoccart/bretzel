@@ -56,6 +56,7 @@ from bretzel.components.charts._svg import (
     linear_scale,
     localized_attr,
     nice_domain,
+    tick_labels,
     whole,
     widen,
 )
@@ -73,6 +74,7 @@ from bretzel.components.charts.series import (
     coerce_xy_series,
     coloured_slot,
     has_points,
+    number_given,
     resolve_date_axis_format,
     with_series,
     x_back,
@@ -91,7 +93,68 @@ _MARGIN_BOTTOM = 32
 
 
 class ScatterChart(Component):
-    """Continuous-X-Y scatter plot."""
+    """A scatter plot placing each point by its x and y values, in one series or
+    several.
+
+    Args:
+        data: The points: a list of ``(x, y)`` pairs with a number or
+            date x, or a list of ``Series`` for several groups of points.
+        color: The dots' color when there is one series, a theme color
+            such as ``primary`` or ``success``. Each ``Series`` takes its
+            own ``color=``, or the next color of the theme's palette.
+        size: The chart's height, dot size and text size, from ``xs``
+            (140 px) to ``xl`` (440 px); ``md`` (280 px) by default.
+        width: The width in px, never wider than the container. Without
+            it, the chart fills its container.
+        show_axis: Draws the y axis, its line and tick labels; the x
+            labels show either way.
+        show_gridlines: Draws faint horizontal lines at each y tick.
+        show_legend: Shows a legend under the chart when there are
+            several series; clicking an entry hides or shows its points.
+        show_data: Adds a "Show the data" toggle under the chart that
+            opens a table of its values. Without it, the table is there
+            for screen readers only.
+        y_format: How y values are written on the axis and in the
+            tooltip: ``"abbreviated"`` (1.2k), ``"percent"`` (0.42 → 42%),
+            ``"currency"``, or a function from the number to its text.
+        x_format: How x values are written, with the same choices as
+            ``y_format``. On a date axis a function receives a
+            ``datetime``; without it, the format follows the time span.
+        y_unit: A unit written after each y value, such as ``"ms"``;
+            ignored with ``"percent"`` or a formatting function.
+        x_unit: A unit written after each x value, such as ``"km"``;
+            ignored with ``"percent"`` or a formatting function.
+        y_min: The lowest value the y axis shows at least; a smaller value
+            still extends it.
+        y_max: The highest value the y axis shows at least; a larger value
+            still extends it.
+        x_min: Where the x axis starts at least, a number or a date; a
+            smaller x still extends it.
+        x_max: Where the x axis ends at least, a number or a date; a
+            larger x still extends it.
+        x_label: The title of the x axis, under the chart; it also heads
+            the x column of the data table.
+        y_label: The title of the y axis, above the chart; it also heads
+            the value column of the data table.
+        y_reference_lines: Horizontal dashed lines at given y values,
+            such as a threshold: a list of numbers, ``(value, label)``,
+            ``(value, label, color)`` or ``Reference`` items.
+        x_reference_lines: Vertical dashed lines at given x values or
+            dates, in the same shapes as ``y_reference_lines``; the x axis
+            widens to show them.
+        on_item_click: What runs when a dot is clicked: a Python function
+            that receives its ``x`` and ``y`` (a date as ISO text, plus
+            ``series`` when there are several), a client action, or a list
+            of them.
+        empty_text: The title shown when there is no data. Without it,
+            "No data" in the page's language.
+        empty_icon: The icon shown when there is no data, an icon name or
+            a component; ``None`` shows no icon.
+        empty_description: A line under the empty title, saying why there
+            is no data or what to do.
+        empty: A function returning what to show instead of the empty
+            message, such as an import button.
+    """
 
     THEME: ClassVar[dict[str, Any]] = SCATTER_CHART_THEME
     THEME_KEY: ClassVar[str] = "scatter_chart"
@@ -158,7 +221,8 @@ class ScatterChart(Component):
         self._x_unit = x_unit
         # The bounds an app asks for: the axis covers them at least.
         # ``x_min`` / ``x_max`` may be dates, like the x values.
-        self._y_min, self._y_max = y_min, y_max
+        self._y_min = number_given(type(self).__name__, "y_min", y_min)
+        self._y_max = number_given(type(self).__name__, "y_max", y_max)
         self._x_min = x_bound(type(self).__name__, "x_min", x_min)
         self._x_max = x_bound(type(self).__name__, "x_max", x_max)
         self._x_label, self._y_label = x_label, y_label
@@ -250,7 +314,7 @@ class ScatterChart(Component):
 
         margin_left = (
             axis_margin(
-                (format_value(t, self._y_format, self._y_unit) for t in y_ticks),
+                tick_labels(y_ticks, self._y_format, self._y_unit),
                 axis_font, floor=_MARGIN_LEFT_AXIS,
             )
             if show_axis else _MARGIN_LEFT_NO_AXIS

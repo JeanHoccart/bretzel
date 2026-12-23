@@ -30,8 +30,11 @@ Not sent:
   a zone redrawn under a ``ui.form`` is built without its form around it,
   and only the page knows where the element lands;
 - a value bound to a ``ClientState``: the browser owns it;
-- a component that already has a server handler: that action posts the
-  field, and a handler taking the state receives it;
+- a component whose ``change`` (or ``input``) has a server handler: that
+  action posts the field, and a handler taking the state receives it. A
+  handler on ANOTHER event (``on_search=``, ``on_focus=``) says nothing of
+  the value: the send then rides a hidden carrier beside it, like any
+  second server handler (``events.carrier_attrs``);
 - a control rendered disabled: it sends nothing.
 """
 
@@ -40,12 +43,15 @@ from __future__ import annotations
 import functools
 from typing import Any
 
-from bretzel.components.base.events import action_attrs, posts_an_action
+from bretzel.components.base.events import action_attrs, carrier_attrs
 from bretzel.components.base.scope_wiring import own_field
 from bretzel.render.context import maybe_current_context
 from bretzel.runtime import DATA_BZ_OWN_VALUE
 from bretzel.state.scopes.server import ServerState
 from bretzel.state.submission import keep_sent_value, state_path
+
+#: The events whose server handler already posts a committed value.
+_POST_THE_VALUE = frozenset({"change", "input"})
 
 
 @functools.cache
@@ -74,7 +80,7 @@ def send_own_value(component: Any) -> None:
     ctx = maybe_current_context()
     if ctx is None:
         return
-    if posts_an_action(component._event_attrs) or component._event_carriers:
+    if component._server_events & _POST_THE_VALUE:
         return
     if component._binding_metadata.get(cls.AUTONAME_FROM) is not None:
         return
@@ -94,8 +100,15 @@ def send_own_value(component: Any) -> None:
         return
     writer = functools.partial(keep_sent_value, bz_state=path, bz_key=owner._key,
                                bz_field=source.field_name, bz_name=name)
+    action = ctx.register_action(writer, component.id, "change", name)
+    if component._server_events:
+        # The root's one ``hx-post`` is taken by the other event.
+        carrier = carrier_attrs("change", *action, root_id=component.id,
+                                dom_event=cls.DOM_EVENTS.get("change"))
+        carrier[DATA_BZ_OWN_VALUE] = ""
+        component._event_carriers.append(carrier)
+        return
     component._event_attrs.update(action_attrs(
-        "change", *ctx.register_action(writer, component.id, "change", name),
-        modifier=component._trigger_modifier,
+        "change", *action, modifier=component._trigger_modifier,
     ))
     component._event_attrs[DATA_BZ_OWN_VALUE] = ""

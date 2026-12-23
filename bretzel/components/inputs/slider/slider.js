@@ -49,12 +49,22 @@
       },
       _startDrag(target, e) {
         if (this._disabledState()) return;
-        this._dragging = target;
+        // Two handles on one value: only the way the pointer goes says
+        // which one leaves. The one on top alone would stick both at a bound.
+        const cur = this._picked();
+        this._dragging = this._range && cur[0] === cur[1] ? "both" : target;
         $bz.helpers.capturePointer(this._track, e);
-        this._setHandle(target, this._pointerToValue(e));
+        this._drag(e);
       },
       _drag(e) {
-        if (this._dragging) this._setHandle(this._dragging, this._pointerToValue(e));
+        if (!this._dragging) return;
+        const v = this._pointerToValue(e);
+        if (this._dragging === "both") {
+          const at = this._picked()[0];
+          if (v === at) return;
+          this._dragging = v < at ? "start" : "end";
+        }
+        this._setHandle(this._dragging, v);
       },
       _endDrag(e) {
         $bz.helpers.releasePointer(this._track, e);

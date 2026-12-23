@@ -10,6 +10,7 @@ from bretzel import ui
 
 # bretzel: allow unknown-kwarg — the exported code is one JS expression over twenty fields; it moves to a widget with AnyWidget
 from bretzel.state.scopes.client import ClientExpression
+from examples.showcase.lib.example import title_sheet
 from examples.showcase.lib.identities import IDENTITIES
 from examples.showcase.lib.preview import sample_screen
 from examples.showcase.lib.studio import (
@@ -77,14 +78,10 @@ def shapes_panel(settings: Studio) -> None:
 
 def page() -> None:
     settings = Studio()
-    with ui.vstack(gap="sm"):
-        ui.heading("Theme studio", level=1, size="3xl")
-        ui.text(
-            "Everything here repaints in the browser, and follows you through "
-            "the whole catalogue. When it looks right, copy the code at the "
-            "bottom into core/theme.py.",
-            size="lg", color="muted", classes="max-w-2xl",
-        )
+    title_sheet("Theme studio",
+                "Everything here repaints in the browser, and follows you through "
+                "the whole catalogue. When it looks right, copy the code at the "
+                "bottom into core/theme.py.")
 
     with ui.grid(gap="lg", classes="lg:grid-cols-[22rem_minmax(0,1fr)] items-start"):
         with ui.card(padding="md", classes="lg:sticky lg:top-0"), ui.vstack(gap="lg"):

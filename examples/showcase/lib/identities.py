@@ -27,7 +27,6 @@ FONT = dict(FONTS)
 @dataclass(frozen=True)
 class Identity:
     name: str
-    tagline: str
     overrides: dict[str, str | float] = field(default_factory=dict)
 
     @property
@@ -52,17 +51,11 @@ class Identity:
         """The client actions that paint the app with this identity."""
         return assign_actions(self.values)
 
-    def swatches(self) -> list[str]:
-        """The four colours that say the identity at a glance."""
-        values = self.values
-        return [str(values[k]) for k in ("primary", "secondary", "surface", "text")]
-
 
 IDENTITIES: list[Identity] = [
-    Identity("Bretzel", "The shipped theme: baked-crust brown, neutral greys."),
+    Identity("Bretzel"),  # the shipped theme
     Identity(
         "Harbor",
-        "Crisp blue SaaS, cool neutrals.",
         {
             "primary": "#1f6feb", "d_primary": "#4d8ff5",
             "secondary": "#7c5cff", "d_secondary": "#9a82ff",
@@ -79,7 +72,6 @@ IDENTITIES: list[Identity] = [
     ),
     Identity(
         "Paper",
-        "Warm editorial, serif type, soft corners.",
         {
             "primary": "#b4532a", "d_primary": "#d06a3d",
             "secondary": "#2f6f6a", "d_secondary": "#4a9a93",
@@ -98,7 +90,6 @@ IDENTITIES: list[Identity] = [
     ),
     Identity(
         "Forest",
-        "Calm greens, humanist type, generous rounding.",
         {
             "primary": "#2d7a4f", "d_primary": "#44a36d",
             "secondary": "#b0782a", "d_secondary": "#c99440",
@@ -114,7 +105,6 @@ IDENTITIES: list[Identity] = [
     ),
     Identity(
         "Brutal",
-        "Black on paper, square corners, thick strokes, mono type.",
         {
             "primary": "#111111", "d_primary": "#fafafa",
             "secondary": "#ff4f1f", "d_secondary": "#ff6a3d",
@@ -133,7 +123,6 @@ IDENTITIES: list[Identity] = [
     ),
     Identity(
         "Candy",
-        "Playful pinks, pill controls, rounded type.",
         {
             "primary": "#e0457b", "d_primary": "#ee5c8f",
             "secondary": "#7c4dff", "d_secondary": "#9a78ff",
@@ -152,7 +141,6 @@ IDENTITIES: list[Identity] = [
     ),
     Identity(
         "Midnight",
-        "Gold on ink, geometric type, made for the dark.",
         {
             "primary": "#b8871b", "d_primary": "#d4a634",
             "secondary": "#6d7cff", "d_secondary": "#8b97ff",
@@ -167,7 +155,6 @@ IDENTITIES: list[Identity] = [
     ),
     Identity(
         "Ledger",
-        "Dense and sober, for data-heavy back offices.",
         {
             "primary": "#0b5cad", "d_primary": "#3b82d6",
             "secondary": "#0f8a8a", "d_secondary": "#2aa8a8",

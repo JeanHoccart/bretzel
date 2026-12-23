@@ -29,7 +29,7 @@ import inspect
 import logging
 import time
 import typing
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -545,6 +545,7 @@ async def _inject_signature_args(
     form_data: dict[str, Any] = ctx.form_data or {}
 
     kwargs = dict(bound_kwargs)
+    free = {param.name for param in _free_parameters(sig, len(bound_args))}
     named_params: set[str] = set()
     has_var_keyword = False
     for name, param in sig.parameters.items():
@@ -554,7 +555,7 @@ async def _inject_signature_args(
         if param.kind is inspect.Parameter.VAR_POSITIONAL:
             continue
         named_params.add(name)
-        if name in kwargs:
+        if name in kwargs or name not in free:
             continue
         if name in state_params:
             state_cls = state_params[name]
@@ -609,17 +610,23 @@ async def _inject_signature_args(
     return list(bound_args), kwargs
 
 
+def _free_parameters(sig: inspect.Signature, bound: int) -> Iterator[inspect.Parameter]:
+    """The named parameters left once the ``bound`` positional values of a
+    ``partial`` have filled theirs."""
+    for param in sig.parameters.values():
+        if param.kind in (param.VAR_POSITIONAL, param.VAR_KEYWORD):
+            continue
+        if bound and param.kind is not param.KEYWORD_ONLY:
+            bound -= 1
+            continue
+        yield param
+
+
 def message_parameter(handler: Callable[..., Any], bound: int) -> str | None:
     """The parameter that receives each message: the first positional one
     past the ``bound`` values a ``partial`` carries — ``None`` without one."""
-    for param in _cached_signature(handler).parameters.values():
-        if param.kind not in (param.POSITIONAL_ONLY, param.POSITIONAL_OR_KEYWORD):
-            continue
-        if bound:
-            bound -= 1
-            continue
-        return param.name
-    return None
+    return next((param.name for param in _free_parameters(_cached_signature(handler), bound)
+                 if param.kind is not param.KEYWORD_ONLY), None)
 
 
 async def _deliver_messages(
@@ -649,16 +656,8 @@ async def _deliver_messages(
 def _unfilled(sig: inspect.Signature, bound: int, kwargs: dict[str, Any]) -> list[str]:
     """The required parameters nothing fills: past the ``bound`` positional
     values a ``partial`` carries, without a default, absent from ``kwargs``."""
-    missing: list[str] = []
-    for param in sig.parameters.values():
-        if param.kind in (param.VAR_POSITIONAL, param.VAR_KEYWORD):
-            continue
-        if bound and param.kind in (param.POSITIONAL_ONLY, param.POSITIONAL_OR_KEYWORD):
-            bound -= 1
-            continue
-        if param.default is param.empty and param.name not in kwargs:
-            missing.append(param.name)
-    return missing
+    return [param.name for param in _free_parameters(sig, bound)
+            if param.default is param.empty and param.name not in kwargs]
 
 
 def _say_unfilled(handler: Callable[..., Any], missing: list[str],

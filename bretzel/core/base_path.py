@@ -2,7 +2,7 @@
 
 ``Bretzel(base_path="/radar")``, and nothing else in the app changes: its
 ``@page("/strategies")`` and its ``ui.link(href="/decisions")`` are still
-written from the app's own root. Two places do the work:
+written from the app's own root. Three places do the work:
 
 - **on the way in** (``Bretzel.__call__``, :func:`strip`): the prefix is taken
   off the request's path, if it is there. So everything behind — routes,
@@ -10,8 +10,14 @@ written from the app's own root. Two places do the work:
   it makes no difference whether the proxy in front removed the prefix or
   kept it;
 - **on the way out** (:func:`with_base`): every address the framework writes
-  gets the prefix — the attributes of the HTML (``serialize_attrs``), the
-  document's assets, ``redirect()``, the manifest, the runtime's endpoints.
+  gets the prefix — the attributes of the HTML (:func:`attr_with_base`, for
+  ``serialize_attrs`` and for the markup ``clean_html`` lets in), the
+  document's assets, ``redirect()``, the manifest, the runtime's endpoints —
+  and the ``url(…)`` of the theme's stylesheet (:func:`css_with_base`), the
+  framework's fonts and the app's ``Theme(css=…)`` alike;
+- **in the browser** (``$bz._withBase`` and ``$bz._attrWithBase``,
+  ``runtime/_src/bridge.js``): the addresses only it knows — a bound
+  attribute, ``share()``.
 
 The prefix travels in a ``ContextVar``, set for the duration of the request:
 several apps can share a process (the tests do), and an app without a
@@ -29,6 +35,7 @@ replaced, and visiting one signs you out of the other.
 
 from __future__ import annotations
 
+import re
 from contextvars import ContextVar, Token
 from typing import Any, Final
 from urllib.parse import urlsplit
@@ -41,12 +48,25 @@ _LOOPBACK: Final[frozenset[str]] = frozenset({"localhost", "127.0.0.1", "::1"})
 
 #: The attributes that hold an address the browser will follow. Wider than
 #: ``escape.URL_ATTRS``, which is about what could carry a script: the htmx
-#: verbs are addresses too, and ``data`` / ``cite`` are not navigation.
+#: verbs are addresses too, and ``data`` / ``cite`` are not navigation. The
+#: runtime reads it too, for a bound one (``bz-attr:href``).
 BASED_ATTRS: Final[frozenset[str]] = frozenset({
     "href", "src", "action", "formaction", "poster",
     "hx-get", "hx-post", "hx-put", "hx-patch", "hx-delete", "hx-push-url",
     "data-bz-href",  # a table row the runtime follows (``rowLink``)
+    "xlink:href",  # an SVG image, in ``ui.html``
 })
+
+#: The address of a ``url(…)``, quoted or not — the compiler takes the quotes
+#: off. The runtime reads it too: a pattern JavaScript understands as well.
+CSS_URL: Final[re.Pattern[str]] = re.compile(
+    r"""(\burl\(\s*["']?)([^"')\s]+)""", re.IGNORECASE)
+
+#: Where a path starts in a ``srcset``: first, or after the comma that ends another
+#: candidate. A comma inside an address (``data:image/jpeg;base64,/9j/…``)
+#: has neither a space after it nor a width before it.
+_SRCSET_PATH: Final[re.Pattern[str]] = re.compile(
+    r"(^\s*|,\s+|\s[\d.]+[wxh],)(//?)")
 
 
 def normalize(value: str | None) -> str:
@@ -81,6 +101,33 @@ def with_base(url: str, base: str | None = None) -> str:
     if not prefix or not url.startswith("/") or url.startswith("//"):
         return url
     return prefix + url
+
+
+def css_with_base(css: str, base: str) -> str:
+    """A stylesheet as the browser must read it: :func:`with_base` on each
+    ``url(…)``.
+
+    On the way out — the served sheet, the one a page carries in dev — and
+    not where the CSS is written: the compiler adds addresses of its own (an
+    arbitrary class holding a background image), and one compiled sheet
+    serves every prefix. An address relative to the sheet would not do: in
+    dev there is no sheet, it would be read from the page's own address.
+    """
+    if not base or "url(" not in css.lower():  # most ``style=`` hold none
+        return css
+    return CSS_URL.sub(lambda found: found[1] + with_base(found[2], base), css)
+
+
+def attr_with_base(name: str, value: str, base: str) -> str:
+    """The value of an HTML attribute as the browser must read it: the
+    address it holds, or those of its ``url(…)`` and of its ``srcset``."""
+    if name in BASED_ATTRS:
+        return with_base(value, base)
+    if name == "style":
+        return css_with_base(value, base)
+    if name == "srcset":
+        return _SRCSET_PATH.sub(lambda found: found[1] + with_base(found[2], base), value)
+    return value
 
 
 def without_base(path: str, base: str | None = None) -> str:

@@ -26,7 +26,7 @@ from starlette.testclient import TestClient
 from bretzel import Bretzel, page, refreshable, ui
 from bretzel.runtime.protocol import HEADER_ZONES
 from bretzel.server.handlers import encode_action_id, sign_action
-from bretzel.state import AppState, field
+from bretzel.state import AppState, Topic, field, reads, writes
 from tests._carriers import zone_stamp
 from tests._session import proven, session_of
 
@@ -40,6 +40,18 @@ _READ_AT: dict[str, int] = {}
 class Shelf(AppState):
     label: str = field(default="books")
     hidden: int = field(default=0, merge="add")
+
+
+BOOKS, LOANS = Topic("books"), Topic("loans")
+
+
+@reads(BOOKS, LOANS)
+def nothing_new() -> int:
+    return 0
+
+
+@writes(BOOKS, LOANS)
+def ring_both() -> None: ...
 
 
 def touch_hidden() -> None:
@@ -57,6 +69,8 @@ def shelf() -> None:
     if state.hidden < 0:  # read, and never changes what is shown
         ui.text("never")
     ui.text(state.label, id="label")
+    if nothing_new():
+        ui.text("never")
 
 
 @page("/")
@@ -102,3 +116,11 @@ def test_a_zone_whose_output_moved_says_nothing(client) -> None:
     held = zone_stamp(client.get("/").text, shelf.id)
     said = [m for m in act(client, rename, held) if "for nothing" in m]
     assert not said, said
+
+
+def test_two_states_that_share_a_field_name_are_both_named(client) -> None:
+    """Every topic has a ``rev``: sorting the two compared their classes, and
+    the warning turned the action into a 500."""
+    held = zone_stamp(client.get("/").text, shelf.id)
+    said = [m for m in act(client, ring_both, held) if "for nothing" in m]
+    assert said and "Topic_books.rev, Topic_loans.rev" in said[0], said

@@ -35,9 +35,10 @@ from bretzel.components.charts._svg import (
     area_path,
     line_path,
     linear_scale,
+    number,
     smooth_path,
 )
-from bretzel.components.charts.series import bad_point, gap_y, runs_between_holes
+from bretzel.components.charts.series import bad_point, finite, gap_y, runs_between_holes
 from bretzel.components.charts.sparkline.theme import SPARKLINE_THEME
 from bretzel.core.tree import Element
 from bretzel.render import text
@@ -57,7 +58,7 @@ def _coerce_points(data: Any) -> list[tuple[float, float | None]]:
     for i, item in enumerate(data):
         try:
             if isinstance(item, (tuple, list)) and len(item) == 2:
-                points.append((float(item[0]), gap_y(item[1])))
+                points.append((finite(item[0]), gap_y(item[1])))
             elif not isinstance(item, (tuple, list, dict, str)):
                 points.append((float(i), gap_y(item)))
             else:
@@ -70,7 +71,24 @@ def _coerce_points(data: Any) -> list[tuple[float, float | None]]:
 
 
 class Sparkline(Component):
-    """Inline single-series trend indicator."""
+    """A small line without axes that shows a trend inline, next to a figure or in
+    a table cell.
+
+    Args:
+        data: The values: a list of numbers (x is their position) or of
+            ``(x, y)`` number pairs. A ``None`` leaves a gap in the line.
+        color: The line's color, a theme color such as ``primary`` or
+            ``success``.
+        size: The height, line and dot thickness, from ``xs`` (16 px) to
+            ``xl`` (64 px); ``sm`` (24 px) by default.
+        smooth: Draws a smooth curve through the points. Without it,
+            straight segments.
+        area_fill: Fills the area under the line with a fade of its color.
+        show_last_dot: Marks the last point with a dot; none when the
+            series ends on a gap.
+        width: The width in px, 120 by default; the height comes from
+            ``size``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = SPARKLINE_THEME
     THEME_KEY: ClassVar[str] = "sparkline"
@@ -249,6 +267,6 @@ def _aria_summary(points: list[tuple[float, float | None]]) -> str:
     return text(
         "chart.sparkline_summary",
         n=len(known),
-        low=f"{round(ymin, 2):g}",
-        high=f"{round(ymax, 2):g}",
+        low=number(ymin),
+        high=number(ymax),
     )

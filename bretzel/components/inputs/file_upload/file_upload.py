@@ -59,11 +59,13 @@ from bretzel.components.base.field_wiring import (
     relocate_handlers,
 )
 from bretzel.components.base.focus import FocusCommands
+from bretzel.components.base.scope_wiring import lock_attrs
 from bretzel.components.inputs.attachments import Attachments
 from bretzel.components.inputs.file_upload.theme import FILE_UPLOAD_THEME
 from bretzel.core.tree import Element, Node
 from bretzel.core.tree import TextNode as _TextNode
 from bretzel.render import template, text
+from bretzel.state.scopes.client import ClientAction
 
 # Enter / Space open the picker. The guard (three key names + the target)
 # lives in ``base/field_wiring.activate_keydown``.
@@ -71,7 +73,16 @@ _ACTIVATE_KEYDOWN = activate_keydown("pick();")
 
 
 class FileUpload(FocusCommands, Attachments):
-    """A dropzone, and the list of the files dropped on it."""
+    """A dropzone, and the list of the files dropped on it.
+
+    Args:
+        label: The title written in the zone and read by screen readers,
+            as plain text; without it, a sentence inviting to drop files
+            or browse.
+        drop: Where else files can be dropped, besides the zone:
+            ``"form"`` (anywhere on the enclosing form) or ``"self"`` (the
+            zone and its list).
+    """
 
     THEME: ClassVar[dict[str, Any]] = FILE_UPLOAD_THEME
     THEME_KEY: ClassVar[str] = "file_upload"
@@ -113,13 +124,13 @@ class FileUpload(FocusCommands, Attachments):
         paste: bool = False,
         drop: str | None = None,
         name: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
-        on_upload_start: Callable[..., Any] | str | None = None,
-        on_upload_complete: Callable[..., Any] | str | None = None,
-        on_upload_error: Callable[..., Any] | str | None = None,
-        on_remove: Callable[..., Any] | str | None = None,
-        on_focus: Callable[..., Any] | str | None = None,
-        on_blur: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_upload_start: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_upload_complete: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_upload_error: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_remove: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_focus: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_blur: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         reject_component(
@@ -268,5 +279,8 @@ class FileUpload(FocusCommands, Attachments):
         }
         if disabled:
             wrapper_attrs["aria-disabled"] = "true"
+        bound = self._binding_metadata.get("disabled")
+        if bound is not None:
+            wrapper_attrs.update(lock_attrs(self.path_of(bound), unlocked="'0'"))
         return Element(tag="div", attrs=wrapper_attrs,
                        children=(native_input, full_empty_state, compact_empty_state))

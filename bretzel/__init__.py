@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-from importlib.metadata import PackageNotFoundError
-from importlib.metadata import version as _pkg_version
-
 from bretzel import state as state
 from bretzel.components import ui
+from bretzel.components.base import Component, reactive_prop
 from bretzel.components.meta.anywidget import AnyWidget
 
-try:
-    __version__ = _pkg_version("bretzel")
-except PackageNotFoundError:  # raw source tree, not installed as a distribution
-    __version__ = "0.1.0a11"
+#: The version of this code, written here because the code carries it:
+#: the metadata of an editable install keeps the version it was installed
+#: at. ``test_no_example_writes_the_version_by_hand`` holds it equal to
+#: ``pyproject.toml``.
+__version__ = "0.1.0a12"
 from bretzel.render import Language
 from bretzel.render.decorators import (
     download,
@@ -92,6 +91,8 @@ __all__ = [
     "LiveConnection",
     "ui",
     "AnyWidget",
+    "Component",
+    "reactive_prop",
     "state",
     "auth",
     "oauth",

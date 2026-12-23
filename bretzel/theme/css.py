@@ -589,6 +589,28 @@ def strip_scan_roots(theme_css: str) -> str:
     return _SOURCE_PATH_RE.sub("", theme_css)
 
 
+#: A comment, or an ``@import`` up to its own ``;`` — a font address
+#: holds some (``wght@400;700``), between quotes or parentheses.
+_IMPORT_RE = re.compile(
+    r"""/\*.*?\*/|@import\s+(?:"[^"]*"|'[^']*'|url\([^)]*\))[^;]*;""", re.S | re.I)
+
+
+def _split_imports(css: str) -> tuple[list[str], str]:
+    """The ``@import`` lines of ``css``, and ``css`` without them. A
+    browser ignores an ``@import`` that follows a rule: they open the
+    sheet, the rest keeps the last word."""
+    imports: list[str] = []
+
+    def take(found: re.Match[str]) -> str:
+        if found[0].startswith("/*"):
+            return found[0]
+        imports.append(found[0])
+        return ""
+
+    rest = _IMPORT_RE.sub(take, css)
+    return imports, rest.strip()
+
+
 def generate_theme_css_full(
     palette: Palette,
     *,
@@ -698,6 +720,8 @@ def generate_theme_css_full(
         # every utility beats.
         parts.append(generate_scrollbar_css(scrollbar, palette))
     if extra := extra_css.strip():
+        imports, extra = _split_imports(extra)
+        parts[:0] = imports
         parts.append("/* --- Theme(css=…) — l'app a le dernier mot --- */")
         parts.append(extra)
     return "\n".join(parts) + "\n"

@@ -61,13 +61,14 @@ FEATURE_KINDS: frozenset[str] = frozenset(
 
 
 class FeatureError(ValueError):
-    """Raised when a feature contract is malformed, or a set of features
-    doesn't form a valid graph (unknown dependency, cycle, name clash)."""
+    """Raised when the features of an app don't fit together: a feature
+    that uses one that doesn't exist, a cycle, two with the same name."""
 
 
 @dataclass(frozen=True)
 class Feature:
-    """One feature's contract. Declared once per feature package ::
+    """What one feature of a larger app declares: its name, its kind, what it
+    offers and which features it uses. One per feature package ::
 
         # features/cart/feature.py
         from bretzel import Feature

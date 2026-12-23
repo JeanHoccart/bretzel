@@ -35,8 +35,21 @@ from bretzel.state import ServerState
 
 
 class FormField(Component):
-    """Field wrapper : label on top, child input in the middle,
-    hint or error below."""
+    """A label above a form control, and a hint or an error message under it.
+
+    Args:
+        label: The text above the control; it also names the control for
+            screen readers, and a click on it reaches the control.
+        hint: A help line under the control, hidden while an error shows.
+        error: The message under the control, which marks it invalid.
+            Without it, the server's validation message for the state field
+            the control is bound to, hidden again once the user types.
+        required: Draws an asterisk beside the label and marks the controls
+            inside as required for screen readers; by default, it does not
+            stop a ``ui.form`` from sending them empty.
+        name: Written as the label's ``for=``: a control given the same
+            ``id=`` takes the focus when the label is clicked.
+    """
 
     THEME: ClassVar[dict[str, Any]] = FORM_FIELD_THEME
     THEME_KEY: ClassVar[str] = "form_field"
@@ -82,7 +95,7 @@ class FormField(Component):
         :meth:`Component.emit_attrs` — so no ``error=form.errors.get(...)``
         is needed at the call site.
         """
-        for child in self._children:
+        for child in self._descendants():
             autoname_prop = getattr(type(child), "AUTONAME_FROM", None)
             if not autoname_prop:
                 continue

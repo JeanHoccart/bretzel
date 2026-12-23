@@ -47,7 +47,7 @@ class TopicUses:
 
 
 #: A topic is its declaring module and its name there.
-type TopicKey = tuple[Path, str]
+type TopicKey = tuple[str, str]
 
 
 def _name(node: ast.expr) -> str | None:
@@ -70,7 +70,7 @@ def _declared(found: Sequence[Module]) -> dict[TopicKey, TopicUses]:
                 and _name(stmt.value.func) == "Topic"
             ):
                 name = stmt.targets[0].id
-                topics[(module.resolved, name)] = TopicUses(name, module.path, stmt.lineno)
+                topics[(module.key, name)] = TopicUses(name, module.path, stmt.lineno)
     return topics
 
 
@@ -83,6 +83,14 @@ def _loops(func: ast.AST) -> dict[str, list[ast.expr]]:
         and isinstance(node.target, ast.Name)
         and isinstance(node.iter, (ast.Tuple, ast.List))
     }
+
+
+def _inside(node: ast.AST, func: ast.AST) -> bool:
+    """``node`` is written in ``func``'s body or signature."""
+    start = (node.lineno, node.col_offset)
+    end = (node.end_lineno, node.end_col_offset)
+    return ((func.lineno, func.col_offset) <= start
+            and end <= (func.end_lineno, func.end_col_offset))
 
 
 def topics_in(found: Sequence[Module], index: Symbols | None = None
@@ -101,7 +109,7 @@ def topics_in(found: Sequence[Module], index: Symbols | None = None
         if isinstance(expr, ast.Name):
             origin = index.origin(module, expr.id)
             if origin is not None:
-                key = (origin[0].resolved, origin[1])
+                key = (origin[0].key, origin[1])
                 return [key] if key in topics else []
             name: str | None = index.imported(module, expr.id)
         else:
@@ -115,6 +123,10 @@ def topics_in(found: Sequence[Module], index: Symbols | None = None
     for module in found:
         if not any(word in module.source for word in _TOUCHING):
             continue  # most modules touch no topic: not even walked
+        # Read from the module's one walk: walking each function again
+        # would walk a nested function once per function around it.
+        calls = [node for node in module.nodes if isinstance(node, ast.Call)
+                 and _name(node.func) == "refresh" and node.args]
         for func in module.nodes:
             if not isinstance(func, _FUNCTIONS):
                 continue
@@ -125,8 +137,7 @@ def topics_in(found: Sequence[Module], index: Symbols | None = None
                         side = "readers" if kind == "reads" else "writers"
                         for arg in decorator.args:
                             note(module, arg, side, func.name)
-            refreshes = [node for node in ast.walk(func) if isinstance(node, ast.Call)
-                         and _name(node.func) == "refresh" and node.args]
+            refreshes = [node for node in calls if _inside(node, func)]
             loops = _loops(func) if refreshes else {}
             for node in refreshes:
                 arg = node.args[0]

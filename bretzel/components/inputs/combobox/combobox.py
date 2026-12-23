@@ -176,7 +176,8 @@ from bretzel.components.primitives.icon import Icon
 from bretzel.core.text import fold
 from bretzel.core.tree import Element, Node
 from bretzel.render import template, text
-from bretzel.state.scopes.client import ClientBinding
+from bretzel.state.scopes.client import ClientAction
+from bretzel.state.types import wire_text, wire_texts
 
 #: Pre-bakes the per-option haystack: the framework's one ``fold``
 #: (``bretzel/core/text.py``), whose browser twin ``$bz.fold`` folds the
@@ -226,7 +227,44 @@ def trigger_asks_full_width(component: Any, triggers: list[Any]) -> bool:
 
 
 class Combobox(ChoiceCommands, FocusCommands, Component):
-    """Search-as-you-type select with single / multi modes."""
+    """A field that filters a list of options as the user types, to pick one or several.
+
+    Args:
+        options: The choices: strings, ``(value, label)`` pairs, or dicts
+            with ``value``, ``label`` and ``disabled``. The typed words
+            match the label and the value, ignoring case and accents.
+        render: Draws each option of the list yourself: a function taking
+            ``(value, label)`` that returns a component; the search still
+            reads the text label.
+        value: The picked value (``""`` for none), or a list of them with
+            ``multiple=True``. Given a state field, each pick writes into
+            it, with no handler needed.
+        multiple: Lets the user pick several options, shown as removable
+            pills; ``value`` is then a list.
+        bulk_actions: With ``multiple=True``, adds a bar under the options
+            with a count and *Select all* / *Clear*; *Select all* takes
+            the options the search leaves visible.
+        creatable: Lets the user enter a value that is in no option: a
+            last row offers to create it, and the typed text becomes the
+            value.
+        empty_text: The text the list shows when the search matches
+            nothing; without it, "No results" in the app's language.
+        name: The field name the pick is sent under; without it, the name
+            of the state field given to ``value=``.
+        placeholder: The grey hint shown in the field while it is empty.
+        trigger: A component of yours, such as a button, that opens the
+            list in place of the field; the search field then moves to the
+            top of the list, shown past eight options.
+        required: Marks the field as required for screen readers; a
+            ``ui.form`` still sends it empty unless given
+            ``attrs={"novalidate": False}``.
+        on_search: What runs as the user types, after a 200 ms pause: a
+            server function receives the typed text as ``query``, or a
+            client action.
+        on_close: What runs when the list closes. A server function runs
+            only if the picks changed since it opened, and receives them:
+            several ticks are saved in one request.
+    """
 
     THEME: ClassVar[dict[str, Any]] = COMBOBOX_THEME
     THEME_KEY: ClassVar[str] = "combobox"
@@ -313,11 +351,11 @@ class Combobox(ChoiceCommands, FocusCommands, Component):
         color: str | None = None,
         size: str | None = None,
         variant: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
-        on_focus: Callable[..., Any] | str | None = None,
-        on_blur: Callable[..., Any] | str | None = None,
-        on_search: Callable[..., Any] | str | None = None,
-        on_close: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_focus: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_blur: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_search: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_close: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Direct forward: the base layer drops reactive None kwargs (keeps the default).
@@ -381,7 +419,7 @@ class Combobox(ChoiceCommands, FocusCommands, Component):
         ]
         options_data = []
         for opt_value, opt_label, opt_disabled in normalised:
-            v_str = str(opt_value)
+            v_str = wire_text(opt_value)
             l_str = str(opt_label)
             # The label THEN the value, except when they normalise
             # alike — which is the common case: ``options=["open",
@@ -414,14 +452,9 @@ class Combobox(ChoiceCommands, FocusCommands, Component):
         value_binding = self._binding_metadata.get("value")
         raw_initial = self._reactive_values.get("value")
         if is_multi:
-            if raw_initial is None or raw_initial == "":
-                initial_value: Any = []
-            elif isinstance(raw_initial, (list, tuple, set)):
-                initial_value = [str(v) for v in raw_initial]
-            else:
-                initial_value = [str(raw_initial)]
+            initial_value: Any = wire_texts(raw_initial)
         else:
-            initial_value = str(raw_initial or "")
+            initial_value = wire_text(raw_initial)
 
         # Two read/write expressions because the runtime's evaluation
         # context differs by surface :
@@ -495,12 +528,10 @@ class Combobox(ChoiceCommands, FocusCommands, Component):
                 value_directive = (
                     f"JSON.stringify({value_expr} || [])"
                 )
-                value_initial_str = json.dumps(
-                    [str(v) for v in initial_value]
-                )
+                value_initial_str = json.dumps(initial_value)
             else:
-                value_directive = f"String({value_expr})"
-                value_initial_str = str(initial_value or "")
+                value_directive = f"String({value_expr} ?? '')"
+                value_initial_str = initial_value
             hidden_attrs: dict[str, Any] = {
                 "type": "hidden",
                 "bz-ref": "bzhidden",
@@ -775,9 +806,7 @@ class Combobox(ChoiceCommands, FocusCommands, Component):
                     children=(search_field,),
                 )
             # Shared ``contents`` wrapper (Popover / Dropdown use the
-            # same one) : ``anchored_panel_effect`` probes that display
-            # to anchor on the caller's real box rather than on a
-            # zero-size wrapper. The click body is ours — toggle, then
+            # same one). The click body is ours — toggle, then
             # hand the keyboard to the search field. ``$nextTick``
             # because the panel is ``display:none`` until the panel
             # effect flushes, and focusing a hidden input is a no-op.
@@ -846,16 +875,12 @@ class Combobox(ChoiceCommands, FocusCommands, Component):
             trigger_children = (pills_row, clear_btn, chevron)
         # Disabled : the trigger is a ``<div>`` (no native ``disabled``
         # attribute), so — like Select's multi trigger — expose
-        # ``aria-disabled`` for screen readers and neutralise the
-        # focus-the-input click. The inner search input already carries the
+        # ``aria-disabled`` for screen readers; the runtime refuses the
+        # click under it. The inner search input already carries the
         # real ``disabled``. Handles both the static prop and a ClientBinding.
         if disabled:
             trigger_attrs["aria-disabled"] = "true"
-            trigger_attrs["bz-on:click"] = ""
-        if isinstance(self._binding_metadata.get("disabled"), ClientBinding):
-            self.forward_binding(
-                "disabled", trigger_attrs, as_attr="aria-disabled",
-            )
+        self.forward_binding("disabled", trigger_attrs, as_attr="aria-disabled")
         trigger = Element(
             tag="div",
             attrs=trigger_attrs,
@@ -1209,7 +1234,7 @@ class Combobox(ChoiceCommands, FocusCommands, Component):
                            if not o["disabled"]],
             select_all=select_all,
             select_all_done_js=(
-                "((c) => c === 0 || _picked().length >= c)(_visibleCount())"
+                "_visibleIndices().every((i) => _isPicked(_options[i].value))"
             ),
         )
 

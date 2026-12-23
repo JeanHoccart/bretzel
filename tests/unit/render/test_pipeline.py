@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from bretzel.render.decorators.refreshable import ZoneRegistry
-
 import asyncio
 from collections.abc import Awaitable, Callable
 from types import SimpleNamespace
@@ -14,6 +12,7 @@ import pytest
 from bretzel.core.tree import Element, TextNode
 from bretzel.render.context import RenderContext, current_context
 from bretzel.render.decorators.page import page
+from bretzel.render.decorators.refreshable import ZoneRegistry
 from bretzel.render.pipeline import render_page
 from bretzel.runtime.protocol import (
     ENVELOPE_TAG_NAME,
@@ -146,6 +145,18 @@ class TestPageMeta:
         ctx = _ctx(app)
         result = run(render_page(app, home, ctx=ctx))
         assert "<title>Bretzel</title>" in result.body
+
+    def test_app_title_is_the_fallback(self) -> None:
+        """A page without ``title=`` takes ``Bretzel(title=…)``: the tab of
+        ``Bretzel(title="Equipment")`` said "Bretzel" (2026-12-18)."""
+        app = _StubApp()
+        app.config = SimpleNamespace(title="Equipment", description=None)  # type: ignore[attr-defined]
+
+        def home() -> Element:
+            return Element("p")
+
+        result = run(render_page(app, home, ctx=_ctx(app)))
+        assert "<title>Equipment</title>" in result.body
 
     def test_app_description_is_the_fallback(self) -> None:
         """A page without ``description=`` inherits ``Bretzel(description=…)``;

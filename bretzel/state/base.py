@@ -379,7 +379,7 @@ class _StateMeta(type):
         from bretzel.state.registry import current_registry
 
         # The zone being rendered, if any, now follows this state.
-        TRACKER.note_obtained(cls)
+        TRACKER.note_obtained(cls, kwargs.get("key", "default"))
         registry = current_registry()
         if registry is None:
             return super().__call__(*args, **kwargs)

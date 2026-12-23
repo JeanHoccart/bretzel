@@ -1,8 +1,7 @@
 """Subprocess wrapper around the Tailwind v4 / Lightning CSS binary.
 
 An app whose CSS pipeline is ``build`` compiles a tree-shaken
-``style.css`` once at startup (cf. :mod:`bretzel.theme.build`). The
-``--watch`` mode, :func:`start_lightning_watch`, has no caller yet.
+``style.css`` once at startup (cf. :mod:`bretzel.theme.build`).
 
 This module owns the *spawn* — finding the binary, invoking it with
 the right flags, surfacing errors with actionable messages. The
@@ -163,7 +162,10 @@ def compile_with_lightning(
         args,
         input=theme_css,
         capture_output=True,
-        text=True,
+        # The binary speaks UTF-8; Windows' own code page would break an
+        # accent in the CSS or in a scanned path.
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if proc.returncode != 0:
@@ -178,45 +180,4 @@ def compile_with_lightning(
         bytes_written=bytes_written,
         stdout=proc.stdout,
         stderr=proc.stderr,
-    )
-
-
-def start_lightning_watch(
-    theme_css_path: Path,
-    output_path: Path,
-    *,
-    content_paths: Sequence[Path] = (),
-    binary: Path | None = None,
-    extra_args: Sequence[str] = (),
-) -> subprocess.Popen[bytes]:
-    """Spawn the binary in ``--watch`` mode and return the live process.
-
-    ⚠️ **No production caller**: the repository's only call is in
-    ``tests/unit/theme/test_compiler.py``. That is
-    normal — ``bretzel dev`` does not start it: by default the dev CSS
-    pipeline compiles Tailwind in the browser, and ``css="build"``
-    compiles once at startup through :func:`compile_with_lightning`. This
-    function is the brick for the day a watch mode gets wired; kept
-    rather than removed for that reason, not by oversight.
-
-    When it is wired: the caller owns the lifecycle —
-    ``proc.terminate()`` on shutdown.
-    """
-    bin_path = binary or find_lightning_binary()
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-
-    args: list[str] = [
-        str(bin_path),
-        "-i", str(theme_css_path),
-        "-o", str(output_path),
-        "--watch",
-    ]
-    for path in content_paths:
-        args.extend(["--content", str(path)])
-    args.extend(extra_args)
-
-    return subprocess.Popen(
-        args,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
     )

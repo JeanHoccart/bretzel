@@ -35,8 +35,10 @@ PAGINATION_THEME: dict[str, Any] = {
         "root": (
             "flex items-center justify-center gap-1.5 select-none"
         ),
+        # One line: the box is a fixed square, and its text is written
+        # by the client (``bz-text``).
         "item": (
-            "flex items-center justify-center rounded-field font-medium "
+            "flex items-center justify-center whitespace-nowrap rounded-field font-medium "
             "transition duration-200 ease-out cursor-pointer "
             "not-disabled:hover:bg-hover not-disabled:active:scale-95 "
             "focus-visible:ring-2 focus-visible:ring-offset-2 "

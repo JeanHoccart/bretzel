@@ -130,6 +130,9 @@
       this.elements = new Set();
       this.listeners = new Map();
       this.values = copy(parse(el, "data-bz-traits", {})) || {};
+      // What the server holds, as far as this page knows: what it drew,
+      // and what was sent to it since.
+      this.served = copy(this.values);
       this.dirty = new Set();
       this.controller = new AbortController();
       this.queue = [];
@@ -195,6 +198,16 @@
       }
     }
 
+    // A trait set here since the last save left: the answer to that save,
+    // or an unchanged value, must not undo it. A value the server CHANGED
+    // wins over one that was set and never saved.
+    newer(name, arrived) {
+      if (this.queue.some(function (q) { return q.kind === "save" && name in q.payload; })) {
+        return true;
+      }
+      return this.dirty.has(name) && (this.inflight || same(arrived, this.served[name]));
+    }
+
     // A redraw: the traits the server sent, compared with the model's.
     receive(el) {
       const client = parse(el, "data-bz-client", {});
@@ -202,7 +215,9 @@
       const traits = parse(el, "data-bz-traits", {});
       for (const name of Object.keys(traits)) {
         if (name in this.client) continue;
-        if (same(traits[name], this.values[name])) continue;
+        const newer = this.newer(name, traits[name]);
+        this.served[name] = copy(traits[name]);
+        if (newer || same(traits[name], this.values[name])) continue;
         this.values[name] = copy(traits[name]);
         this.dirty.delete(name);
         this.emit("change:" + name, []);
@@ -256,7 +271,11 @@
         return;
       }
       const values = { _args: action.args };
-      if (kind === "save") values.bz_values = JSON.stringify(Object.assign.apply(null, [{}].concat(batch)));
+      if (kind === "save") {
+        const saved = Object.assign.apply(null, [{}].concat(batch));
+        values.bz_values = JSON.stringify(saved);
+        Object.assign(this.served, copy(saved));
+      }
       else values._bz_messages = JSON.stringify(batch);
       el.setAttribute("data-bz-sig", action.sig);
       el.setAttribute("data-bz-ts", action.ts || "");

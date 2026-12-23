@@ -35,10 +35,23 @@ RESPONSIVE_PROPS = frozenset({"direction", "gap"})
 
 
 class Flex(Component):
-    """A flex container with the full Tailwind axis API exposed.
+    """A box that lays its children out in a row or a column.
 
     Children are added via the ordinary ``with`` block ; layout props
     map 1-to-1 onto Tailwind utilities through the theme dict.
+
+    Args:
+        direction: ``row`` (the default), ``col``, ``row-reverse`` or
+            ``col-reverse``, or a dict by screen width such as
+            ``{"base": "col", "md": "row"}``.
+        align: How the children line up across the flow: ``start``,
+            ``center``, ``end``, ``stretch`` (the default) or ``baseline``.
+        justify: How the children spread along the flow: ``start`` (the
+            default), ``center``, ``end``, ``between``, ``around`` or
+            ``evenly``.
+        gap: The space between children: ``none``, ``xs``, ``sm``, ``md``
+            (the default), ``lg`` or ``xl``, or a dict by screen width.
+        wrap: Lets the children wrap onto a new line when they do not fit.
     """
 
     THEME: ClassVar[dict[str, Any]] = FLEX_THEME

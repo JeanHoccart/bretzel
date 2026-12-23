@@ -76,10 +76,33 @@ from bretzel.components.base.theme_values import theme_context
 from bretzel.components.inputs.slider.theme import SLIDER_THEME
 from bretzel.core.tree import Element, Node
 from bretzel.render import text
+from bretzel.state.scopes.client import ClientAction
+
+
+def _bound(slider: Component, prop: str, default: float) -> float:
+    """A bound as a number; ``0`` is one."""
+    value = slider._reactive_values.get(prop)
+    return default if value is None else float(value)
 
 
 class Slider(ValueCommands, FocusCommands, Component):
-    """Drag-to-pick numeric input, single or range."""
+    """A handle dragged along a track to pick a number, or two handles for a range.
+
+    Args:
+        value: The number picked, or ``[start, end]`` with ``range=True``.
+            Without it, ``min``, or the whole span for a range.
+        min: The lowest value, at the left end of the track.
+        max: The highest value, at the right end of the track.
+        step: The gap between two values the handle stops at; the arrow
+            keys move one step, Page Up and Page Down ten.
+        range: Shows two handles, and ``value`` becomes ``[start, end]``.
+        name: The field name the value is sent under; without it, the name
+            of the state field given to ``value=``.
+        required: Has no effect: a slider always holds a value.
+        on_change: What runs when the user lets go of the handle or
+            presses a key, not at each step of a drag: a server function
+            or a client action.
+    """
 
     THEME: ClassVar[dict[str, Any]] = SLIDER_THEME
     THEME_KEY: ClassVar[str] = "slider"
@@ -114,9 +137,9 @@ class Slider(ValueCommands, FocusCommands, Component):
         required: bool | None = None,
         color: str | None = None,
         size: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
-        on_focus: Callable[..., Any] | str | None = None,
-        on_blur: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_focus: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_blur: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Direct forward: the base layer drops reactive None kwargs (keeps the default).
@@ -141,8 +164,8 @@ class Slider(ValueCommands, FocusCommands, Component):
         Sugar over ``.set()`` so the clear path goes through the
         same code as any external set."""
         is_range = bool(self._reactive_values.get("range"))
-        min_v = float(self._reactive_values.get("min") or 0.0)
-        max_v = float(self._reactive_values.get("max") or 100.0)
+        min_v = _bound(self, "min", 0.0)
+        max_v = _bound(self, "max", 100.0)
         if is_range:
             return self.set([min_v, max_v])
         return self.set(min_v)
@@ -168,8 +191,8 @@ class Slider(ValueCommands, FocusCommands, Component):
             disabled_js = "true"
         else:
             disabled_js = None
-        min_v = float(self._reactive_values.get("min") or 0.0)
-        max_v = float(self._reactive_values.get("max") or 100.0)
+        min_v = _bound(self, "min", 0.0)
+        max_v = _bound(self, "max", 100.0)
         step_v = float(self._reactive_values.get("step") or 1.0)
 
         # ── Initial value normalisation ─────────────────────────────
@@ -412,6 +435,7 @@ class Slider(ValueCommands, FocusCommands, Component):
         ) if p)
         if disabled:
             root_attrs["aria-disabled"] = "true"
+        self.forward_binding("disabled", root_attrs, as_attr="aria-disabled")
         # Muted visual + the not-allowed cursor : on the ROOT (keeps
         # pointer-events auto) so the cursor actually shows when hovering
         # the pointer-events-none track (cf. track bz-class above).
@@ -539,6 +563,8 @@ class Slider(ValueCommands, FocusCommands, Component):
             keep_own_name(attrs, f"{self.id}_{target}")
         if disabled:
             attrs["aria-disabled"] = "true"
+        if "disabled" in self._binding_metadata:
+            attrs["bz-attr:tabindex"] = "_disabledState() ? '-1' : '0'"
 
         # Tooltip child : visible when this handle is hovered /
         # focused / being dragged. ``bz-show`` toggles display ; the

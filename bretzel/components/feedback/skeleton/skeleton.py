@@ -25,7 +25,18 @@ from bretzel.core.tree import Element
 
 
 class Skeleton(Component):
-    """Loading-placeholder block."""
+    """A grey block that stands in for content while it loads.
+
+    Args:
+        variant: The shape: ``rectangle`` (the default), ``text`` for a line
+            of text, or ``circle`` for an avatar.
+        width: A CSS width such as ``"12rem"`` or ``"60%"``; without it, the
+            full width, or 40 px for a ``circle``.
+        height: A CSS height such as ``"8rem"``; without it, the height of
+            the shape.
+        animated: Makes it pulse gently, unless the system asks for reduced
+            motion; on by default.
+    """
 
     THEME: ClassVar[dict[str, Any]] = SKELETON_THEME
     THEME_KEY: ClassVar[str] = "skeleton"

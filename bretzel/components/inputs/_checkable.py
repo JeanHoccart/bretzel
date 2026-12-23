@@ -137,16 +137,16 @@ def render_checkable(
     # The hidden companion — the other half of the same mechanism, hence
     # its place in ``inputs/_wiring.py`` right beside
     # ``force_boolean_form_vals``.
-    companion: tuple[Node, ...] = (
-        (false_companion_input(
-            input_attrs["name"],
-            # The same fate as the box: a disabled control submits
-            # nothing, and a companion left active would be the only one
-            # to leave.
-            disabled=bool(input_attrs.get("disabled")),
-        ),)
-        if server_bound_boolean else ()
-    )
+    companion: tuple[Node, ...] = ()
+    if server_bound_boolean:
+        # The same fate as the box: a disabled control submits nothing, and
+        # a companion left active would be the only one to leave. Bound, it
+        # FOLLOWS the box: frozen on the first render, a switch switched
+        # back on could not say « no ».
+        hidden = false_companion_input(
+            input_attrs["name"], disabled=bool(input_attrs.get("disabled")))
+        component.forward_binding("disabled", hidden.attrs)
+        companion = (hidden,)
 
     has_label = has_content(component._label)
     line = label_line(component)

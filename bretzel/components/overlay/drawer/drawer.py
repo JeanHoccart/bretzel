@@ -42,10 +42,20 @@ from bretzel.components.overlay._base import ModalOverlay
 from bretzel.components.overlay._modal import render_modal_overlay
 from bretzel.components.overlay.drawer.theme import DRAWER_THEME
 from bretzel.core.tree import Element
+from bretzel.state.scopes.client import ClientAction
 
 
 class Drawer(ModalOverlay):
-    """Side-anchored sliding panel."""
+    """A panel that slides in over the page from one edge of the screen.
+
+    Args:
+        side: The edge it slides in from: ``right`` (the default),
+            ``left``, ``top`` or ``bottom``.
+        width: The panel's size across from its edge, its width for a
+            ``left`` or ``right`` drawer and its height for ``top`` or
+            ``bottom``: ``sm``, ``md`` (the default), ``lg``, ``xl`` or
+            ``full``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = DRAWER_THEME
     THEME_KEY: ClassVar[str] = "drawer"
@@ -60,8 +70,8 @@ class Drawer(ModalOverlay):
         width: str | None = None,
         dismissible: bool | None = None,
         persistent: bool | None = None,
-        on_open: Callable[..., Any] | str | None = None,
-        on_close: Callable[..., Any] | str | None = None,
+        on_open: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_close: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(

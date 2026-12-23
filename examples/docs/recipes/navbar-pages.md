@@ -7,8 +7,6 @@ Save it as `app.py`, run `bretzel dev app:app` and open http://127.0.0.1:8000.
 ```python
 """Three pages that share a navigation bar."""
 
-import sys
-
 from bretzel import Bretzel, layout, page, ui
 
 LINKS = (("Home", "/"), ("Projects", "/projects"), ("Contact", "/contact"))
@@ -59,12 +57,12 @@ def contact() -> None:
 
 
 app = Bretzel(title="Northwind")
-app.include(sys.modules[__name__])
+app.include(__name__)  # every page and handler of this file
 ```
 
 ## Why it works
 
 - `@layout` is the shared frame and `ui.outlet()` is where each page lands. Every `@page(..., layout=site)` renders inside it; a click on a bar link swaps only the outlet, and the bar stays.
 - `ui.navbar_item(label, href=...)` lights up by itself on its page: there is no active flag to keep.
-- **The trap: a title is a `ui.heading`.** Each page opens on `ui.heading(..., level=1)`, a real `<h1>` that screen readers and search engines see; `ui.text(size="3xl")` only looks like one.
+- A title is a `ui.heading`. Each page opens on `ui.heading(..., level=1)`, a real `<h1>` that screen readers and search engines see; `ui.text(size="3xl")` only looks like one.
 - The layout is drawn once per page load: a state it reads stays frozen. What changes belongs in the page or in a `@refreshable`.

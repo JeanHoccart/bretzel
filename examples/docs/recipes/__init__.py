@@ -21,6 +21,12 @@ from pathlib import Path
 FOLDER = Path(__file__).resolve().parent
 
 
+def slugify(title: str) -> str:
+    """A title as an address: ``Screens in a FastAPI app`` →
+    ``screens-in-a-fastapi-app``."""
+    return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+
+
 @dataclass(frozen=True, slots=True)
 class Recipe:
     """One recipe file, read."""
@@ -31,10 +37,19 @@ class Recipe:
     text: str
 
     @property
+    def path(self) -> str:
+        """The recipe's page in the docs."""
+        return f"/recipes/{self.slug}"
+
+    @property
+    def markdown_path(self) -> str:
+        """The same recipe as raw Markdown, for an agent."""
+        return f"{self.path}.md"
+
+    @property
     def title_slug(self) -> str:
-        """The address an agent guesses from the title: ``Add screens to a
-        FastAPI app`` → ``add-screens-to-a-fastapi-app``."""
-        return re.sub(r"[^a-z0-9]+", "-", self.title.lower()).strip("-")
+        """The address an agent guesses from the title."""
+        return slugify(self.title)
 
 
 def read_recipe(path: Path) -> Recipe:
@@ -54,3 +69,4 @@ def read_recipe(path: Path) -> Recipe:
 
 #: Every recipe, in the order of their file names.
 RECIPES: tuple[Recipe, ...] = tuple(read_recipe(path) for path in sorted(FOLDER.glob("*.md")))
+BY_SLUG = {recipe.slug: recipe for recipe in RECIPES}

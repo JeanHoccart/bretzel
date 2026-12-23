@@ -46,7 +46,7 @@ import json
 import re
 from collections.abc import Callable
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from starlette.responses import RedirectResponse, Response
 from starlette.routing import compile_path
@@ -91,6 +91,13 @@ _HX_PUSH_URL = "HX-Push-Url"
 #: a GET of ``path`` swapped into ``target``, then a history entry. It is
 #: what a boosted link does, triggered by a response instead of a click.
 _HX_LOCATION = "HX-Location"
+
+
+def header_address(url: str) -> str:
+    """``url`` as a response header carries it: under the app's
+    ``base_path``, and percent-encoded as Starlette's own redirect does — a
+    header is latin-1, a path is not (``/été``, ``/zażółć``)."""
+    return quote(with_base(url), safe=":/%#?=@[]!$&'()*+,;")
 
 
 def _validate(url: str, request: Any = None, *, off_origin: bool = False) -> None:
@@ -196,7 +203,7 @@ def _leave_origin(request: Any, url: str) -> Response:
 
 
 def _respond(request: Any, url: str, status_code: int) -> Response:
-    url = with_base(url)
+    url = header_address(url)
     if response_is_read_by_htmx(request):
         # Empty body: htmx reads the header and navigates, it swaps
         # nothing.
@@ -221,7 +228,7 @@ class PageRedirectError(BretzelError):
 
 
 def redirect(url: str) -> None:
-    """Navigate the browser to ``url``.
+    """Send the browser to another address.
 
     After a click (an action, a refresh, a boosted partial navigation):
     like a link — when the displayed page and ``url``'s page share a
@@ -250,7 +257,7 @@ def redirect(url: str) -> None:
         raise PageRedirectError(url)
     outlet = _shared_outlet(ctx.app, ctx.request, url)
     if outlet is None:
-        ctx.set_header(_HX_REDIRECT, with_base(url))
+        ctx.set_header(_HX_REDIRECT, header_address(url))
         return
     ctx.set_header(_HX_LOCATION, json.dumps({
         "path": with_base(url),
@@ -343,7 +350,7 @@ def push_url(url: str) -> None:
             "address is ALREADY the one the browser displays: there is "
             "nothing to push."
         )
-    ctx.set_header(_HX_PUSH_URL, with_base(url))
+    ctx.set_header(_HX_PUSH_URL, header_address(url))
 
 
 #: The header htmx reloads the displayed page with. THIRD member of
@@ -354,7 +361,7 @@ _HX_REFRESH = "HX-Refresh"
 
 
 def reload() -> None:
-    """Reload the page displayed by the browser after the current request."""
+    """Reload the page in the browser once the current request is done."""
     from bretzel.render.context import current_context
 
     ctx = current_context()

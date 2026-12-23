@@ -248,3 +248,17 @@ class TestBadge:
             out = serialize(item_cls("Inbox", badge=binding).render())
         assert "bz-text" in out
         assert "bz-show" in out
+
+
+@pytest.mark.parametrize(("href", "leaves"), [
+    ("/go?next=https://example.org", False),
+    ("/a:b", False),
+    ("https://example.org", True),
+    ("//cdn.example.org/x", True),
+    ("mailto:a@example.org", True),
+])
+def test_only_an_address_of_its_own_leaves(item_cls, href: str, leaves: bool) -> None:
+    """Une adresse portée par la requête (``?next=https://…``) reste ici."""
+    with render_isolated():
+        out = serialize(item_cls("Go", href=href).render())
+    assert ('target="_blank"' in out) is leaves

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import pytest
 
+from bretzel.components.base.attrs import ComponentUsageError
 from bretzel.components.base.testing import render_isolated
 from bretzel.components.overlay.dialog import Dialog
 from bretzel.components.primitives.text import Text
 from bretzel.core.serialize import serialize
-from bretzel.state import field
-from bretzel.state.scopes.client import ClientAction
+from bretzel.state import MemoryBackend, PageState, field
+from bretzel.state.registry import StateRegistry, use_registry
+from bretzel.state.scopes.client import ClientAction, rendering_scope
 
 
 def _make(*, title="Confirm", width="md", dismissible=True, persistent=False):
@@ -235,7 +237,8 @@ class TestComposedClickHandlers:
     a server action fires + a client-side state mutation fires in
     the same click."""
 
-    def _handler(self) -> None:
+    @staticmethod
+    def _handler() -> None:
         pass
 
     def test_list_with_callable_and_string_emits_both_attrs(self) -> None:
@@ -470,3 +473,23 @@ class TestImperativeAPI:
         assert el.attrs.get("id") == d.id
         # And the id referenced in `.open()` matches.
         assert d.id in d.open()
+
+
+def test_the_apps_name_names_the_panel() -> None:
+    """``aria_label=`` sur la racine laissait le ``role="dialog"`` sans nom."""
+    with render_isolated():
+        out = serialize(Dialog(aria_label="Nom").render())
+    panel = next(tag for tag in out.split("<") if 'role="dialog"' in tag)
+    assert 'aria-label="Nom"' in panel
+    assert out.count('aria-label="Nom"') == 1
+
+
+class _Sheet(PageState):
+    shown: bool = field(default=False)
+
+
+@pytest.mark.parametrize("on_close", [None, [], [ClientAction("x = 1")]])
+def test_a_list_does_not_hide_a_close_the_server_never_hears(on_close) -> None:
+    with (render_isolated(), use_registry(StateRegistry(MemoryBackend())), rendering_scope(),
+          pytest.raises(ComponentUsageError, match="without on_close=")):
+        Dialog(open=_Sheet().shown, on_close=on_close)

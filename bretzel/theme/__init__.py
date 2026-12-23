@@ -201,7 +201,9 @@ class Theme:
         self._semantic_dark = _merge_dict(inherited_dark, semantic_dark)
         self._palette = _merge_dict(_section(base_theme, "_palette"), palette)
         self._palette_dark = _merge_dict(
-            _section(base_theme, "_palette_dark"), palette_dark
+            {key: value for key, value in _section(base_theme, "_palette_dark").items()
+             if key not in (palette or {})},
+            palette_dark,
         )
         self._components = _deep_merge_dicts(
             _section(base_theme, "_components"), components
@@ -248,11 +250,13 @@ class Theme:
         # removal mechanism. What remains is the reset, which an explicit
         # ``css=""`` provides — same way out as ``scrollbar=None``.
         self._css = _merge_css(_section_tuple(base_theme, "_css"), css)
-        self._scrollbar = _coerce_scrollbar(
+        self._scrollbar = _coerce_config(
+            "scrollbar",
             scrollbar,
             base_theme._scrollbar if base_theme else ScrollbarConfig(),
         )
-        self._icons = _coerce_icons(
+        self._icons = _coerce_config(
+            "icons",
             icons,
             base_theme._icons if base_theme else IconConfig(),
         )
@@ -740,39 +744,26 @@ def _deep_merge_dicts(
     return merge_component_themes(dict(base), dict(override))
 
 
-def _coerce_scrollbar(
-    value: ScrollbarConfig | Mapping[str, Any] | None | object,
-    fallback: ScrollbarConfig,
-) -> ScrollbarConfig:
+def _coerce_config[C: (ScrollbarConfig, IconConfig)](
+    section: str, value: Any, fallback: C,
+) -> C:
+    config = type(fallback)
     if value is _UNSET:
         return fallback
     if value is None:
-        return ScrollbarConfig()
-    if isinstance(value, ScrollbarConfig):
+        return config()
+    if isinstance(value, config):
         return value
     if isinstance(value, Mapping):
         # Allow ``{"width": "6px"}`` style overrides — fields not
         # mentioned fall through to the dataclass defaults.
+        fields = [f.name for f in dataclasses.fields(config)]
+        unknown = sorted(set(value) - set(fields))
+        if unknown:
+            raise ThemeError(
+                f"Theme({section}=…): unknown field(s) {unknown}. Its fields: {fields}.")
         return dataclasses.replace(fallback, **dict(value))
     raise ThemeError(
-        f"Unsupported scrollbar value : {value!r}. "
-        "Expected ScrollbarConfig / mapping / None."
-    )
-
-
-def _coerce_icons(
-    value: IconConfig | Mapping[str, Any] | None | object,
-    fallback: IconConfig,
-) -> IconConfig:
-    if value is _UNSET:
-        return fallback
-    if value is None:
-        return IconConfig()
-    if isinstance(value, IconConfig):
-        return value
-    if isinstance(value, Mapping):
-        return dataclasses.replace(fallback, **dict(value))
-    raise ThemeError(
-        f"Unsupported icons value : {value!r}. "
-        "Expected IconConfig / mapping / None."
+        f"Unsupported {section} value : {value!r}. "
+        f"Expected {config.__name__} / mapping / None."
     )

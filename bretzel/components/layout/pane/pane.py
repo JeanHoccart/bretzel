@@ -51,7 +51,12 @@ from bretzel.components.layout.stack import VStack
 
 
 class Pane(VStack):
-    """Render a scrolling column that occupies the remaining space."""
+    """A column that fills the room left in its parent and scrolls when its content is taller.
+
+    Args:
+        padding: The inner space: ``none`` (the default), ``xs``, ``sm``,
+            ``md``, ``lg`` or ``xl``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = PANE_THEME
     THEME_KEY: ClassVar[str] = "pane"

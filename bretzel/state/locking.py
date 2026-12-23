@@ -27,7 +27,8 @@ It is a small transaction on this state's row:
 
 1. **entry** — the lock is taken, then the state is RE-READ. What you read
    inside is therefore fresh, even if you had already read it before the
-   block;
+   block; what this request had written before it stays, and is saved with
+   the rest;
 2. **exit** — the modified fields are written, then the lock is released.
    Modified means reassigned OR changed in place (``store.tasks.append``,
    ``store.items[i]["done"] = True``): both are compared with what the
@@ -66,6 +67,7 @@ is the price asked, and it is only paid where it was asked for.
 
 from __future__ import annotations
 
+import copy
 import secrets
 import time
 from functools import partial
@@ -110,7 +112,7 @@ class StateLock:
     awaiting them directly.
     """
 
-    __slots__ = ("_cls", "_key", "_registry", "_storage_key", "_timeout", "_token", "_ttl")
+    __slots__ = ("_cls", "_entry", "_key", "_registry", "_storage_key", "_timeout", "_token", "_ttl")
 
     def __init__(
         self,
@@ -128,6 +130,8 @@ class StateLock:
         self._timeout = timeout
         self._token = secrets.token_hex(8)
         self._storage_key: str | None = None
+        #: What the entry read: a block that raises returns to it.
+        self._entry: dict[str, Any] = {}
 
     # ── The work, written once in async ─────────────────────────────────
 
@@ -149,17 +153,21 @@ class StateLock:
                     f"{self._timeout} s. Another request is holding the "
                     f"same key longer than expected: look at what the "
                     f"protected block does — it must read, compute and "
-                    f"write, never wait on the network."
+                    f"write, never wait on the network. Or this request "
+                    f"holds it itself: a lock taken inside its own block "
+                    f"(in a function the block calls) waits for nothing."
                 )
             await anyio.sleep(_RETRY_DELAY)
         # RE-READ under the lock: what we read before may be stale.
-        return await self._registry.reload(self._cls, self._key)
+        instance = await self._registry.reload(self._cls, self._key)
+        self._entry = copy.deepcopy(instance._field_values())
+        return instance  # type: ignore[return-value]
 
     async def _release(self, failed: bool) -> None:
         instance = self._registry.get_cached(self._cls, self._key)
         try:
             if instance is not None and failed:
-                self._registry.roll_back(instance)  # type: ignore[arg-type]
+                self._registry.put_back(instance, self._entry)
             elif instance is not None:
                 await self._registry.write_one(self._cls, self._key, instance)  # type: ignore[arg-type]
         finally:

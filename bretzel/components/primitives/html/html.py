@@ -47,7 +47,12 @@ from bretzel.state.scopes.client import ClientBinding
 
 
 class Html(Component):
-    """Inject markup, cleaned of anything that would run."""
+    """Inserts a piece of HTML, cleaned of anything that could run.
+
+    Args:
+        text: The HTML to insert; scripts, event handlers and
+            ``javascript:`` links are removed first.
+    """
 
     THEME: ClassVar[dict[str, Any]] = HTML_THEME
     THEME_KEY: ClassVar[str] = "html"

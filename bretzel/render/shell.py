@@ -124,7 +124,8 @@ DEFAULT_TAILWIND_BROWSER_URL = (
 # both follow ``prefers-color-scheme``.
 _FOUC_SCRIPT = (
     "(function(){"
-    "var r=localStorage.getItem('$bz:ColorScheme.default');"
+    # Reading ``localStorage`` raises where site data is blocked.
+    "var r=null;try{r=localStorage.getItem('$bz:ColorScheme.default')}catch(e){}"
     "var d=false;"
     "if(r){try{var s=JSON.parse(r);d=s&&s.mode==='dark';"
     "if(s&&(s.mode==='system'||s.mode==='auto'))"

@@ -299,6 +299,27 @@ def checked_command_listeners() -> dict[str, str]:
     }
 
 
+def month_to_ym(value: Any, *, owner: str = "MonthPicker") -> str:
+    """Coerce a month value to ``"YYYY-MM"``.
+
+    ``None`` → ``""``; a ``date`` → its month (TRUNCATED, as
+    ``ui.month_picker`` says); a string passes and is cut to 7 characters,
+    which accepts ``"2026-08"`` as well as ``"2026-08-14"``. Everything
+    else is a usage error, raised with ``owner`` so the author sees WHO
+    refused — same contract as ``date_to_iso`` and ``time_to_hhmm``.
+    """
+    if value is None:
+        return ""
+    if isinstance(value, _dt.date):
+        return f"{value.year:04d}-{value.month:02d}"
+    if isinstance(value, str):
+        return value[:7]
+    raise ComponentUsageError(
+        f"{owner} value must be str / date / None, "
+        f"got {type(value).__name__}: {value!r}"
+    )
+
+
 def date_to_iso(value: Any, *, owner: str) -> str:
     """Coerce a date-ish prop value to an ISO ``YYYY-MM-DD`` string.
 
@@ -312,6 +333,8 @@ def date_to_iso(value: Any, *, owner: str) -> str:
     """
     if value is None:
         return ""
+    if isinstance(value, _dt.datetime):  # a ``date`` too, but it writes its hour
+        value = value.date()
     if isinstance(value, _dt.date):
         return value.isoformat()
     if isinstance(value, str):

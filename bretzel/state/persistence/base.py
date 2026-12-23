@@ -13,8 +13,25 @@ payloads.
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from typing import Any, Protocol, runtime_checkable
+
+from bretzel.core.errors import BretzelError
+
+
+def encode_json(value: Any, where: str) -> str:
+    """``value`` as the text a store writes at ``where``; what JSON cannot
+    hold is refused in the same words by every backend."""
+    try:
+        return json.dumps(value)
+    except (TypeError, ValueError) as exc:
+        raise BretzelError(
+            f"State at {where} is not JSON-serialisable: {exc}. "
+            "Bretzel does NOT fall back to pickle (RCE risk). Make sure "
+            "your fields hold JSON-friendly types (str, int, float, "
+            "bool, None, list, dict)."
+        ) from exc
 
 
 @runtime_checkable

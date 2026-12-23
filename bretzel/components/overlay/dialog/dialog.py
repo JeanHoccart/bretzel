@@ -83,7 +83,14 @@ from bretzel.core.tree import Element
 
 
 class Dialog(ModalOverlay):
-    """Centered modal with backdrop + escape + scroll lock."""
+    """A window centered over the page, for a short form, a detail or a
+    confirmation.
+
+    Args:
+        width: The window's largest width: ``sm`` (24rem), ``md`` (28rem,
+            the default), ``lg`` (32rem), ``xl`` (36rem), ``2xl`` (64rem)
+            or ``full``, the whole screen less a margin.
+    """
 
     THEME: ClassVar[dict[str, Any]] = DIALOG_THEME
     THEME_KEY: ClassVar[str] = "dialog"

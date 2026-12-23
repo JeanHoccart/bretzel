@@ -71,7 +71,8 @@ from __future__ import annotations
 from typing import Any
 
 from bretzel.core.errors import BretzelError
-from bretzel.state.fields.descriptor import MISSING
+from bretzel.state.fields.descriptor import MISSING, assign_fields
+from bretzel.state.types import wire_text
 
 #: "this field has no default" — distinct from ``None``, which IS a
 #: legitimate default and must therefore disappear from the URL like the
@@ -234,38 +235,6 @@ def _validated(cls: Any, declared: dict[str, str]) -> dict[str, str]:
     return dict(declared)
 
 
-def _coerce(current: Any, raw: str) -> Any:
-    """The URL parameter, brought back to the field's type.
-
-    A query has only strings. The type is read from the CURRENT value
-    rather than from the annotation: that is what an already-built state
-    has to hand, and it follows a changed default without asking the
-    class again.
-
-    Best-effort and never raising — a URL is typed by a human and
-    fiddled with by robots. A ``?p=banana`` must render the page, not a
-    500; the unreadable value is ignored, so the default holds.
-    """
-    if isinstance(current, bool):
-        low = raw.strip().lower()
-        if low in ("1", "true", "yes", "on"):
-            return True
-        if low in ("0", "false", "no", "off"):
-            return False
-        return current
-    if isinstance(current, int):
-        try:
-            return int(raw)
-        except ValueError:
-            return current
-    if isinstance(current, float):
-        try:
-            return float(raw)
-        except ValueError:
-            return current
-    return raw
-
-
 def apply_url_params(instance: Any, params: dict[str, str]) -> list[str]:
     """Seed the declared fields from ``params``. Returns the names touched.
 
@@ -273,26 +242,30 @@ def apply_url_params(instance: Any, params: dict[str, str]) -> list[str]:
     work on an action, whose URL carries no query: the state keeps what
     it had, the handler mutates it, and the caller pushes the new URL.
 
+    A query has only strings: they are written as a submitted form's are,
+    declared type and validators included. A URL is typed by a human and
+    fiddled with by robots, so a value the field refuses (``?p=banana``)
+    is ignored and the page renders.
+
     ⚠️ To be called BEFORE the registry's reference snapshot, otherwise
     the seeding reads as a mutation: the state would leave ``dirty`` and
     push a URL on the first render, with nothing having moved.
     """
     if not params:
         return []
-    touched: list[str] = []
-    for field_name, param in addressable_fields(type(instance)).items():
-        if param not in params:
-            continue
-        current = getattr(instance, field_name)
-        value = _coerce(current, params[param])
-        if value != current:
-            setattr(instance, field_name, value)
-        touched.append(field_name)
-    return touched
+    sent = {
+        field_name: params[param]
+        for field_name, param in addressable_fields(type(instance)).items()
+        if param in params
+    }
+    if sent:
+        assign_fields(instance, sent)
+    return list(sent)
 
 
 def collect_url_params(instances: list[Any]) -> dict[str, str]:
-    """``{parameter: value}`` for every declared field of ``instances``.
+    """``{parameter: value}`` for every declared field of ``instances``,
+    each written as :func:`apply_url_params` reads it back (``wire_text``).
 
     **A field at its default value does not appear.** That is the exact
     counterpart of the read ("absent = nothing is touched"): both
@@ -311,6 +284,7 @@ def collect_url_params(instances: list[Any]) -> dict[str, str]:
     owner: dict[str, str] = {}
     for instance in instances:
         cls = type(instance)
+        values = instance._field_values()  # as stored: no stamp of a render
         for field_name, param in addressable_fields(cls).items():
             if param in owner and owner[param] != cls.__name__:
                 raise AddressableFieldError(
@@ -320,9 +294,9 @@ def collect_url_params(instances: list[Any]) -> dict[str, str]:
                     f"the two a distinct name in its ``URL = {{…}}``."
                 )
             owner[param] = cls.__name__
-            value = getattr(instance, field_name)
+            value = values.get(field_name)
             if value == _default_of(cls, field_name):
                 out.pop(param, None)
                 continue
-            out[param] = "" if value is None else str(value)
+            out[param] = wire_text(value)
     return out

@@ -41,9 +41,10 @@ This list is an INDEX. It serves to know that a thing exists and where
 one enters it — not to learn it. What explains *why* and *how* lives in a
 chapter of ``examples/docs``, written by hand, and **in one place only**.
 
-Four surfaces answer "what can Bretzel do" — this list, the package tree,
-the ``ui.*`` catalogue, the cheat sheet. What keeps them in order is a
-rule about *where one writes* when one adds something.
+Several surfaces answer "what can Bretzel do": this list (printed by
+``bretzel describe capabilities``), the ``ui.*`` catalogue, the page of
+the package's names. What keeps them in order is a rule about *where one
+writes* when one adds something.
 
 Hence:
 
@@ -52,8 +53,8 @@ Hence:
 - a **chapter** is written, teaches a mechanism, and is the only place
   where one explains;
 - every capability declares its chapter in :attr:`Capability.chapter`,
-  and a capability without a chapter is a VISIBLE debt — displayed on the
-  page, held by a ratchet that does not go back up.
+  and a capability without a chapter is a debt held by a ratchet that
+  does not go back up.
 
 What it does NOT claim to be
 ----------------------------
@@ -98,9 +99,9 @@ class Capability:
     #: Without this field, several surfaces would answer "what can it do"
     #: and no rule would say which one is authoritative.
     #:
-    #: Empty = **no chapter yet**, and that is a VISIBLE debt: the page
-    #: displays it in clear, and ``test_a_capability_is_anchored`` holds
-    #: a ratchet that does not go back up.
+    #: Empty = **no chapter yet**, a debt that
+    #: ``test_a_capability_is_anchored`` holds with a ratchet that does
+    #: not go back up.
     chapter: str = field(default="")
 
 
@@ -228,7 +229,7 @@ CAPABILITIES: tuple[Capability, ...] = (
     # ── The core: typed state, reactivity, client computation ────────
     Capability(
         name="Keep the app's state in typed classes",
-        chapter="/state-server",
+        chapter="/state",
         does=(
             "Declare where a piece of data lives — the page, the "
             "session, the user, the whole app, or the browser — by "
@@ -269,7 +270,7 @@ CAPABILITIES: tuple[Capability, ...] = (
     ),
     Capability(
         name="Refresh part of a page on a state mutation",
-        chapter="/reactivity-server",
+        chapter="/refresh",
         does=(
             "Mark a region as depending on a typed state: any mutation "
             "of that state re-renders it, alone, without the rest of the "
@@ -300,7 +301,7 @@ CAPABILITIES: tuple[Capability, ...] = (
     ),
     Capability(
         name="Compute on the client without writing JS",
-        chapter="/reactivity-client",
+        chapter="/refresh",
         does=(
             "Write a Python expression over client state — comparison, "
             "arithmetic, negation, concatenation — and let it evaluate "
@@ -338,7 +339,7 @@ CAPABILITIES: tuple[Capability, ...] = (
     ),
     Capability(
         name="Make a page live without anybody clicking",
-        chapter="/cadence",
+        chapter="/refresh",
         does=(
             "A counter, a clock, a periodic poll: a client-side cadence "
             "that fires a handler, stoppable by a plain state boolean — "
@@ -460,7 +461,7 @@ CAPABILITIES: tuple[Capability, ...] = (
     # ── Surfaces and layout ──────────────────────────────────────────
     Capability(
         name="Open and close a surface from the code",
-        chapter="/actions-client",
+        chapter="/actions",
         does=(
             "Dialogs, drawers, popovers and menus open through a call — "
             "`.open()` / `.close()` — instead of a state boolean to "
@@ -497,7 +498,7 @@ CAPABILITIES: tuple[Capability, ...] = (
     ),
     Capability(
         name="Freeze the document and scroll the regions",
-        chapter="/scrolling",
+        chapter="/pages",
         does=(
             "The tool model: the frame does not move, only the columns "
             "scroll — a fixed sidebar, a fixed header, content that "
@@ -642,7 +643,7 @@ CAPABILITIES: tuple[Capability, ...] = (
     # ── The framework looking at itself ──────────────────────────────
     Capability(
         name="Ask the framework what it exposes",
-        chapter="/tree",
+        chapter="/mockup",
         does=(
             "Query the INSTALLED code: a component's card with its "
             "parameters, its slots and its events; the package tree; a "
@@ -667,7 +668,7 @@ CAPABILITIES: tuple[Capability, ...] = (
     ),
     Capability(
         name="Have the framework judge your own code",
-        chapter="/structure",
+        chapter="/testing",
         does=(
             "Rules that catch what no test sees: the dead kwarg (it "
             "does not raise, does not show, is not visible in review), "
@@ -728,7 +729,7 @@ CAPABILITIES: tuple[Capability, ...] = (
     ),
     Capability(
         name="Keep state across a restart",
-        chapter="/config",
+        chapter="/deploy",
         does=(
             "Name a SQLite file and every server state — page, session, "
             "user, app — survives the process restarting, `bretzel dev`'s "
@@ -758,7 +759,7 @@ CAPABILITIES: tuple[Capability, ...] = (
     ),
     Capability(
         name="Refuse a double click and a replay",
-        chapter="/actions-server",
+        chapter="/actions",
         does=(
             "Mark an action so that a second submission of the same "
             "render does not run it twice. The signature already carries "

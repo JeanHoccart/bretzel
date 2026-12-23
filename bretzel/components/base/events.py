@@ -146,8 +146,8 @@ def encode_handler_id(handler: Callable[..., Any]) -> str:
     :func:`bretzel.server.handlers.encode_args` (component layer
     bakes the blob into the rendered attribute alongside this id).
 
-    Lambdas and closures are rejected up-front — they cannot be
-    resolved through ``sys.modules`` (cf. CR-1 from the spec review).
+    Lambdas, closures and methods bound to an object are rejected
+    up-front — they cannot be resolved through ``sys.modules``.
     """
     import functools
 
@@ -176,6 +176,15 @@ def encode_handler_id(handler: Callable[..., Any]) -> str:
             "sys.modules. Move the function to module level (or use a "
             "@classmethod / @staticmethod) ; component-internal handlers "
             "are NOT supported in Mode A — see spec 06 § Mode A example."
+        )
+    if inspect.ismethod(handler) and not isinstance(handler.__self__, type):
+        # The id names the function, not the object it is bound to: the
+        # click would come back and call ``Cart.save`` with no ``self``.
+        raise HandlerError(
+            f"Handler {qualname!r} is a method of an object. The click comes "
+            "back to the server without that object, so it could not be "
+            "called. Use a function at module level, a @staticmethod or a "
+            "@classmethod, and pass what it needs with functools.partial."
         )
     if not module or not qualname:
         raise HandlerError(
@@ -206,6 +215,11 @@ def split_handlers(owner: str, kwarg: str, value: Any) -> tuple[Any, str | None]
         return (None, value) if isinstance(value, str) else (value, None)
     for item in value:
         refuse_raw_script(owner, kwarg, item)
+        # ``None`` stays allowed: ``[save, log if debug else None]``.
+        if item is not None and not isinstance(item, str) and not callable(item):
+            raise HandlerError(
+                f"{owner}: {kwarg} holds a {type(item).__name__}. Expected in the "
+                f"list: a module-level callable (server action) or a client action.")
     callables = [x for x in value if callable(x) and not isinstance(x, str)]
     strings = [str(x) for x in value if isinstance(x, str)]
     if len(callables) > 1:
@@ -314,11 +328,6 @@ def action_attrs(
     if ts:
         attrs[DATA_BZ_TS] = ts
     return attrs
-
-
-def posts_an_action(attrs: dict[str, str]) -> bool:
-    """Whether ``attrs`` already carry a server action (:func:`action_attrs`)."""
-    return "hx-post" in attrs
 
 
 def item_action_attrs(
@@ -555,7 +564,14 @@ def pending(
     *,
     after: int = 200,
 ) -> ClientExpression:
-    """Return a client expression indicating whether an action is in flight."""
+    """True in the browser while an action waits for the server, for ``visible=`` or ``loading=``.
+
+    Args:
+        handler: The server function to watch, wherever on the page it was
+            started; without it, the action of the element this is given to.
+        after: How long a request must wait, in milliseconds, before this
+            turns true, so a fast answer shows nothing; 200 by default.
+    """
     target = "$el" if handler is None else json.dumps(encode_handler_id(handler))
     # ``ssr_value=False``: no request can be in flight when the server
     # renders. Without it, a ``visible=ui.pending(...)`` shows on EVERY

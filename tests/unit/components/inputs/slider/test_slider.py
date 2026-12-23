@@ -132,39 +132,13 @@ class TestRangeMode:
         # JSON array of floats baked into the bz-data.
         assert "value: [20.0, 80.0]" in out
 
-    def test_range_setHandle_clamps_start_le_end(self) -> None:
-        """The setHandle body must swap on cross-over so start ≤ end."""
+    def test_a_range_wires_the_range_scope(self) -> None:
         with render_isolated():
             out = serialize(
                 Slider(value=[20, 80], range=True).render()
             )
-        # The setHandle swap logic lives in the shared
-        # ``$bz.slider.scope`` factory (range branch) — behaviour is
-        # browser-probed ; the render just wires the factory + flag.
-        assert "$bz.slider.scope" in out
-        assert "_range: true" in out
-
-    def test_range_setValue_sorts_input(self) -> None:
-        """_setValue (used by external .set([...])) sorts the pair
-        so callers can pass [80, 20] without breaking the slider.
-        Note : the JS arrow ``=>`` is escaped to ``=&gt;`` in
-        the serialised x-data attribute."""
-        with render_isolated():
-            out = serialize(
-                Slider(value=[20, 80], range=True).render()
-            )
-        # The sort lives in the factory's range _setValue ; the render
-        # wires the factory + range flag.
-        assert "$bz.slider.scope" in out
-        assert "_range: true" in out
-
-    def test_range_jumpToPointer_picks_closest_handle(self) -> None:
-        with render_isolated():
-            out = serialize(
-                Slider(value=[20, 80], range=True).render()
-            )
-        # The closest-handle math lives in the factory's range
-        # _jumpToPointer ; the render wires the factory + range flag.
+        # What the handles do is judged in a browser
+        # (``tests/runtime_js/test_a_range_slider_keeps_its_ends_in_order.py``).
         assert "$bz.slider.scope" in out
         assert "_range: true" in out
 
@@ -287,11 +261,6 @@ class TestTooltip:
 
 
 class TestLiteralValue:
-    def test_local_value_field_when_no_binding(self) -> None:
-        with render_isolated():
-            out = serialize(Slider(value=42).render())
-        assert "value: 42" in out
-
     def test_no_hidden_input_without_name(self) -> None:
         with render_isolated():
             out = serialize(Slider(value=42).render())

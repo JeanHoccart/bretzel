@@ -6,7 +6,10 @@ trigger, and a ``bz-effect`` that gates a ``setInterval`` on ``active``.
 
 from __future__ import annotations
 
+import pytest
+
 from bretzel import ui
+from bretzel.components.base import ComponentUsageError
 from bretzel.components.base.testing import render_isolated
 from bretzel.render import serialize_html
 from bretzel.state import ClientState, field
@@ -42,3 +45,10 @@ def test_static_not_disabled() -> None:
     with render_isolated():
         html = serialize_html(ui.interval(on_tick=tick, disabled=False))
     assert "$bz._tick($el, (true), 1000)" in html
+
+
+@pytest.mark.parametrize("seconds", [0, 0.0, -1])
+def test_a_pace_that_is_not_one_is_refused(seconds: float) -> None:
+    """Zéro donnait une requête par milliseconde."""
+    with render_isolated(), pytest.raises(ComponentUsageError, match="above 0"):
+        ui.interval(on_tick=tick, seconds=seconds)

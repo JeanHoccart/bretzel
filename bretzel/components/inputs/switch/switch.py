@@ -19,10 +19,22 @@ from bretzel.components.inputs._checkable import render_checkable
 from bretzel.components.inputs._wiring import CheckedCommands
 from bretzel.components.inputs.switch.theme import SWITCH_THEME
 from bretzel.core.tree import Element
+from bretzel.state.scopes.client import ClientAction
 
 
 class Switch(CheckedCommands, FocusCommands, Component):
-    """Boolean toggle rendered as a sliding rail."""
+    """An on/off switch that slides, with an optional label beside it.
+
+    Args:
+        label: The text beside the switch; a component works too.
+        checked: Whether the switch is on. Given a state field, each click
+            writes into it, with no handler needed.
+        name: The field name the switch is sent under in a form; without
+            it, the name of the state field given to ``checked=``.
+        value: The value a switch that is on sends, as in HTML, and one
+            that is off sends nothing. Without it, the field arrives as
+            ``True`` or ``False``.
+    """
 
     #: The element is not the caller's to choose (``tag=`` refused).
     REFUSED_PROPS: ClassVar[dict[str, str]] = {
@@ -57,9 +69,9 @@ class Switch(CheckedCommands, FocusCommands, Component):
         disabled: bool | None = None,
         color: str | None = None,
         size: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
-        on_focus: Callable[..., Any] | str | None = None,
-        on_blur: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_focus: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_blur: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Direct forward: the base layer drops reactive None kwargs (keeps the default).

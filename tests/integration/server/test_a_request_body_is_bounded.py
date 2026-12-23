@@ -303,3 +303,33 @@ def test_the_buffer_is_closed_after_the_request(client, monkeypatch) -> None:
     )
     assert ouverts, "aucun tampon créé — le test ne mesure rien."
     assert all(spool.closed for spool in ouverts)
+
+
+# ───────────────────────────────────────────────────────────────────────────
+# The body cut before its end
+# ───────────────────────────────────────────────────────────────────────────
+
+
+def test_a_body_cut_before_its_end_never_runs_the_handler() -> None:
+    """The client leaves mid-send (a phone in a tunnel): what arrived is a
+    piece. ``valeur=Bonjour`` cut to ``valeur=Bon`` ran the handler, which
+    saved « Bon » (audit of 2026-12-21)."""
+
+    async def cut() -> None:
+        left = [
+            {"type": "http.request", "body": b"_args=&valeur=Bon", "more_body": True},
+            {"type": "http.disconnect"},
+        ]
+
+        async def receive() -> dict[str, Any]:
+            return left.pop(0) if len(left) > 1 else left[0]
+
+        form, _, error, body = await rc._collect_form(
+            {"type": "http", "method": "POST",
+             "headers": [(b"content-type", b"application/x-www-form-urlencoded")]},
+            receive,
+        )
+        body.close()
+        assert form == {} and error, (form, error)
+
+    asyncio.run(cut())

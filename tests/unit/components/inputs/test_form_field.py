@@ -201,7 +201,7 @@ class TestReactiveErrorBinding:
                 Input(name="x")
             out = serialize(ff.render())
         assert "Already taken" in out
-        assert "bz-text" not in out
+        assert "bz-text=" not in out
         assert "bz-show" not in out
 
 

@@ -15,8 +15,10 @@ from typing import Any
 BUTTON_THEME: dict[str, Any] = {
     "slots": {
         "root": (
-            # Layout
-            "inline-flex items-center justify-center "
+            # Layout. ``whitespace-nowrap``: the height is fixed (``sizes``),
+            # so a label that wrapped would spill out of the box. On one
+            # line, the button is as wide as its label.
+            "inline-flex items-center justify-center whitespace-nowrap "
             # Shape
             "rounded-field font-medium "
             # Motion + tactile feedback

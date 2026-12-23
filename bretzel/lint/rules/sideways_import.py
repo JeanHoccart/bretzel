@@ -142,7 +142,7 @@ def check(module: Module) -> list[Finding]:
                     ),
                     hint=(
                         f"Move what both use up to `{above}/`, the first "
-                        "folder above both — app-structure.md § 4."
+                        "folder above both."
                     ),
                 )
             )

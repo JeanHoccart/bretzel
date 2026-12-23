@@ -138,6 +138,10 @@ class TestStructure:
         assert "flex-grow:25" in out
         assert "flex-grow:75" in out
 
+    def test_a_panel_put_away_is_inert(self) -> None:
+        assert _html(sizes=[0, 100]).count(" inert") == 1
+        assert " inert" not in _html(sizes=[25, 75])
+
     def test_integral_weights_carry_no_decimal_noise(self) -> None:
         out = _html(sizes=[25, 75])
         assert "flex-grow:25.0" not in out

@@ -22,10 +22,11 @@ Two details are settled here for all of them:
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, NamedTuple
 
 from bretzel.components.base import Component
-from bretzel.components.base.scope_wiring import bool_attr
+from bretzel.components.base.scope_wiring import bool_attr, lock_attrs
 from bretzel.core import TRACKER, base_path
 from bretzel.core.tree import Element
 from bretzel.render.context import maybe_current_context
@@ -58,8 +59,10 @@ def capture_layout() -> str | None:
 
 
 def _client_path() -> str:
-    """The JS expression for the path the menu compares its entries with."""
-    return "$bz._localPath()" if base_path.current() else "window.location.pathname"
+    """The JS expression for the address the menu compares its entries
+    with: the path, and the query an entry may name (``/tickets?tab=mine``)."""
+    path = "$bz._localPath()" if base_path.current() else "window.location.pathname"
+    return f"{path} + window.location.search"
 
 
 def _on_this_host(href: str) -> bool:
@@ -85,9 +88,7 @@ def current_path_scope(extra: str = "") -> str:
     ``extra`` adds the component's own fields (the sidebar puts its
     ``open`` there).
     """
-    base = "current_path: window.location.pathname"
-    if base_path.current():
-        base = f"current_path: {_client_path()}"
+    base = f"current_path: {_client_path()}"
     return "{ " + (f"{base}, {extra}" if extra else base) + " }"
 
 
@@ -179,15 +180,18 @@ def wire_nav_item(item: Component, slots: dict[str, Any]) -> NavItemWiring:
     )
 
 
+#: An address carrying its own scheme (``https:``, ``mailto:``) or host
+#: (``//cdn``). An address inside a query (``/go?next=https://…``) is not.
+_ELSEWHERE = re.compile(r"^(?:[a-z][a-z0-9+.-]*:|//)", re.IGNORECASE)
+
+
 def is_external_href(href: Any) -> bool:
     """An href that leaves the site — never partial-nav'd.
 
     HTMX would XHR-fetch the external host (blocked by CORS) and the
     click would fail in silence.
     """
-    return bool(href) and (
-        "://" in href or href.startswith(("mailto:", "tel:"))
-    )
+    return bool(href) and _ELSEWHERE.match(href) is not None
 
 
 def apply_active_state(
@@ -294,14 +298,12 @@ def apply_disabled(
 
     - ``disabled_path`` (a binding) → ``bz-attr:`` directives so the
       runtime follows the changes with no server round trip;
-    - ``disabled`` (the SSR snapshot) → a static lock, including the
-      stripping of the click channels, so an item born disabled does not
-      navigate before the runtime boots.
+    - ``disabled`` (the SSR snapshot) → a static lock. With no binding,
+      only a new render lifts it: the click channels go too.
 
-    Stripping ``href`` / ``hx-*`` stays SSR-only: the routes are
-    design-time, re-baking them on the client would fight the partial-nav
-    engine. Once the binding turns true, **it is the runtime base layer
-    that blocks** — ``$bz._inert`` derives the inertness from
+    Bound, the item keeps ``href`` / ``hx-*``, which the client could not
+    give back once unlocked. While the binding is true, **it is the
+    runtime base layer that blocks** — ``$bz._inert`` derives the inertness from
     ``aria-disabled="true"`` alone and refuses the click, native
     navigation and the server action (``directives.js`` +
     ``bridge.js``). No stale ``hx-get`` can leave.
@@ -310,15 +312,13 @@ def apply_disabled(
     ``cursor-not-allowed``, it cancels the cursor.
     """
     if disabled_path is not None:
-        # Stringified ternary: on a bare false boolean, ``bz-attr``
-        # would remove the attribute instead of writing ``"false"``.
-        attrs["bz-attr:aria-disabled"] = bool_attr(disabled_path)
-        attrs["bz-attr:tabindex"] = f"({disabled_path}) ? '-1' : null"
+        attrs.update(lock_attrs(disabled_path))
     if disabled:
         attrs.setdefault("aria-disabled", "true")
         attrs["tabindex"] = "-1"
-        for channel in _CLICK_CHANNELS:
-            attrs.pop(channel, None)
+        if disabled_path is None:
+            for channel in _CLICK_CHANNELS:
+                attrs.pop(channel, None)
 
 
 def render_badge(

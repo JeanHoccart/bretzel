@@ -59,6 +59,8 @@ def create_project(destination: Path, *, display_name: str) -> list[Path]:
 
             ```bash
             python -m venv .venv
+            .venv\\Scripts\\activate          # Windows
+            source .venv/bin/activate       # macOS, Linux
             python -m pip install -e .
             bretzel dev
             ```

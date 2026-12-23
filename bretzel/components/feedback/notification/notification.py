@@ -35,6 +35,7 @@ from bretzel.components.feedback.notification.theme import (
 from bretzel.core.serialize import serialize
 from bretzel.core.tree import Element
 from bretzel.render import text
+from bretzel.state.scopes.client import ClientAction
 
 # ───────────────────────────────────────────────────────────────────────────
 # Public helper — ``ui.notification(...)``
@@ -50,11 +51,11 @@ def notification(
     position: str = "top-right",
     dismissible: bool = True,
     icon: str | bool | None = None,
-    on_action: Callable[..., Any] | str | list[Any] | None = None,
+    on_action: Callable[..., Any] | ClientAction | list[Any] | None = None,
     action_label: str | None = None,
     **retired: Any,
 ) -> None:
-    """Queue a toast to fire at end-of-request.
+    """Pops a short message (a toast) in a corner of the page once the current action is done.
 
     Safe to call from action handlers, refreshable bodies, anywhere a
     render context is active. Out-of-context calls are a no-op
@@ -63,12 +64,12 @@ def notification(
     ``color`` must be one of ``"info"`` / ``"success"`` / ``"warning"``
     / ``"error"`` — these are the four semantic states the framework
     ships with pre-compiled Tailwind classes. Anything else raises
-:class:`ComponentUsageError`, as does a ``position`` the theme's
-    ``positions`` table does not list. A theme cannot add a colour: the
+    :class:`ComponentUsageError`, as does a ``position`` the theme's
+    ``positions`` table does not list. A theme cannot add a color: the
     four are the runtime's own class map.
 
     ``icon`` :
-    - ``None`` (default) → use the colour's default icon.
+    - ``None`` (default) → use the color's default icon.
     - ``"rocket"`` (string) → override with a specific Iconify glyph
       from the lucide set.
     - ``False`` → render the toast without any icon at all.
@@ -76,10 +77,29 @@ def notification(
     ``on_action=`` puts one button in the toast — « Archived · Undo » — and
     takes what any ``on_click`` takes: a server handler (a module-level
     function, or ``functools.partial`` to bind an id), signed the same way;
-    a client expression (``draft.text.set("")``); or a list of both. The
+    a client action (``bretzel.copy("T-42")``); or a list of both. The
     click runs it, then the toast goes. ``action_label=`` is the button's
     word, « Undo » by default in the page's language. A toast that carries
     an action stays 8 s by default instead of 4, to leave time to click.
+
+    Args:
+        message: The text of the toast, plain text only.
+        color: The tint and icon: ``info`` (the default), ``success``,
+            ``warning`` or ``error``; any other color is refused.
+        title: A bold line above the message.
+        duration_ms: How long the toast stays, in milliseconds; ``0`` keeps
+            it until it is closed. Without it, 4 seconds, or 8 with an action.
+        position: Where it appears: ``top-right`` (the default),
+            ``top-center``, ``top-left``, ``bottom-right``, ``bottom-center``
+            or ``bottom-left``.
+        dismissible: Shows a × to close it early; on by default.
+        icon: An icon name such as ``"rocket"`` in place of the color's
+            icon, or ``False`` for none.
+        on_action: What the toast's one button runs, as an ``on_click``
+            would: a server function (one at most), a client action, or a
+            list; the toast then closes.
+        action_label: The word on that button; without it, « Undo » in the
+            page's language.
     """
 
     if retired:
@@ -252,7 +272,6 @@ def skeleton_html() -> str:
     theme = NOTIFICATION_THEME
     slots = theme["slots"]
     variant_map = _js_object_literal(theme["variants"])
-    accent_map = _js_object_literal(theme["accents"])
     neutral = theme["neutral"]
     # Elements and not ``dismiss_button``: the shell also draws pages with
     # no render context (an error page), where no ``Icon`` can be built.
@@ -296,13 +315,11 @@ def skeleton_html() -> str:
             # Icon (only when ``t.icon`` is set)
             f'<iconify-icon class="{slots["icon"]}" '
             f'bz-show="t.icon" '
-            f'bz-class="({accent_map})[t.variant]" '
             f"bz-attr:icon=\"'{_ICON_SET}:' + t.icon\" "
             f'style="font-size: 1.25rem"></iconify-icon>'
             # Content : optional title + message
             f'<div class="{slots["content"]}">'
             f'<div class="{slots["title"]}" '
-            f'bz-class="({accent_map})[t.variant]" '
             f'bz-show="t.title" bz-text="t.title"></div>'
             f'<div class="{slots["message"]}" bz-text="t.message"></div>'
             f'</div>'

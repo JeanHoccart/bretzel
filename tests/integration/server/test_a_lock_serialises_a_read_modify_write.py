@@ -34,7 +34,7 @@ from starlette.testclient import TestClient
 
 from bretzel import Bretzel, page, ui
 from bretzel.server.handlers import encode_action_id, sign_action
-from bretzel.state import SessionState, field
+from bretzel.state import SessionState, computed, field
 from tests._session import session_of
 
 _SECRET = "x" * 32
@@ -111,12 +111,59 @@ def vider_puis_echouer(cible: str = "") -> None:
         raise ValueError("rupture de stock")
 
 
+class Stock(SessionState):
+    note: str = field(default="")
+    vues: int = field(default=0, merge="add")
+    total: float = field(default=0.0, merge="add")
+    lots: list[str] = field(default_factory=list)
+
+    @computed
+    def nombre(self) -> int:
+        return self.vues
+
+
+def ecrire_puis_verrouiller() -> None:
+    stock = Stock()
+    stock.note = "écrit avant"
+    stock.vues += 1
+    stock.lots.append("a")
+    with Stock.lock() as sous_verrou:
+        assert sous_verrou is stock
+        assert (stock.note, stock.vues, stock.nombre) == ("écrit avant", 1, 1)
+        stock.vues += 1
+        stock.total += 1
+
+
+def ecrire_puis_echouer_dedans() -> None:
+    stock = Stock()
+    stock.note = "écrit avant"
+    try:
+        with Stock.lock():
+            stock.note = "à moitié"
+            stock.lots.append("moitié")
+            raise ValueError("rupture")
+    except ValueError:
+        pass
+    assert (stock.note, stock.lots) == ("écrit avant", [])
+
+
+def verrou_dans_le_verrou() -> None:
+    with Stock.lock(), Stock.lock(timeout=0.05):
+        pass
+
+
+@page("/stock")
+def stock_page() -> None:
+    s = Stock()
+    ui.text(f"STOCK[{s.note}|{s.vues}|{s.total}|{','.join(s.lots)}]")
+
+
 @page("/")
 def home() -> None:
     ui.text("RESTE[" + ",".join(t["id"] for t in Kanban().taches) + "]")
 
 
-_app.include(home)
+_app.include(home, stock_page)
 
 
 def _deux_suppressions(client: TestClient, handler, cibles=("a", "b")) -> str:
@@ -201,3 +248,29 @@ def test_a_block_that_raises_keeps_nothing(client) -> None:
     _deux_suppressions(client, vider_puis_echouer, ("",))
     trouve = re.search(r"RESTE\[([^\]]*)\]", client.get("/").text)
     assert trouve and trouve.group(1) == "a,b,c", trouve and trouve.group(1)
+
+
+@pytest.mark.parametrize(("handler", "attendu"), [
+    (ecrire_puis_verrouiller, "écrit avant|2|1.0|a"),
+    (ecrire_puis_echouer_dedans, "écrit avant|0|0.0|"),
+])
+def test_what_was_written_before_the_block_is_kept(client, handler, attendu) -> None:
+    """The entry reads the row again: what this request had written and not
+    saved yet went with it, without a word."""
+    client.cookies.clear()
+    client.get("/")
+    action_id = encode_action_id(handler)
+    sig = sign_action(_app.config._action_key, action_id, "", session_id=session_of(client))
+    response = client.post(f"/_bretzel/action/{action_id}",
+                           headers={"X-Bz-Sig": sig}, data={"_args": ""})
+    assert response.status_code < 400, response.text[-800:]
+    assert f"STOCK[{attendu}]" in client.get("/stock").text
+
+
+def test_the_message_names_a_lock_taken_inside_itself(client, caplog) -> None:
+    action_id = encode_action_id(verrou_dans_le_verrou)
+    sig = sign_action(_app.config._action_key, action_id, "", session_id=session_of(client))
+    response = client.post(f"/_bretzel/action/{action_id}",
+                           headers={"X-Bz-Sig": sig}, data={"_args": ""})
+    assert response.status_code == 500
+    assert "this request holds it itself" in caplog.text

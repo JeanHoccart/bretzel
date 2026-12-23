@@ -287,3 +287,11 @@ class TestAxes:
     def test_labels_are_translatable(self) -> None:
         out = _html(hour_label="Heures", minute_label="Min")
         assert "Heures" in out and "Min" in out
+
+
+@pytest.mark.parametrize("bounds", [("9:00", "18:00"), ("09:00:00", "18:00:59")])
+def test_a_bound_is_read_however_the_hour_is_written(bounds: tuple[str, str]) -> None:
+    """« 9:00 » se comparait en texte : « 18:00 » passait avant."""
+    low, high = bounds
+    open_hours = [h for h, ok in _cells(_html(min=low, max=high), 0) if ok]
+    assert open_hours == [f"{h:02d}" for h in range(9, 19)]

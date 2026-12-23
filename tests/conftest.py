@@ -15,6 +15,8 @@ of server-test (6 cores, 7.3 GB) killed one at 1.6 GB on 2026-12-08, and
 six of them could not fit. xdist then hangs on the replacement worker
 (``KeyError: <WorkerController>``) and the run holds the host's lock for
 hours. So a worker gets 1.6 GB of the memory free at the start.
+Sharing the work does not lighten a worker: given half the files, it still
+reaches 1.5 GB (2026-12-22), since both halves read the same sources.
 """
 
 from __future__ import annotations

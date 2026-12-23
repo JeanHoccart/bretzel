@@ -295,3 +295,20 @@ def test_an_edge_to_an_unknown_node_is_ignored() -> None:
     placed = layout(["a"], [("a", "ghost")])
     assert [b.key for b in placed.boxes] == ["a"]
     assert placed.routes == ()
+
+
+def test_a_round_trip_keeps_its_two_directions() -> None:
+    """L'arête retournée pour la mise en couches devient un second a→b :
+    les deux traits se lisaient alors comme le retour."""
+    placed = layout(["a", "b"], [("a", "b"), ("b", "a"), ("a", "b")])
+    assert [(r.source, r.target, r.flipped) for r in placed.routes] == [
+        ("a", "b", False), ("b", "a", True), ("a", "b", False)]
+    there, back, _again = (r.path.removeprefix("M").split("C")[0] for r in placed.routes)
+    assert there != back
+
+
+def test_a_long_round_trip_keeps_two_lanes() -> None:
+    edges = [("a", "b"), ("b", "c"), ("a", "c"), ("c", "a")]
+    placed = layout(["a", "b", "c"], edges)
+    assert [(r.source, r.target) for r in placed.routes] == edges
+    assert len({r.path for r in placed.routes}) == 4

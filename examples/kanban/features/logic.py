@@ -54,8 +54,8 @@ from examples.kanban.features.state import (
 #: own cards — receiving from elsewhere is an opt-in.
 GROUPE = "carte"
 
-#: The ``name=`` of the archive strip, under the board. It accepts everything and
-#: lets nothing leave (``locked=True``): it is the case the
+#: The ``name=`` of the archive strip. It accepts everything and lets
+#: nothing leave (``locked=True``): it is the case the
 #: ``accepts`` / ``locked`` distinction exists to express.
 ZONE_ARCHIVE = "archive"
 

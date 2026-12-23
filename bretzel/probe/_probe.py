@@ -72,7 +72,7 @@ class Net:
 
     def __repr__(self) -> str:
         if not self._done:
-            return "Net(en cours)"
+            return "Net(in progress)"
         return f"Net({self.total} requests: {', '.join(self.urls) or '—'})"
 
 
@@ -119,7 +119,7 @@ class Probe:
         self._app = app
         self._verdicts: list[Verdict] = []
 
-    # ── constater ─────────────────────────────────────────────────────
+    # ── recording a finding ───────────────────────────────────────────
     def check(self, name: str, ok: bool, detail: object = "") -> None:
         text = "" if ok else str(detail)
         self._verdicts.append(Verdict(name, bool(ok), text))
@@ -130,7 +130,7 @@ class Probe:
     def failures(self) -> tuple[Verdict, ...]:
         return tuple(v for v in self._verdicts if not v.ok)
 
-    # ── attendre ──────────────────────────────────────────────────────
+    # ── waiting ───────────────────────────────────────────────────────
     def settle(self, *, timeout: float = 5.0) -> None:
         """Wait for every probe window to reach a stable state."""
         for window in self.windows:
@@ -254,14 +254,14 @@ class Probe:
         jar = {c["name"]: c["value"] for c in window.page.context.cookies(self.base_url)}
         return identity_of_cookies(app.config, jar)
 
-    # ── rendre le verdict ─────────────────────────────────────────────
+    # ── giving the verdict ────────────────────────────────────────────
     def report(self) -> None:
         total = len(self._verdicts)
         bad = self.failures
         say("")
         say(f"  {total - len(bad)}/{total} green — screenshots in {self.out}")
         for verdict in bad:
-            say(f"  ROUGE  {verdict.name}" + (f" — {verdict.detail}" if verdict.detail else ""))
+            say(f"  RED  {verdict.name}" + (f" — {verdict.detail}" if verdict.detail else ""))
 
 
 @contextlib.contextmanager
@@ -307,4 +307,4 @@ def probe(
         sweep(p.windows, p.size, p.check)
         p.report()
         if p.failures:
-            raise ProbeFailedError(f"{len(p.failures)} constat(s) rouge(s).")
+            raise ProbeFailedError(f"{len(p.failures)} check(s) failed.")

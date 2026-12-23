@@ -1,9 +1,10 @@
-"""OAuth and OpenID Connect authentication providers."""
+"""Sign-in with Google, Microsoft or any OpenID or OAuth provider."""
 
 from __future__ import annotations
 
 import base64
 import hashlib
+import http.client
 import json
 import logging
 import secrets
@@ -15,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from bretzel.core import call_without_blocking
+from bretzel.core.base_path import with_base
 from bretzel.server.auth import (
     app_of,
     login,
@@ -98,10 +100,11 @@ def _http_json(
             # encoding — the exact cause has no value here, there is only
             # one possible continuation, refusing cleanly.
             raise OAuthError(f"{url} returned {exc.code} without a readable response body") from None
-    except urllib.error.URLError as exc:
-        # Provider unreachable, DNS, TLS. A clean refusal rather than a
-        # traceback: the visitor can do nothing about it.
-        raise OAuthError(f"{url} injoignable : {exc.reason}") from None
+    except (OSError, http.client.HTTPException, UnicodeDecodeError) as exc:
+        # Provider unreachable, DNS, TLS, silent past the timeout, cut
+        # mid-answer, unreadable. A clean refusal rather than a traceback:
+        # the visitor can do nothing about it.
+        raise OAuthError(f"{url} unreachable: {getattr(exc, 'reason', exc)}") from None
     try:
         parsed = json.loads(payload)
     except json.JSONDecodeError:
@@ -228,7 +231,11 @@ class _Door:
         outlet escapes it by accident, so a probe of that page stays green.
         """
         async def start(request: Any) -> Any:
-            endpoints = await self._endpoints()
+            try:
+                endpoints = await self._endpoints()
+            except OAuthError as exc:
+                _log.warning("sign-in through %r refused: %s", self.name, exc)
+                return self._refuse(request)
             state = secrets.token_urlsafe(24)
             verifier = secrets.token_urlsafe(48)
             nonce = secrets.token_urlsafe(16)
@@ -383,7 +390,7 @@ class _Door:
         """
         if self.redirect_uri:
             return self.redirect_uri
-        return str(request.base_url).rstrip("/") + self.callback_path
+        return str(request.base_url).rstrip("/") + with_base(self.callback_path)
 
 
 # ───────────────────────────────────────────────────────────────────────────

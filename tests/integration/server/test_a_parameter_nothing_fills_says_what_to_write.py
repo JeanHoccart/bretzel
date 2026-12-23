@@ -10,13 +10,16 @@ lint rule ``unfilled-handler-parameter`` says it before the click.
 
 from __future__ import annotations
 
+from functools import partial
+
 import pytest
 from starlette.testclient import TestClient
 
-from bretzel import Bretzel, page, ui
+from bretzel import Bretzel, page, refreshable, ui
 from bretzel.server.handlers import encode_action_id, sign_action
 from bretzel.state import PageState, field
-from tests._session import session_of
+from tests._carriers import carriers_of, post
+from tests._session import session_of, zones_header
 
 _app = Bretzel(secret_key="x" * 32, mode="dev")
 
@@ -33,6 +36,23 @@ def by_name(tab: str) -> None:
     View().tab = tab
 
 
+def pick(tab: str, note: str = "") -> None:
+    View().tab = f"{tab}/{note}"
+
+
+@refreshable
+def shown() -> None:
+    ui.text(f"tab={View().tab}")
+
+
+@page("/bound")
+def bound() -> None:
+    with ui.form(on_submit=partial(pick, "kept")):
+        ui.input(name="tab", value="typed", aria_label="tab")
+        ui.input(name="note", value="", aria_label="note")
+    shown()
+
+
 @page("/")
 def home() -> None:
     # Wired to the shape that works — ``set_tab`` is posted directly by
@@ -42,7 +62,7 @@ def home() -> None:
         ui.tab("b", label="B")
 
 
-_app.include(home)
+_app.include(home, bound)
 
 
 @pytest.fixture
@@ -72,3 +92,13 @@ def test_the_refusal_names_the_field_sent_and_the_fixes(client) -> None:
 def test_a_parameter_named_after_the_field_is_filled(client) -> None:
     """The shape the message proposes works: ``View.tab`` fills ``tab``."""
     assert _post(client, by_name).status_code in (200, 204)
+
+
+def test_a_field_named_as_a_bound_parameter_leaves_it_alone(client) -> None:
+    """``partial(pick, "kept")`` fills ``tab``; the form also has a ``tab``
+    field, which used to be passed a second time: a ``TypeError``, a 500."""
+    html = client.get("/bound").text
+    answer = post(client, carriers_of(html, pick)[0], headers=zones_header(html),
+                  tab="typed", note="été")
+    assert answer.status_code == 200, answer.text[:300]
+    assert "tab=kept/été" in answer.text

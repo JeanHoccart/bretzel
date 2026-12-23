@@ -190,6 +190,20 @@ class TestStructure:
         assert "grid-rows-[0fr]" in out
         assert 'aria-hidden="true"' in out
 
+    def test_a_closed_body_is_out_of_reach_and_still_findable(self) -> None:
+        """``until-found`` on what a search may open, ``inert`` on a
+        disabled item; neither on the open one. The browser gate:
+        ``test_a_folded_section_is_out_of_the_tab_order.py``."""
+        with render_isolated():
+            with Accordion(value="a") as acc:
+                AccordionItem("a", label="A")
+                AccordionItem("b", label="B")
+                AccordionItem("c", label="C", disabled=True)
+            out = serialize(acc.render())
+        assert out.count(' hidden="until-found"') == 1
+        assert out.count("bz-on:beforematch=") == 2
+        assert out.count("bz-attr:inert=") == 1
+
     def test_initially_open_body_carries_grid_rows_1fr(self) -> None:
         with render_isolated():
             out = serialize(_build_basic_accordion(value="b").render())

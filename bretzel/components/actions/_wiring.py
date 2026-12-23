@@ -17,6 +17,7 @@ from typing import Any
 
 from bretzel.components.base import Component, ComponentUsageError
 from bretzel.components.base.attrs import has_address
+from bretzel.components.base.scope_wiring import lock_attrs
 from bretzel.components.primitives.spinner import Spinner
 from bretzel.core.tree import Node
 from bretzel.runtime.protocol import BZ_ATTR_PREFIX
@@ -126,7 +127,9 @@ def finish_anchor(tag: str, attrs: dict[str, Any], *, external: bool) -> None:
       not cosmetic, it stops the opened page reaching ``window.opener``;
     - disabled: an ``<a>`` has no ``disabled`` attribute, and setting it
       blocks NOTHING — remove the destination, leave the tab order and
-      say so out loud, as ``ui.link`` does.
+      say so out loud, as ``ui.link`` does. Bound, the destination stays,
+      as the client may unlock it: the runtime refuses the click under
+      ``aria-disabled`` (``$bz._inert``).
     """
     if tag == "button":
         return
@@ -136,7 +139,11 @@ def finish_anchor(tag: str, attrs: dict[str, Any], *, external: bool) -> None:
     if external:
         attrs.setdefault("target", "_blank")
         attrs.setdefault("rel", "noopener noreferrer")
+    locked_expr = attrs.pop("bz-attr:disabled", None)
+    if locked_expr is not None:
+        attrs.update(lock_attrs(locked_expr))
     if attrs.pop("disabled", None):
-        attrs.pop("href", None)
+        if locked_expr is None:
+            attrs.pop("href", None)
         attrs["aria-disabled"] = "true"
         attrs["tabindex"] = "-1"

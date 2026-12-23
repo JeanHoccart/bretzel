@@ -80,12 +80,17 @@ def third_party_components() -> tuple[type, ...]:
     life. ``third_party_components.cache_clear()`` exists for the tests,
     which fabricate entry points.
     """
-    from bretzel.components.base import Component
+    from bretzel.components.base import Component, ComponentDefinitionError
 
     found: list[type] = []
     for point in metadata.entry_points(group=ENTRY_POINT_GROUP):
         try:
             module = import_module(point.module)
+        except ComponentDefinitionError:
+            # A malformed component (a framework key taken, cf.
+            # ``base/theme_key``) is the author's fault to fix, not broken
+            # metadata: it stops startup as the collision always did.
+            raise
         except Exception as exc:  # a third party breaks, not us
             print(
                 f"[bretzel] WARN: the {ENTRY_POINT_GROUP} entry point "
@@ -144,6 +149,38 @@ def third_party_theme_vocabulary() -> dict[str, dict[str, frozenset[str]]]:
     return out
 
 
+def app_theme_vocabulary() -> dict[str, dict[str, frozenset[str]]]:
+    """``THEME_KEY`` → group → keys, for the components the APP wrote.
+
+    The third half: an app that writes its own ``Component`` must be able
+    to theme it like any other, or its ``Theme(components=…)`` refuses
+    the one key it owns. Its classes are not listed anywhere — they are
+    the loaded subclasses outside the framework, which is what the class
+    hierarchy already says. Not memoised: an app's modules keep loading
+    until it starts.
+
+    A framework key is skipped, not merged: a class that reaches here
+    under one extends that component (``base/theme_key`` refuses the
+    others at their creation), and the framework's vocabulary stays the
+    one that judges it.
+    """
+    from bretzel.components.base import Component
+    from bretzel.introspect.components import theme_vocabulary
+
+    framework_keys = theme_vocabulary()
+    out: dict[str, dict[str, frozenset[str]]] = {}
+    pending = list(Component.__subclasses__())
+    while pending:
+        cls = pending.pop()
+        pending.extend(cls.__subclasses__())
+        key = getattr(cls, "THEME_KEY", "")
+        module = cls.__module__
+        if not key or key in framework_keys or module.startswith("bretzel."):
+            continue
+        out.setdefault(key, {}).update(_groups_of(cls))
+    return out
+
+
 def _suggestion(cls: type) -> str:
     """A plausible prefixed key, so the message is actionable."""
     package = cls.__module__.split(".")[0].replace("_", "-")
@@ -163,6 +200,7 @@ def _groups_of(cls: type) -> dict[str, frozenset[str]]:
 __all__ = [
     "ENTRY_POINT_GROUP",
     "ThemeKeyCollision",
+    "app_theme_vocabulary",
     "third_party_components",
     "third_party_theme_vocabulary",
 ]

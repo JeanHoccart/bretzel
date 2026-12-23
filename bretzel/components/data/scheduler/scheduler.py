@@ -142,6 +142,7 @@ from bretzel.components.data.scheduler.theme import SCHEDULER_THEME
 from bretzel.core import key_segment
 from bretzel.core.tree import Element, Node
 from bretzel.render.context import current_context
+from bretzel.state.scopes.client import ClientAction
 from bretzel.theme.bridges import bridge_class
 
 
@@ -356,7 +357,45 @@ def _saturday_of(day: date_type) -> date_type:
 
 
 class Scheduler(Component):
-    """Events on a grid of time — week or day view, or a day by resource."""
+    """A calendar that places events on a grid of days and hours, where
+    they can be clicked, dragged, resized and drawn.
+
+    Args:
+        events: A shortcut for title-and-subtitle cards: a list of dicts
+            taking ``ui.scheduler_item``'s keywords, with ``id`` for its
+            ``key``.
+        date: The day shown, or a day of the week or month shown: a
+            ``date`` or an ISO string. Without it, today.
+        view: ``day``, ``3days`` (the date and the two days after it),
+            ``week`` or ``month``.
+        resources: ``(id, label)`` pairs that give the day view one column
+            per person, room or van; each item names its column with
+            ``resource=``.
+        hours: The first and last hour of the grid, such as ``(8, 19)``.
+            Without it, 8 to 18, widened to fit the events.
+        weekend: ``True`` always shows Saturday and Sunday, ``False``
+            never. Without it, they appear when an event falls on them.
+        week_start: The first day of the week, from ``0`` (Sunday) to
+            ``6`` (Saturday). Monday by default.
+        weekday_names: Seven day names, Sunday first, written by the
+            server. Without them, the browser names the days in the
+            page's language.
+        snap: The step, in minutes from ``1`` to ``60``, that a dragged,
+            resized or drawn event snaps to.
+        on_item_click: What runs when a card is clicked or gets Enter: a
+            Python function on the server receives the item's key, a
+            client action reads it as ``$event.detail.key``.
+        on_move: Lets the cards be dragged to another day, hour or column;
+            at the drop, a Python function on the server receives a
+            ``Reschedule`` with the new ``start``, ``end`` and ``resource``.
+        on_resize: Lets a card's bottom edge be pulled to change its end;
+            at the release, a Python function on the server receives a
+            ``Reschedule``.
+        on_create: Lets the reader draw a new event on the empty grid; at
+            the release, a Python function on the server receives a
+            ``Reschedule`` with an empty ``event_id``. Not in the month
+            view.
+    """
 
     THEME: ClassVar[dict[str, Any]] = SCHEDULER_THEME
     THEME_KEY: ClassVar[str] = "scheduler"
@@ -391,10 +430,10 @@ class Scheduler(Component):
         week_start: int = 1,
         weekday_names: list[str] | None = None,
         snap: int = 5,
-        on_item_click: Callable[..., Any] | str | None = None,
-        on_move: Callable[..., Any] | str | None = None,
-        on_resize: Callable[..., Any] | str | None = None,
-        on_create: Callable[..., Any] | str | None = None,
+        on_item_click: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_move: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_resize: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_create: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
@@ -724,18 +763,9 @@ class Scheduler(Component):
         count = len(columns)
         placed: list[Node] = []
         for p, first, span, row in bars:
-            content = (list(p.item._render_children())
-                       or [el("span", {"class": cls["all_day_title"]},
-                              [p.item.emit_text_slot(p.item._title)])])
-            placed.append(p.rewrap(finish_render(p.item, el("div", {
-                "class": f"{bridge_class(p.item._color)} {cls['all_day_bar']}",
-                "data-bz-event": p.key,
-                "style": (
-                    f"inset-inline-start:calc({first} * 100% / {count} + {GAP}px);"
-                    f"width:calc({span} * 100% / {count} - {2 * GAP}px);"
-                    f"top:{row * ALL_DAY_ROW}px;height:{ALL_DAY_ROW - GAP}px"
-                ),
-            }, content))))
+            placed.append(self._bar(
+                cls, p, columns[first].day, first, span, count,
+                f"top:{row * ALL_DAY_ROW}px;height:{ALL_DAY_ROW - GAP}px"))
         rows = max(row for *_, row in bars) + 1
         area = el("div", {"class": cls["all_day"], "style": f"height:{rows * ALL_DAY_ROW}px"},
                   placed)
@@ -807,7 +837,6 @@ class Scheduler(Component):
         who: str = "",
     ) -> Element:
         item = segment.placed.item
-        key = segment.placed.key
         height = max(minutes * PX_PER_MINUTE - GAP, MIN_CARD_PX)
         compact = height < COMPACT_PX
         content = list(item._render_children())
@@ -826,7 +855,6 @@ class Scheduler(Component):
             content = [el("div", {"class": cls["event_row"]}, texts)]
         attrs: dict[str, Any] = {
             "class": f"{bridge_class(item._color)} {cls['event']}",
-            "data-bz-event": key,
             "data-bz-start": str(segment.start),
             "data-bz-duration": str(segment.end - segment.start),
             "tabindex": "0",
@@ -857,28 +885,52 @@ class Scheduler(Component):
                 attrs["bz-attr:data-bz-tip"] = attrs["bz-attr:aria-label"]
         if compact:
             attrs["data-compact"] = ""
-        if self.id:
-            suffix = "" if segment.day == item._start.date() else f"-{segment.day:%Y%m%d}"
-            attrs["id"] = f"{self.id}__ev_{key_segment(key)}{suffix}"
         editable = draggable and item._editable
         if editable and self._on_move:
             attrs["data-bz-movable"] = ""
         if editable and self._on_resize:
             content.append(el("div", {"class": cls["resize"], "data-bz-resize": "",
                                       "aria-hidden": "true"}))
+        return self._event(segment.placed, segment.day, attrs, content)
+
+    def _bar(self, cls: dict[str, str], placed: _Placed, day: date_type,
+             first: int, span: int, count: int, vertical: str) -> Node:
+        """An all-day item, over ``span`` of the ``count`` columns."""
+        item = placed.item
+        content = (list(item._render_children())
+                   or [el("span", {"class": cls["all_day_title"]},
+                          [item.emit_text_slot(item._title)])])
+        return placed.rewrap(self._event(placed, day, {
+            "class": f"{bridge_class(item._color)} {cls['all_day_bar']}",
+            "style": (
+                f"inset-inline-start:calc({first} * 100% / {count} + {GAP}px);"
+                f"width:calc({span} * 100% / {count} - {2 * GAP}px);{vertical}"
+            ),
+        }, content))
+
+    def _event(self, placed: _Placed, day: date_type, attrs: dict[str, Any],
+               content: list[Node]) -> Element:
+        """One drawing of an item — a card, a chip, an all-day bar — with
+        its id and what its click runs. An item crossing days is drawn once
+        per day (a bar, once per week): ``day`` tells the drawings apart."""
+        item = placed.item
+        attrs["data-bz-event"] = placed.key
+        if self.id:
+            suffix = "" if day == item._start.date() else f"-{day:%Y%m%d}"
+            attrs["id"] = f"{self.id}__ev_{key_segment(placed.key)}{suffix}"
         if self._on_item_click is not None:
             attrs.update(item_action_attrs(
                 self._on_item_click, event="item_click",
-                payload={"key": key},
+                payload={"key": placed.key},
                 owner_id=self.id, ctx=current_context(),
                 dom_event="click", guard=_NOT_THE_EDGE,
                 modifier=self._trigger_modifier,
             ))
             attrs["role"] = "button"
+            attrs["tabindex"] = "0"
             attrs["bz-on:keydown"] = activate_keydown("$el.click();")
-        # ``finish_render``: the scheduler draws the item (a card, a chip,
-        # an all-day bar — one per day it crosses) instead of calling its
-        # ``render()``, so the two passes of the metaclass wrap
+        # ``finish_render``: the scheduler draws the item instead of calling
+        # its ``render()``, so the two passes of the metaclass wrap
         # (``classes=``, ``style=``, ``slots={"root"}``…) happen on each.
         return finish_render(item, el("div", attrs, content))
 
@@ -933,24 +985,14 @@ class Scheduler(Component):
             ]))
         placed_bars: list[Node] = []
         for p, first, span, row in bars:
-            content = (list(p.item._render_children())
-                       or [el("span", {"class": cls["all_day_title"]},
-                              [p.item.emit_text_slot(p.item._title)])])
-            placed_bars.append(p.rewrap(finish_render(p.item, el("div", {
-                "class": f"{bridge_class(p.item._color)} {cls['all_day_bar']}",
-                "data-bz-event": p.key,
-                "style": (
-                    f"inset-inline-start:calc({first} * 100% / {count} + {GAP}px);"
-                    f"width:calc({span} * 100% / {count} - {2 * GAP}px);"
-                    f"top:{MONTH_NUMBER_ROW + row * MONTH_BAR_ROW}px;"
-                    f"height:{MONTH_BAR_ROW - GAP}px"
-                ),
-            }, content))))
+            placed_bars.append(self._bar(
+                cls, p, week[first], first, span, count,
+                f"top:{MONTH_NUMBER_ROW + row * MONTH_BAR_ROW}px;"
+                f"height:{MONTH_BAR_ROW - GAP}px"))
         return el("div", {"class": cls["month_week"]}, cells + placed_bars)
 
     def _chip(self, cls: dict[str, str], segment: _Segment) -> Element:
         item = segment.placed.item
-        key = segment.placed.key
         content = list(item._render_children())
         if not content:
             content = [
@@ -960,7 +1002,6 @@ class Scheduler(Component):
             ]
         attrs: dict[str, Any] = {
             "class": f"{bridge_class(item._color)} {cls['chip']}",
-            "data-bz-event": key,
             "data-bz-start": str(segment.start),
             "data-bz-duration": str(int((item._end - item._start).total_seconds() // 60)),
             "tabindex": "0",
@@ -974,23 +1015,6 @@ class Scheduler(Component):
             attrs["bz-attr:aria-label"] = spoken_event_js(
                 item._title, item._subtitle, item._start.date(),
                 minute_of(item._start), minute_of(item._end))
-        if self.id:
-            suffix = "" if segment.day == item._start.date() else f"-{segment.day:%Y%m%d}"
-            attrs["id"] = f"{self.id}__ev_{key_segment(key)}{suffix}"
         if segment.whole and item._editable and self._on_move:
             attrs["data-bz-movable"] = ""
-        if self._on_item_click is not None:
-            attrs.update(item_action_attrs(
-                self._on_item_click, event="item_click",
-                payload={"key": key},
-                owner_id=self.id, ctx=current_context(),
-                dom_event="click", guard=_NOT_THE_EDGE,
-                modifier=self._trigger_modifier,
-            ))
-            attrs["role"] = "button"
-            attrs["bz-on:keydown"] = activate_keydown("$el.click();")
-        # ``finish_render``: the scheduler draws the item (a card, a chip,
-        # an all-day bar — one per day it crosses) instead of calling its
-        # ``render()``, so the two passes of the metaclass wrap
-        # (``classes=``, ``style=``, ``slots={"root"}``…) happen on each.
-        return finish_render(item, el("div", attrs, content))
+        return self._event(segment.placed, segment.day, attrs, content)

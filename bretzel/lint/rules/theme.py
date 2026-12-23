@@ -37,15 +37,19 @@ addressed by a user value but composed by the component's code
 (``compose_class("root")``). A name the component never composes is dead
 by construction — there is no call that could wake it.
 
-The rule is **pure**: one module, the API index, some findings. It knows
-neither corpus nor floor.
+**The app's own components** are judged too: a class of the app's
+package that carries a ``THEME_KEY`` and a literal ``THEME`` adds its
+key and its slots to the index, read from the pass's corpus — the theme
+lives in ``main.py`` and the component in a feature. A ``THEME`` that is
+not a literal (a name, a call) makes its key known without judging its
+groups: what cannot be read is not condemned.
 """
 
 from __future__ import annotations
 
 import ast
 
-from bretzel.lint.corpus import Module, derived
+from bretzel.lint.corpus import Module, current, derived
 from bretzel.lint.report import Finding
 from bretzel.lint.rules._theme_calls import component_maps, dict_items
 
@@ -67,7 +71,48 @@ def _index() -> dict[str, dict[str, frozenset[str]]]:
     """
     from bretzel.introspect import theme_vocabulary
 
-    return derived(f"{RULE}.index", theme_vocabulary)
+    def build() -> dict[str, dict[str, frozenset[str]] | None]:
+        return {**_app_components(current()), **theme_vocabulary()}
+
+    return derived(f"{RULE}.index", build)
+
+
+def _app_components(
+    corpus: tuple[Module, ...],
+) -> dict[str, dict[str, frozenset[str]] | None]:
+    """``THEME_KEY`` → groups of the classes the corpus defines — ``None``
+    when their ``THEME`` is not a literal and cannot be read."""
+    out: dict[str, dict[str, frozenset[str]] | None] = {}
+    for module in corpus:
+        for node in module.nodes:
+            if not isinstance(node, ast.ClassDef):
+                continue
+            body = dict(_class_constants(node))
+            key = body.get("THEME_KEY")
+            if not (isinstance(key, ast.Constant) and isinstance(key.value, str)):
+                continue
+            theme = body.get("THEME")
+            if not isinstance(theme, ast.Dict):
+                out[key.value] = None
+                continue
+            out[key.value] = {
+                group: frozenset(name for name, _, _ in dict_items(value))
+                for group, _, value in dict_items(theme)
+            }
+    return out
+
+
+def _class_constants(node: ast.ClassDef):
+    """``(name, value)`` of the class body's plain assignments."""
+    for statement in node.body:
+        if isinstance(statement, ast.AnnAssign):
+            target, value = statement.target, statement.value
+        elif isinstance(statement, ast.Assign) and len(statement.targets) == 1:
+            target, value = statement.targets[0], statement.value
+        else:
+            continue
+        if isinstance(target, ast.Name) and value is not None:
+            yield target.id, value
 
 
 def check(module: Module) -> list[Finding]:
@@ -80,6 +125,8 @@ def check(module: Module) -> list[Finding]:
     index = _index()
     for components in calls:
         for comp_name, comp_key_node, comp_value in dict_items(components):
+            if comp_name in index and index[comp_name] is None:
+                continue  # the app's own, with a THEME the lint cannot read
             groups = index.get(comp_name)
             if groups is None:
                 findings.append(

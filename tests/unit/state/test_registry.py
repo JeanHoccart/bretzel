@@ -166,6 +166,24 @@ class TestResolve:
         b = run(registry.resolve(CartState))
         assert a is b
 
+    def test_two_reads_at_once_give_one_instance(self) -> None:
+        """``asyncio.gather(Cart.load(), Cart.load())``: the second built
+        replaced the first, and what was written in it was lost."""
+        class Slow(MemoryBackend):
+            async def load(self, scope: str, key: str) -> dict | None:
+                row = await super().load(scope, key)
+                await asyncio.sleep(0)
+                return row
+
+        async def scenario() -> tuple[object, object, object]:
+            registry = StateRegistry(Slow(), session_id="s1")
+            first, second = await asyncio.gather(
+                registry.resolve(CartState), registry.resolve(CartState))
+            return first, second, registry.get_cached(CartState)
+
+        first, second, kept = asyncio.run(scenario())
+        assert first is second is kept
+
     def test_resolve_app_scope(self) -> None:
         registry = StateRegistry(MemoryBackend())
         flags = run(registry.resolve(FeatureFlags))

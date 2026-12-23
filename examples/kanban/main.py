@@ -22,14 +22,14 @@ else redraws at every keystroke.
 **The trial that proves something is done with TWO windows.** One shows
 nothing: it would have re-rendered its own zone anyway. Open the app
 twice side by side in the same browser and drag a card on the left: it
-moves on the right, and the activity feed writes there who did it. (A
-private window is another session, hence another board.)
+moves on the right, and the activity panel, once unfolded, says who did
+it. (A private window is another session, hence another board.)
 
 **Drag and drop** is the board's verb, and the server arbitrates it. "En
 cours" and "En revue" carry a work-in-progress limit; beyond it, the
 handler mutates nothing — and since the browser had already moved the
 card, the render that contradicts it puts it back. There is no
-``reject()``: refusing is writing nothing. The archive strip under the board
+``reject()``: refusing is writing nothing. The archive strip
 shows the other door, ``locked=True``: it accepts everything and lets
 nothing leave.
 
@@ -50,8 +50,8 @@ and not signing in. And **no addressable field**: taking up
 ``URL = {…}`` here would give two subjects to an app that demonstrates
 one.
 
-**An API, on the same board** — ``features/api.py``: the banner's ``</>``
-button shows a ready ``curl`` whose card lands on the visitor's board,
+**An API, on the same board** — ``features/api.py``: the
+settings menu shows a ready ``curl`` whose card lands on the visitor's board,
 live, and ``/docs`` lists and tries the routes.
 
 This app does not use the ``Feature`` contracts: app structure is what
@@ -85,7 +85,7 @@ app = Bretzel(
     mode=MODE,
     theme=THEME,
     # English is the source language and the default; French is one
-    # click away, in the banner. The app's own sentences go through
+    # click away, in the settings menu. The app's own sentences go through
     # ``t()`` and the French table; the framework's own through ``lang``.
     lang="en",
     languages=("en", "fr"),

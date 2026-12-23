@@ -146,6 +146,44 @@ def _apply_stored(instance: State, raw: dict[str, Any], *,
     return errors
 
 
+def _unsaved(instance: ServerState) -> tuple[dict[str, Any], dict[str, Any]]:
+    """``(changes, deltas)`` — what ``instance`` holds and the store does
+    not: fields to replace, additive ones to sum.
+
+    Every field, compared with what the store holds: a change in place
+    (``tasks.append``) flips no ``_dirty``. Trusting the flag would leave it
+    to the end-of-request commit — after a ``lock()`` has released, so two
+    locked appends would lose one.
+    """
+    stored = instance._bz_stored
+    fields = type(instance)._all_fields()
+    changes: dict[str, Any] = {}
+    deltas: dict[str, Any] = {}
+    # We walk the current values, NOT the union of the two: the snapshot
+    # carries the effective values (defaults included) and ``to_dict`` only
+    # the fields that were set, so a key present on one side and not the
+    # other is normal, and is not a change. ``diff_and_notify``, which
+    # compares two snapshots of the SAME shape, takes the union — each is
+    # right for its own question.
+    for name, value in instance._field_values().items():
+        stored_value = stored.get(name, _ABSENT)
+        if stored_value == value:
+            continue
+        fld = fields.get(name)
+        if fld is not None and fld.merge == "add" and stored_value is not _ABSENT:
+            # An additive field is written as a DELTA, not as a value: the
+            # store applies it without reading, so two requests that read
+            # the same number both count. A zero delta writes nothing. A
+            # ``float`` field sends a float even for ``+= 1``: Redis sums
+            # an integer with a command its stored ``3.5`` refuses.
+            delta = value - stored_value
+            if delta:
+                deltas[name] = float(delta) if fld.type_ is float else delta
+        else:
+            changes[name] = value
+    return changes, deltas
+
+
 # ───────────────────────────────────────────────────────────────────────────
 # Registry
 # ───────────────────────────────────────────────────────────────────────────
@@ -453,7 +491,10 @@ class StateRegistry:
         # reload / navigation.
         storage_key = self._compose_storage_key(scope, cls.__name__, key)
         raw = await self._backend.load(scope, storage_key)
-        return self._build(cls, key, raw)  # type: ignore[return-value]
+        # Another task of this request may have obtained it meanwhile: one
+        # instance per request, not one per read.
+        cached = self._instances.get((cls, key))
+        return self._build(cls, key, raw) if cached is None else cached  # type: ignore[return-value]
 
     # ── Client-side hydration ───────────────────────────────────────────
 
@@ -481,22 +522,21 @@ class StateRegistry:
         refused = _apply_stored(instance, data, where="browser's")
         instance._dirty = bool(refused)
 
-    def roll_back(self, instance: ServerState) -> None:
-        """Put ``instance`` back as its store snapshot holds it — what the
-        last read (or :meth:`reload`) saw — with nothing left to write.
+    def put_back(self, instance: State, values: dict[str, Any]) -> None:
+        """Make ``values`` what ``instance`` holds, without checking them;
+        a field absent from it reads its default again.
 
-        For a ``lock()`` block that raised: its half-done edits must reach
-        neither the lock's write nor the end-of-request commit, and the
-        variable the caller holds must stop showing them.
+        :meth:`reload` empties the instance with it, and a ``lock()`` block
+        that raised returns to what its entry read: its half-done edits
+        must reach neither the lock's write nor the end-of-request commit,
+        and the variable the caller holds must stop showing them.
         """
-        stored = copy.deepcopy(instance._bz_stored)
         for name, fld in type(instance)._all_fields().items():
-            if name in stored:
-                instance.__dict__[fld._storage_key] = stored[name]
+            if name in values:
+                instance.__dict__[fld._storage_key] = values[name]
             else:
                 instance.__dict__.pop(fld._storage_key, None)
-        instance._dirty = False
-        instance._bz_baseline = copy.deepcopy(stored)
+            TRACKER.notify_change(instance, name)
 
     async def reload(self, cls: type[State], key: str = "default") -> State:
         """Re-read this state FROM the store, and refresh the instance.
@@ -508,10 +548,12 @@ class StateRegistry:
 
         The fields ABSENT from the store go back to their default — a
         deleted row must read as deleted, not as what we had in memory.
+        What this request wrote and has not saved yet stays, over the fresh
+        row: a value as written, an additive field as its delta.
 
         Both snapshots are retaken: what we have just read IS the store's
-        state, so the write on exit must send only what the block will
-        have changed.
+        state, so the write on exit sends those pending writes and what the
+        block will have changed, nothing else.
         """
         scope = cls.__scope__  # type: ignore[attr-defined]
         storage_key = self._compose_storage_key(scope, cls.__name__, key)
@@ -521,18 +563,17 @@ class StateRegistry:
         if instance is None:
             return self._build(cls, key, raw)
 
-        for name, fld in type(instance)._all_fields().items():
-            if raw is not None and name in raw:
-                continue
-            # Not in the store: removing the value we set makes the
-            # declared default reappear.
-            instance.__dict__.pop(fld._storage_key, None)
+        changes, deltas = _unsaved(instance)  # type: ignore[arg-type]
+        self.put_back(instance, {})
         if raw:
             _apply_stored(instance, raw)
-        instance._dirty = False
-        photo = copy.deepcopy(instance._field_values())
-        instance._bz_stored = photo
-        instance._bz_baseline = copy.deepcopy(photo)
+        fresh = instance._field_values()
+        instance._bz_stored = copy.deepcopy(fresh)
+        instance._bz_baseline = copy.deepcopy(fresh)
+        if changes or deltas:
+            self.put_back(instance, {
+                **fresh, **changes, **{n: fresh[n] + d for n, d in deltas.items()}})
+        instance._dirty = bool(changes or deltas)
         return instance
 
     def lock(
@@ -656,37 +697,8 @@ class StateRegistry:
             # than crash. Mutations land in-memory only.
             return
         ttl = self._ttls.get(scope)
-        # Every field, compared with what the store holds: a change in
-        # place (``tasks.append``) flips no ``_dirty``, and a write that
-        # trusted the flag left it to the end-of-request commit — after a
-        # ``lock()`` had released, so two locked appends lost one.
-        current = instance._field_values()
-        stored = instance._bz_stored
-        # We walk ``current``, NOT the union of the two: the snapshot
-        # carries the effective values (defaults included) and
-        # ``to_dict`` only the fields that were set, so a key present
-        # on one side and not the other is normal, and is not a
-        # change. ``diff_and_notify``, which compares two snapshots of
-        # the SAME shape, takes the union — each is right for its own
-        # question.
-        fields = type(instance)._all_fields()
-        changes: dict[str, Any] = {}
-        deltas: dict[str, Any] = {}
-        for name, value in current.items():
-            stored_value = stored.get(name, _ABSENT)
-            if stored_value == value:
-                continue
-            fld = fields.get(name)
-            if fld is not None and fld.merge == "add" and stored_value is not _ABSENT:
-                # An additive field is written as a DELTA, not as a
-                # value: the store applies it without reading, so two
-                # requests that read the same number both count. A zero
-                # delta writes nothing.
-                delta = value - stored_value
-                if delta:
-                    deltas[name] = delta
-            else:
-                changes[name] = value
+        changes, deltas = _unsaved(instance)
+        current = instance._field_values()  # what leaves, whatever is written meanwhile
         if not changes and not deltas:
             # Read, not written: the row's expiration still moves back
             # (cf. :meth:`commit`). An empty merge creates no row.
@@ -716,8 +728,8 @@ class StateRegistry:
             # back. That is accepted — the page displays what this
             # request computed, and the next refresh will show the
             # total.
-            applied = {**changes, **{n: current[n] for n in deltas}}
-            instance._bz_stored = {**stored, **copy.deepcopy(applied)}
+            applied = {n: current[n] for n in (*changes, *deltas)}
+            instance._bz_stored = {**instance._bz_stored, **copy.deepcopy(applied)}
             self._note_page_row(cls, key)
         instance._dirty = False
 

@@ -17,9 +17,12 @@ mainly).
 
 from __future__ import annotations
 
+import functools
 import math
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, Final, Union, get_args, get_origin
 
 from bretzel.core.client_json import loads_client_json
@@ -39,6 +42,30 @@ class _Missing:
 
 
 MISSING: Final[Any] = _Missing()
+
+
+# ───────────────────────────────────────────────────────────────────────────
+# Where a field is read from
+# ───────────────────────────────────────────────────────────────────────────
+
+#: A page or a zone is being drawn: the scopes answer with bindings and
+#: stamped values instead of raw ones (``scopes/client.rendering_scope``).
+_RENDERING: ContextVar[bool] = ContextVar("bretzel_client_rendering", default=False)
+
+#: A write is being checked: it may still be rolled back.
+_CHECKING: ContextVar[bool] = ContextVar("bretzel_field_checking", default=False)
+
+
+@contextmanager
+def _checking() -> Iterator[None]:
+    """Written, not accepted yet. No change is announced before the
+    validators agree, so a ``@computed`` they read is computed afresh, and
+    not kept."""
+    token = _CHECKING.set(True)
+    try:
+        yield
+    finally:
+        _CHECKING.reset(token)
 
 
 # ───────────────────────────────────────────────────────────────────────────
@@ -278,6 +305,17 @@ def _coerce_scalar(value: Any, type_: Any) -> Any:
     return value
 
 
+@functools.cache
+def _none_reads_empty(type_: Any) -> bool:
+    """Whether ``""`` means ``None`` to ``type_``: an ``Optional`` of
+    something ``""`` is not already a value of (text, a container)."""
+    if get_origin(type_) not in (Union, types.UnionType):
+        return False
+    others = [a for a in get_args(type_) if a is not type(None)]
+    return (len(others) < len(get_args(type_)) and str not in others
+            and Any not in others and _resolve_container_target(type_) is None)
+
+
 def _coerce_to(value: Any, type_: Any) -> Any:
     """A form value in its declared type: scalar, then container, then
     business type (a ``date`` arrives as ``"2026-03-04"``).
@@ -285,6 +323,10 @@ def _coerce_to(value: Any, type_: Any) -> Any:
     Fast exit on ``decode_value``: nearly every type is ``str``/``int``/
     ``bool``, and the call would do nothing for them on every field write.
     """
+    # An empty control on an ``X | None`` field says None: the declaration
+    # makes "no value" a value. A ``str | None`` keeps the text it was sent.
+    if value == "" and isinstance(value, str) and _none_reads_empty(type_):
+        return None
     value = _coerce_scalar(value, type_)
     if isinstance(value, _SkipAssignment):
         return value
@@ -345,19 +387,21 @@ def assign_fields(instance: Any, values: dict[str, Any]) -> tuple[dict[str, str]
     written: list[tuple[Field, bool, Any]] = []
     instance.__dict__[_BATCH_KEY] = written
     try:
-        for name, value in values.items():
-            try:
-                setattr(instance, name, value)
-            except ValueError as exc:
-                errors[name] = str(exc)
-                rejected.add(name)
+        with _checking():
+            for name, value in values.items():
+                try:
+                    setattr(instance, name, value)
+                except ValueError as exc:
+                    errors[name] = str(exc)
+                    rejected.add(name)
     finally:
         del instance.__dict__[_BATCH_KEY]
     validators_map: dict[str | None, list[Any]] = getattr(
         type(instance), "__validators__", {})
     try:
-        for v in validators_map.get(None, ()):
-            v.fn(instance)
+        with _checking():
+            for v in validators_map.get(None, ()):
+                v.fn(instance)
     except Exception as exc:
         for fld, had_previous, previous in reversed(written):
             if had_previous:
@@ -438,9 +482,12 @@ class Field:
             return self  # class-level access returns the descriptor itself
         TRACKER.track_access(instance, self.name)
         try:
-            return instance.__dict__[self._storage_key]
+            value = instance.__dict__[self._storage_key]
         except KeyError:
-            return self._resolve_default(instance)
+            value = self._resolve_default(instance)
+        if type(value).__hash__ is None:  # a list, a dict, a set
+            TRACKER.note_in_place()
+        return value
 
     def __set__(self, instance: object, value: Any) -> None:
         cls = type(instance)
@@ -484,8 +531,9 @@ class Field:
 
         # 3. Whole-instance validators (multi-field invariants).
         try:
-            for v in validators_map.get(None, ()):
-                v.fn(instance)
+            with _checking():
+                for v in validators_map.get(None, ()):
+                    v.fn(instance)
         except Exception:
             # Rollback — restore prior storage exactly as it was.
             if had_previous:

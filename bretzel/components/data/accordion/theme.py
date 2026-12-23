@@ -50,8 +50,13 @@ ACCORDION_THEME: dict[str, Any] = {
             "not-aria-disabled:hover:text-(--bz-text) "
             "data-[open=true]:text-(--bz-text)"
         ),
-        # Label slot — flex-1 so the chevron stays right-aligned.
-        "label": "flex-1 truncate",
+        # Label slot — flex-1 so the chevron stays right-aligned. A text
+        # (a ``span``) is cut on one line; a component (a ``div``) lays
+        # itself out: ``truncate`` would cut its lines with no ellipsis.
+        "label": (
+            "flex-1 min-w-0 truncate "
+            "[&:is(div)]:overflow-visible [&:is(div)]:whitespace-normal"
+        ),
         # Optional leading icon — sits before the label.
         "icon": "shrink-0",
         # Chevron — rotates 180° when the parent header carries
@@ -75,8 +80,14 @@ ACCORDION_THEME: dict[str, Any] = {
         "body": "grid transition-[grid-template-rows] duration-200 ease-out",
         # The grid row child — must clip its own overflow and accept
         # ``min-h-0`` so the grid can shrink it below its natural
-        # height during the collapse animation.
-        "body_clip": "min-h-0 overflow-hidden",
+        # height during the collapse animation. Closed, it carries
+        # ``hidden="until-found"``, so ``content-visibility: hidden``:
+        # transitioned (``transition-discrete``) over the body's own
+        # duration, the content stays painted until the fold ends.
+        "body_clip": (
+            "min-h-0 overflow-hidden "
+            "transition-[content-visibility] transition-discrete duration-200"
+        ),
         # Inner padding wrapper around the body content. Padding
         # lives here so it travels INSIDE the clipping region — it
         # animates with the content height instead of being added

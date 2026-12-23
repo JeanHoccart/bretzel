@@ -7,6 +7,7 @@ import pytest
 from bretzel.components.base import ComponentUsageError
 from bretzel.components.base.testing import render_isolated
 from bretzel.components.meta.meta_tag.meta_tag import MetaTag
+from bretzel.core import base_path
 from bretzel.core.serialize import serialize
 from bretzel.core.tree import Element, FragmentNode as FragmentNode
 
@@ -125,3 +126,24 @@ class TestMetaTagSurface:
 
     def test_no_events(self) -> None:
         assert MetaTag.EVENTS == ()
+
+
+@pytest.mark.parametrize("content, expected", [
+    ("30; url=/logout", "30; url=/app/logout"),
+    ("0;URL='/logout'", "0;URL='/app/logout'"),
+    ("5, /logout", "5, /app/logout"),
+    ("30; url=https://x.fr/a", None),
+    ("30; url=//x.fr/a", None),
+    ("30", None),
+])
+def test_a_refresh_stays_in_an_app_under_a_base_path(content: str, expected: str | None) -> None:
+    token = base_path.activate("/app")
+    try:
+        with render_isolated() as ctx:
+            MetaTag(http_equiv="refresh", content=content).render()
+            MetaTag(name="description", content=content).render()
+    finally:
+        base_path.deactivate(token)
+    refresh, description = ctx.head_extras
+    assert refresh.attrs["content"] == (expected or content)
+    assert description.attrs["content"] == content

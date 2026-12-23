@@ -19,7 +19,7 @@ import inspect
 import typing
 from functools import cache
 
-from bretzel.introspect._signature import REQUIRED_LABEL, type_label
+from bretzel.introspect._signature import REQUIRED_LABEL, default_label, type_label
 from bretzel.introspect.model import FieldInfo, StateInfo
 
 
@@ -120,9 +120,9 @@ def _default_label(cls: type, name: str, declared: dict, missing: object) -> str
             return f"{getattr(factory, '__name__', 'factory')}() (factory)"
         if field.default is missing:
             return REQUIRED_LABEL
-        return repr(field.default)
+        return default_label(field.default)
 
     for klass in cls.__mro__:
         if name in vars(klass):
-            return repr(vars(klass)[name])
+            return default_label(vars(klass)[name])
     return REQUIRED_LABEL

@@ -45,10 +45,21 @@ def paginate_each(
     per_page: int,
     key: str | Callable[[Any], Any] | None = None,
 ) -> Iterator[Any]:
-    """Iterate ``items``, showing only the current page's window client-side.
+    """Iterate ``items``, showing one page of them at a time, in the
+    browser.
 
     See the module docstring. ``page`` is a 1-indexed ``ClientBinding`` (or
     a literal ``int``) ; ``per_page`` is the window size (``>= 1``).
+
+    Args:
+        items: The items to loop over.
+        page: The page shown, counted from 1: an ``int``, or a
+            ``ClientState`` field, usually the ``value`` of a
+            ``ui.pagination``.
+        per_page: How many items a page holds, at least 1.
+        key: The attribute or dict key, or a function of the item, that
+            identifies each item. Without it, its ``id`` or ``pk``, else
+            its value or its position.
     """
     if per_page < 1:
         raise ComponentUsageError("paginate_each: per_page must be >= 1")

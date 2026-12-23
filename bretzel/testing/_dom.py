@@ -114,14 +114,15 @@ class Element:
         return next((el for el in self.iter() if el.attrs.get("id") == element_id), None)
 
     def raw_text(self) -> str:
-        """Every text node under this element, hidden or not."""
+        """Every text node under this element, hidden or not (the DOM's
+        ``textContent``: what a ``<template>`` holds is not in its parent)."""
         out: list[str] = []
         stack: list[Element | Text] = [self]
         while stack:
             node = stack.pop()
             if isinstance(node, Text):
                 out.append(node.data)
-            else:
+            elif node.tag != "template" or node is self:
                 stack.extend(reversed(node.children))
         return "".join(out)
 

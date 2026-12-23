@@ -21,8 +21,12 @@ from bretzel.render import text
 
 
 class Spinner(Component):
-    """Loading indicator. Pass ``size=`` for the scale, ``color=`` for
-    the tint — a rotating ring is the one built-in look."""
+    """A spinning ring that shows something is loading.
+
+    Args:
+        color: A color of the theme, such as ``primary`` or ``error``; the
+            default, ``current``, takes the color of the text around it.
+    """
 
     THEME: ClassVar[dict[str, Any]] = SPINNER_THEME
     THEME_KEY: ClassVar[str] = "spinner"

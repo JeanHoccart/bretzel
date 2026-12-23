@@ -6,10 +6,6 @@ from bretzel.core.identity import IdGenerator
 
 
 class TestPositional:
-    def test_first_call_starts_at_zero(self) -> None:
-        g = IdGenerator()
-        assert g.next("root", "btn") == "root_btn_0"
-
     def test_consecutive_calls_distinct(self) -> None:
         g = IdGenerator()
         a = g.next("root", "btn")

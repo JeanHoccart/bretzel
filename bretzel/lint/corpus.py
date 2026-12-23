@@ -14,7 +14,8 @@ population. The floors stay on the gates' side, which become
 from __future__ import annotations
 
 import ast
-from collections.abc import Callable, Iterator, Sequence
+import os
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -45,15 +46,50 @@ class Module:
 
     @cached_property
     def resolved(self) -> Path:
-        """The file's absolute path, resolved once — what the pass keys
-        its modules by."""
+        """The file's absolute path, resolved once."""
         return self.path.resolve()
+
+    @cached_property
+    def key(self) -> str:
+        """:attr:`resolved` as text, what the pass keys its modules by: a
+        table looked up tens of thousands of times hashes it for far less
+        than a ``Path``."""
+        return str(self.resolved)
+
+    @cached_property
+    def folders(self) -> tuple[str, ...]:
+        """The module's folder and every one above it, as text ending with
+        a separator: what an imported module's path is appended to."""
+        return tuple(os.path.join(folder, "") for folder in self.resolved.parents)
 
     @cached_property
     def nodes(self) -> tuple[ast.AST, ...]:
         """Every node of the tree, in ``ast.walk`` order — walked once and
         shared by the rules, which iterate this rather than ``tree``."""
         return tuple(ast.walk(self.tree))
+
+
+def made_strings(nodes: Iterable[ast.AST]) -> Iterator[ast.Constant]:
+    """The strings the program MAKES, its prose left out — from a tree's
+    nodes in ``ast.walk`` order (``Module.nodes``).
+
+    What looks for vocabulary in Python (a class, a directive, a fragment
+    of JavaScript) reads what the code produces, not what it tells.
+    Comments are not in the AST; docstrings are, as plain constants, and a
+    naive reading takes a note about a removal for a live occurrence. The
+    filter is wider and simpler than "skip the docstrings": a BARE string
+    statement is thrown away by the interpreter, so it reaches no page.
+
+    The gates of ``tests/consistency/`` read it too
+    (``_discovery.code_string_literals``).
+    """
+    bare: set[int] = set()  # a statement comes before its value
+    for node in nodes:
+        if isinstance(node, ast.Expr):
+            bare.add(id(node.value))
+        elif (isinstance(node, ast.Constant) and isinstance(node.value, str)
+                and id(node) not in bare):
+            yield node
 
 
 def discover(paths: Sequence[Path | str]) -> list[Path]:
@@ -84,7 +120,8 @@ def discover(paths: Sequence[Path | str]) -> list[Path]:
 
 
 def parse(path: Path) -> Module | None:
-    """Parse a file, or return ``None`` when it is unreadable.
+    """Parse a file, or return ``None`` when there is nothing to judge: it
+    is unreadable, or its ``ui`` is another library's.
 
     Read as ``utf-8-sig``: a BOM had taken a file out of seven of this
     repository's gates for months, and the failure was silent. A file that
@@ -93,9 +130,39 @@ def parse(path: Path) -> Module | None:
     """
     try:
         source = path.read_text(encoding="utf-8-sig")
-        return Module(path=path, tree=_ui_as_ui(ast.parse(source), source), source=source)
+        tree = ast.parse(source)
     except (OSError, SyntaxError, ValueError):
         return None
+    if _ui_of_another_library(tree, path):
+        return None
+    return Module(path=path, tree=_ui_as_ui(tree, source), source=source)
+
+
+def _ui_of_another_library(tree: ast.Module, path: Path) -> bool:
+    """Whether the module's ``ui`` is not Bretzel's (``from nicegui import
+    ui``): its calls are that library's, and no rule has a word on them.
+
+    Only when the module imports nothing from Bretzel, and the ``ui`` comes
+    from no file of the project: an app may hand Bretzel's ``ui`` on
+    through a module of its own (``from core.kit import ui``).
+    """
+    giver = ""
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom):
+            origin = "" if node.level else node.module or ""
+            bound = {alias.asname or alias.name: origin for alias in node.names}
+        elif isinstance(node, ast.Import):
+            bound = {alias.asname or alias.name: alias.name for alias in node.names}
+        else:
+            continue
+        roots = {name: origin.partition(".")[0] for name, origin in bound.items()}
+        if "bretzel" in roots.values():
+            return False
+        giver = roots.get("ui", giver)
+    return bool(giver) and not any(
+        (folder / giver).is_dir() or (folder / f"{giver}.py").is_file()
+        for folder in path.resolve().parents
+    )
 
 
 #: Where ``ui`` is imported from.
@@ -181,7 +248,10 @@ def with_their_apps(
     found = {m.resolved: m for m in targets}
     roots = {root for p in paths if (root := app_root(p)) is not None}
     for path in discover(sorted(roots)):
-        if path.resolve() not in found and (module := parse(path)) is not None:
+        # The roots are resolved: only a link inside one needs the second look.
+        if path in found or path.resolve() in found:
+            continue
+        if (module := parse(path)) is not None:
             found[module.resolved] = module
     return list(found.values())
 

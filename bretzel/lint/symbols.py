@@ -20,10 +20,10 @@ wins, which is where the app's root on ``sys.path`` would find it.
 from __future__ import annotations
 
 import ast
+import os
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import lru_cache
-from pathlib import Path
 
 from bretzel.lint.corpus import Module, current, derived
 
@@ -94,16 +94,16 @@ class Symbols:
     """The corpus's modules, and the definition behind each of their names."""
 
     def __init__(self, found: Sequence[Module]) -> None:
-        self._by_path = {m.resolved: m for m in found}
-        self._names: dict[Path, _Names] = {}
-        self._states: dict[tuple[Path, str], StateClass | None] = {}
-        self._visible: dict[Path, dict[str, StateClass]] = {}
+        self._by_path = {m.key: m for m in found}
+        self._names: dict[str, _Names] = {}
+        self._states: dict[tuple[str, str], StateClass | None] = {}
+        self._visible: dict[str, dict[str, StateClass]] = {}
 
     def names(self, module: Module) -> _Names:
         """``module``'s names, read once for the pass."""
-        known = self._names.get(module.resolved)
+        known = self._names.get(module.key)
         if known is None:
-            known = self._names[module.resolved] = _read(module)
+            known = self._names[module.key] = _read(module)
         return known
 
     def imported(self, module: Module, local: str) -> str:
@@ -112,30 +112,26 @@ class Symbols:
         return local if bound is None else bound[1]
 
     def _module_of(self, importer: Module, node: ast.ImportFrom) -> Module | None:
-        parts = node.module.split(".") if node.module else []
-        here = importer.resolved.parent
+        folders = importer.folders
         if node.level:
-            for _ in range(node.level - 1):
-                here = here.parent
-            bases: Sequence[Path] = (here,)
-        else:
-            bases = (here, *here.parents)
-        for base in bases:
-            stem = base.joinpath(*parts)
-            candidates = [stem / "__init__.py"]
-            if parts:
-                candidates.insert(0, stem.with_name(f"{stem.name}.py"))
-            for candidate in candidates:
-                if candidate in self._by_path:
-                    return self._by_path[candidate]
+            # Past the root, the root — as ``Path.parent`` answers.
+            up = min(node.level - 1, len(folders) - 1)
+            folders = folders[up:up + 1]
+        stem = node.module.replace(".", os.sep) if node.module else ""
+        tails = (f"{stem}.py", f"{stem}{os.sep}__init__.py") if stem else ("__init__.py",)
+        for folder in folders:
+            for tail in tails:
+                module = self._by_path.get(folder + tail)
+                if module is not None:
+                    return module
         return None
 
     def origin(self, module: Module, name: str) -> tuple[Module, str] | None:
         """The module defining what ``name`` stands for in ``module``, and
         its name there — ``None`` when it comes from outside the corpus."""
-        seen: set[tuple[Path, str]] = set()
-        while (module.resolved, name) not in seen:
-            seen.add((module.resolved, name))
+        seen: set[tuple[str, str]] = set()
+        while (module.key, name) not in seen:
+            seen.add((module.key, name))
             names = self.names(module)
             if name in names.defined:
                 return module, name
@@ -153,7 +149,7 @@ class Symbols:
         """Every app state class ``module`` can name — declared there or
         imported from the corpus — by its local name. Read once per module
         for the pass: four rules ask."""
-        known = self._visible.get(module.resolved)
+        known = self._visible.get(module.key)
         if known is not None:
             return known
         names = self.names(module)
@@ -162,15 +158,15 @@ class Symbols:
             state = self._state_named(module, name, frozenset())
             if state is not None:
                 found[name] = state
-        self._visible[module.resolved] = found
+        self._visible[module.key] = found
         return found
 
     def _state_named(self, module: Module, name: str,
-                     seen: frozenset[tuple[Path, str]]) -> StateClass | None:
+                     seen: frozenset[tuple[str, str]]) -> StateClass | None:
         where = self.origin(module, name)
         if where is not None:
             module, name = where
-        key = (module.resolved, name)
+        key = (module.key, name)
         if key in self._states:
             return self._states[key]
         node = self.names(module).classes.get(name)
@@ -181,7 +177,7 @@ class Symbols:
         return state
 
     def _resolve(self, module: Module, node: ast.ClassDef,
-                 seen: frozenset[tuple[Path, str]]) -> StateClass | None:
+                 seen: frozenset[tuple[str, str]]) -> StateClass | None:
         parent: StateClass | None = None
         for base in node.bases:
             if isinstance(base, ast.Name):

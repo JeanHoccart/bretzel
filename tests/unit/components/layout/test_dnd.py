@@ -31,7 +31,7 @@ from bretzel.components.meta.iteration.drag_each import drag_each
 from bretzel.components.meta.iteration.each import each
 from bretzel.components.primitives.text import Text
 from bretzel.core.serialize import serialize
-from bretzel.render.iteration import _extract_key
+from bretzel.render.iteration import item_identity
 from bretzel.state import field
 from bretzel.state.scopes.client import ClientState, rendering_scope
 
@@ -228,11 +228,9 @@ class TestDragEach:
 
     def test_the_keys_are_the_ones_each_would_have_given(self) -> None:
         """Le docstring promet « exactement comme ``ui.each`` ». On fige
-        cette ÉGALITÉ plutôt que les chaînes : pour un primitif hashable,
-        la cascade de ``_extract_key`` rend un ``hash()``, et épingler la
-        valeur ferait rougir un refactor correct."""
+        cette ÉGALITÉ avec ce que ``item_identity`` rend à l'app."""
         items = ["a", "b"]
-        expected = [_extract_key(item, None, i) for i, item in enumerate(items)]
+        expected = [item_identity(item, None, i)[1] for i, item in enumerate(items)]
         with render_isolated():
             with Dropzone(name="todo") as zone:
                 for item in drag_each(items):
@@ -273,3 +271,10 @@ class TestDragEach:
                 for item in drag_each(["a", "b"]):
                     Text(str(item))
             assert _KEY_STACK.get() == before
+
+
+def test_one_group_written_bare_is_one_group() -> None:
+    with render_isolated():
+        bare = Dropzone(name="z", accepts="task").render()
+        listed = Dropzone(name="z", accepts=["task"]).render()
+    assert bare.attrs["data-bz-accepts"] == listed.attrs["data-bz-accepts"] == "task"

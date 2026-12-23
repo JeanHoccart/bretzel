@@ -1,4 +1,4 @@
-# Add screens to a FastAPI app
+# Screens in a FastAPI app
 
 > I already have a FastAPI app with GET and POST /api/books. Add Bretzel screens to it without breaking the API.
 
@@ -6,8 +6,6 @@ Keep your FastAPI module as it is. Below, it sits at the top of the file so the 
 
 ```python
 """Bretzel screens added to an existing FastAPI app, whose API stays as it was."""
-
-import sys
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
@@ -64,13 +62,14 @@ def books_page() -> None:
 
 app = Bretzel(title="Books")
 app.fastapi.include_router(api.router)
-app.include(sys.modules[__name__])
+app.include(__name__)  # every page and handler of this file
 ```
 
 ## Why it works
 
 - `app.fastapi.include_router(api.router)` puts every route of the existing app on the FastAPI app Bretzel serves, with its own `/docs` and `/openapi.json`, which still describe the books API.
 - The API answers as before: a program that sends no cookie (`curl`, another service) writes without a CSRF token, and an error stays FastAPI's JSON, `{"detail": "Book not found"}`, for any client that does not ask for HTML.
-- A program that keeps cookies (a `requests.Session` that fetched a page first) needs the token like a browser: send no cookie, use an `Authorization: Bearer` token, or echo the `X-Bretzel-CSRF` token of its session. Refused, it reads why in a JSON `detail`.
+- A program that keeps cookies (a `requests.Session` that already got an answer from the app) needs the token like a browser: send no cookie, use an `Authorization: Bearer` token, or echo the `X-Bretzel-CSRF` token of its session. Refused, it reads why in a JSON `detail`.
 - The screen calls `list_books()` like any Python function: one source for the page and the API.
-- **The trap: `include_router` takes the routes, nothing else.** The existing app's middleware, exception handlers and startup hooks stay behind: declare them again on `app.fastapi`. And leave out `api_docs=True`: the existing `/docs` already answers, and Bretzel's would sit behind it.
+- `include_router` takes the routes and nothing else. The existing app's middleware, exception handlers and startup hooks stay behind: declare them again on `app.fastapi`.
+- Leave out `api_docs=True`: the existing app already serves `/docs`, and Bretzel refuses to start rather than serve a second one.

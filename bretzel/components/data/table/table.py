@@ -66,6 +66,7 @@ place for inline behaviour.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any, ClassVar
@@ -209,14 +210,37 @@ def column(
     filter: bool | Sequence[str] = False,
     hide_below: int | None = None,
 ) -> Column:
-    """Build a :class:`Column` — sugar so users can do ``ui.column(...)``
-    instead of importing the dataclass.
+    """One column of a ``ui.table`` or a ``ui.datatable``: the value it
+    shows, its header and how its cells are drawn.
 
     An **empty** ``key`` makes an action column — a delete button, a
     menu: ``ui.column("", render=delete_cell)``. Its ``render`` receives
     ``None`` and the whole row (``row["id"]``), and the CSV export leaves
     it out. A real key there exports that key's values under an empty
-    header."""
+    header.
+
+    Args:
+        key: The name read on each row: ``row[key]`` for a dict,
+            ``row.key`` for an object. Empty for an action column.
+        label: The header text, a plain string. Empty leaves the header
+            cell blank.
+        align: Where the header and the cells sit: ``left``, ``center``
+            or ``right``.
+        width: A preferred CSS width, such as ``"8rem"``, ``"10%"`` or
+            ``"120px"``; wider content can still widen the column.
+        render: A function ``(value, row)`` returning what the cell shows:
+            a component, a string or ``None``. Without it, the value is
+            shown as text.
+        sortable: Turns the header into a sort button. Only a
+            ``ui.datatable`` takes it; a ``ui.table`` refuses the column.
+        filter: Adds a filter of ticked values to a ``ui.datatable``'s
+            toolbar: ``True`` lists the values found in the rows, a list
+            of strings names them.
+        hide_below: Hides the column when the table is narrower than this
+            many px, on a phone or beside an open panel: ``240``, ``320``,
+            ``400``, ``480``, ``560``, ``640``, ``768``, ``896``,
+            ``1024``, ``1280`` or ``1536``.
+    """
     return Column(
         key=key, label=label, align=align, width=width, render=render,
         sortable=sortable,
@@ -250,7 +274,31 @@ def read_cell(row: Any, key: str) -> Any:
 
 
 class Table(Component):
-    """Simple data table — header row + body rows, styled by theme."""
+    """A table of rows under a header row, with any component in its cells.
+
+    Args:
+        columns: The columns, each built with ``ui.column(...)``.
+        rows: The rows: dicts, or objects whose attributes are the
+            columns' keys.
+        row_key: The column name, or a function of the row, that gives
+            each row its identity. Without it, the row's ``id`` or ``pk``
+            is used.
+        on_item_click: What runs when a row is clicked outside its
+            buttons and links: a Python function on the server receives
+            the row's key, a client action reads it as
+            ``$event.detail.key``.
+        row_href: A function giving each row's address: a click opens it,
+            a Ctrl/⌘ or middle click opens it in a new tab.
+        empty_text: The title shown when there are no rows. Without it,
+            "No data." in the page's language.
+        empty_icon: The icon shown when there are no rows, an icon name
+            or a component.
+        empty_description: A line of text under the empty title.
+        empty: A function with no argument whose result replaces the
+            whole empty state.
+        head_render: A function receiving each ``Column`` and returning
+            what its header cell shows, in place of the label.
+    """
 
     THEME: ClassVar[dict[str, Any]] = TABLE_THEME
     THEME_KEY: ClassVar[str] = "table"
@@ -319,6 +367,9 @@ class Table(Component):
         self._empty_icon = empty_icon
         self._empty_description = empty_description
         self._empty = empty
+        #: The column the rows are ordered by and ``"asc"`` / ``"desc"``,
+        #: said to a screen reader on its header. ``ui.datatable`` sets it.
+        self._sorted_by: tuple[str, str] | None = None
 
     def _reject_datatable_columns(self) -> None:
         """Fail fast when a Datatable-only column reaches a plain Table.
@@ -497,10 +548,14 @@ class Table(Component):
                 children = coerce_children(call_render(self._head_render, col))
             else:
                 children = (TextNode(col.label),) if col.label else ()
+            head_attrs = {"class": head_of[id(col)], "scope": "col"}
+            if self._sorted_by is not None and self._sorted_by[0] == col.key:
+                head_attrs["aria-sort"] = (
+                    "descending" if self._sorted_by[1] == "desc" else "ascending")
             head_cells.append(
                 Element(
                     tag="th",
-                    attrs={"class": head_of[id(col)], "scope": "col"},
+                    attrs=head_attrs,
                     children=children,
                 )
             )
@@ -556,11 +611,15 @@ class Table(Component):
             memo_values: dict[tuple[type, str], str] = {}
 
             def build(row: Any, col: Column) -> Node:
-                return Element(
-                    tag="td",
-                    attrs={"class": cell_of[id(col)]},
-                    children=self._render_cell(self._resolve_cell(row, col), row, col),
-                )
+                # The column names what its ``render=`` builds: counted
+                # across the row, a second column's component would take the
+                # id of the first's when only one of the two is rebuilt.
+                with key_segment(col.key) if col.render is not None else nullcontext():
+                    return Element(
+                        tag="td",
+                        attrs={"class": cell_of[id(col)]},
+                        children=self._render_cell(self._resolve_cell(row, col), row, col),
+                    )
 
             with key_segment(self.id):
                 for index, row in enumerate(row_iter):

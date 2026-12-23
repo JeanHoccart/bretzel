@@ -1,54 +1,42 @@
 """Doc vivante Bretzel — ``py -m examples.docs.main`` (port 8006).
 
 Structure plate : pas de dossier ``app/``. Chaque feature se décore
-elle-même (``@page`` / ``@error``) et référence le shell par import
-direct ; ``main`` include les modules features. Le ``shell`` (``@layout``)
-n'est pas inclus — il se résout par référence (``layout=shell``).
+elle-même et référence le shell par import direct ; ``main`` include les
+modules. Le ``shell`` (``@layout``) n'est pas inclus — il se résout par
+référence (``layout=shell``).
 
-LA RÈGLE : un index LISTE, un chapitre ENSEIGNE
-===============================================
-Posée le 2026-09-03, parce que quatre pages répondaient à « qu'est-ce
-que Bretzel sait faire » sans qu'aucune fasse autorité, et que rien ne
-disait **où écrire** en ajoutant un sujet.
+TROIS NATURES DE PAGE
+=====================
+**Un GUIDE** enseigne un sujet, pour quelqu'un qui débute. Il est écrit
+en Markdown dans ``guides/`` (``features/guides.py`` le sert, et brut en
+``/<slug>.md``) ; le code qu'il montre est soit écrit dans le texte, et
+jugé par les gates du code publié, soit inclus depuis un fichier qui
+tourne (``tutorial/``, joué par ``test_the_guides_work``).
 
-Deux natures de page, et on choisit avant d'écrire une ligne :
+**Une RECETTE** est une appli complète pour une demande courante
+(``recipes/``), lancée telle quelle par ``test_a_recipe_is_a_working_app``.
 
-**Un INDEX** est GÉNÉRÉ d'une source unique, ne porte aucune prose de
-son cru, et RENVOIE. Il y en a quatre, chacun sur sa source :
+**Une page de RÉFÉRENCE** est GÉNÉRÉE d'une source unique et RENVOIE :
+``/components`` (``introspect.describe_components``), ``/expressions``
+(l'algèbre de ``ClientBinding``), ``/cheatsheet`` (la surface du paquet),
+``/config`` et ``/theme`` (les signatures). Elle ne porte pas d'autre
+prose que ce qui la rend lisible.
 
-===================  =====================================  ==============
-``/capabilities``    ``introspect.CAPABILITIES``            ce que ça PERMET
-``/tree``            ``introspect.describe_package``        où c'est RANGÉ
-``/components``      ``introspect.describe_components``     la SIGNATURE exacte
-``/cheatsheet``      la surface du paquet                   tout, Ctrl-F
-===================  =====================================  ==============
+Chaque entrée de :data:`~bretzel.introspect.CAPABILITIES` déclare le
+guide qui l'enseigne (``chapter="/browser"``), et
+``test_a_capability_is_anchored`` vérifie que la route existe.
 
-**Un CHAPITRE** est écrit à la main, enseigne UN mécanisme, et c'est le
-seul endroit où l'on explique. Un mécanisme a un chapitre et un seul.
-
-Ce qui rend la règle applicable plutôt que pieuse
---------------------------------------------------
-Chaque entrée de :data:`~bretzel.introspect.CAPABILITIES` déclare son
-chapitre (``chapter="/browser"``), et
-``test_a_capability_is_anchored`` vérifie que la route existe pour de
-vrai. Une capacité sans chapitre s'affiche « pas encore de chapitre »
-sur la page — dette visible — et un cliquet interdit d'en ajouter une
-neuvième. Mesuré à la pose : 8 sur 19.
-
-⚠️ **Ce que la mesure a dit, et qui n'était pas ce qu'on croyait.** On
-soupçonnait des doublons entre chapitres. Il n'y en a pas : en ne
-regardant que ce dont ils PARLENT — les chaînes de ``ui.code`` et de
-``ui.text``, pas les composants qu'ils emploient pour se rendre — trois
-paires seulement partagent quatre symboles, et ce sont ``Bretzel``,
-``page`` et ``ui.button``, dont tout extrait a besoin. Le désordre
-n'était pas de la redite, c'était l'absence de règle.
+Une adresse qui a servi une page continue de répondre : ``features/moved``
+mène chacune à la page qui couvre désormais son sujet.
 """
 
 import os
 from html import escape
 
-from bretzel import Bretzel
 from starlette.responses import Response
+
+from bretzel import Bretzel
+from examples.shared.brand import INKS, STATIC
 
 mode = os.environ.get("BRETZEL_DOCS_MODE", "dev")
 secret_key = os.environ.get("BRETZEL_DOCS_SECRET_KEY")
@@ -61,10 +49,12 @@ if secret_key is None:
 
 app = Bretzel(
     title="Bretzel · Docs",
-    description="Bretzel documentation: the Python web framework where the mockup is the app — built with an AI agent, every file checked.",
+    description="Bretzel documentation: a Python web framework for the small apps you build at work.",
     secret_key=secret_key,
     mode=mode,
     lang="en",
+    theme=INKS,
+    static_dir=STATIC,
 )
 
 
@@ -96,11 +86,12 @@ async def sitemap_xml() -> Response:
     """
     hidden = {"/sitemap.xml", "/robots.txt", "/llms.txt", "/llms-full.txt",
               # An address that only leads to another one is not published.
-              *(recipes.alias_url(r) for r in recipes.BY_TITLE.values())}
+              *moved.addresses()}
     paths = sorted({
         route.path
         for route in app.fastapi.routes
-        if getattr(route, "path", "").startswith("/")
+        if getattr(route, "methods", None)  # a mounted folder (/static) has none
+        and route.path.startswith("/")
         and not route.path.startswith("/_")
         and "{" not in route.path
         and route.path not in hidden
@@ -129,39 +120,43 @@ async def llms_txt() -> Response:
     recipe files and ``NAV`` — so an addition there is listed here with
     no second edit.
     """
-    from examples.docs.features.shell import NAV, RECIPES_SECTION
+    from examples.docs.guides import GUIDES
+    from examples.docs.lib.menu import NAV, RECIPES_SECTION
     from examples.docs.recipes import RECIPES
+
+    markdown = {guide.path: guide.markdown_path for guide in GUIDES.values()}
 
     lines = [
         "# Bretzel documentation",
         "",
-        "> Bretzel is a Python web framework for building apps with an AI "
-        "agent: ask for a screen, approve a real mockup made of the components "
-        "the app will ship, and the same file becomes the working screen. "
-        "`bretzel describe` gives the exact API of the installed version, "
-        "`bretzel check` judges every file written. Typed state, targeted "
-        "server rendering, 100+ components, realtime over SSE, no npm "
-        "toolchain. Alpha: APIs may change.",
+        "> Bretzel is a Python web framework for the small apps you build at "
+        "work: you write Python, it draws the page, sends each click back to "
+        "one of your functions and keeps every open screen up to date. Typed "
+        "state, over a hundred components, no JavaScript to write, nothing "
+        "to install with npm. `bretzel describe` gives the exact API of the "
+        "installed version, `bretzel check` reviews the code written against "
+        "it. Early alpha, made by one person: the API can still change.",
         "",
         "Install with `pip install bretzel` (Python 3.12, 3.13 or 3.14). "
         "Source: https://github.com/JeanHoccart/bretzel — "
         "component gallery: https://ui.bretzel-py.dev",
         "",
-        "The whole API of the version this site runs, in one file generated "
-        "from the code: https://docs.bretzel-py.dev/llms-full.txt",
+        "The whole API in one file, with every component and its parameters: "
+        "https://docs.bretzel-py.dev/llms-full.txt",
         "",
-        "## Recipes — read these first: one complete app per common request",
+        "## Recipes: one complete app per common request, read these first",
         "",
     ]
     lines += [
-        f"- [{recipe.title}](https://docs.bretzel-py.dev/recipes/{recipe.slug}.md): {recipe.need}"
+        f"- [{recipe.title}](https://docs.bretzel-py.dev{recipe.markdown_path}): {recipe.need}"
         for recipe in RECIPES
     ]
     for section, items in NAV:
         if section == RECIPES_SECTION:
             continue  # listed first, above, as raw Markdown
         lines += ["", f"## {section.capitalize()}", ""]
-        for label, href, _icon, _blurb in items:
+        for label, href, _icon in items:
+            href = markdown.get(href, href)
             url = href if href.startswith("http") else f"https://docs.bretzel-py.dev{href}"
             lines.append(f"- [{label}]({url})")
     return Response("\n".join(lines) + "\n", media_type="text/plain; charset=utf-8")
@@ -179,57 +174,29 @@ async def llms_full_txt() -> Response:
     text = "\n\n".join([bytes((await llms_txt()).body).decode(), index(), *cards])
     return Response(text + "\n", media_type="text/plain; charset=utf-8")
 
-from examples.docs.features import (      # noqa: E402 — marks ramassées par include
-    actions_client,
-    actions_server,
-    app_map,
-    auth,
-    cadence,
-    capabilities,
-    check,
-    charts,
+from examples.docs.features import (  # noqa: E402 — marks ramassées par include
     cheatsheet,
     compare,
     components,
     config,
-    describe,
-    drag,
     errors,
-    forms,
+    expressions,
+    guides,
     home,
-    how,
-    languages,
-    lists,
     mockup,
-    quickstart,
-    reactivity_client,
-    reactivity_server,
+    moved,
     recipes,
-    browser,
-    tree,
-    runtime,
-    state_client,
-    state_server,
-    scrolling,
     structure,
     theme,
-    traps,
-    stubs,
 )
 
-# L'ordre de la barre de gauche : DÉMARRER, RECETTES, LE CYCLE,
-# CONSTRUIRE, LES SUJETS, CHERCHER — puis les stubs et les erreurs.
 app.include(
-    home, mockup, quickstart, how, compare, describe, check,
+    home, guides, mockup, compare, structure,
     recipes,
-    state_server, state_client,
-    actions_server, actions_client,
-    reactivity_server, reactivity_client,
-    config, components, runtime, capabilities, tree,
-    lists, forms, drag, charts, cadence, scrolling, languages, auth, browser,
-    theme, structure, traps, cheatsheet, app_map,
-    stubs, errors,
+    components, config, theme, expressions, cheatsheet,
+    errors,
 )
+moved.mount(app)
 
 
 if __name__ == "__main__":

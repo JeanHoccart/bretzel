@@ -43,8 +43,20 @@ def show_more(
     label: str | Component | None = None,
     key: str | Callable[[Any], Any] | None = None,
 ) -> Iterator[Any]:
-    """Iterate ``items`` first-``count`` (client-side), then drop a
-    "Show more" button after the rows. See the module docstring."""
+    """Iterate ``items``, showing the first ``count`` and a "Show more"
+    button for the rest, in the browser.
+
+    Args:
+        items: The items to loop over.
+        count: The ``ClientState`` field holding how many items show; the
+            button raises it.
+        step: How many more items each press of the button shows.
+        label: The button's text, or a component. Without it, "Show more"
+            in the page's language.
+        key: The attribute or dict key, or a function of the item, that
+            identifies each item. Without it, its ``id`` or ``pk``, else
+            its value or its position.
+    """
     from bretzel.components import ui  # lazy : ui namespace is this package
 
     if not isinstance(count, ClientBinding):

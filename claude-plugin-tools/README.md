@@ -9,7 +9,8 @@ the `bretzel` plugin itself holds only instructions.
 
 - **A check on every file Claude writes** (hooks). `bretzel check` runs on
   each Python file of the project that uses Bretzel, whether Claude wrote
-  it with an edit or from the shell, and once more before it hands back. A
+  it with an edit or from the shell, and once more before it hands back
+  (once: a finding you decide to leave is not repeated at every answer). A
   mistake goes back to Claude while the file is still open in its mind.
   Each session is judged on the files it wrote: the hook keeps that list
   in the project's `.bretzel/sessions/` folder (dropped after a week

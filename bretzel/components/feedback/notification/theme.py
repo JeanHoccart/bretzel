@@ -43,24 +43,21 @@ NOTIFICATION_THEME: dict[str, Any] = {
     # (opacity) would let the content underneath bleed through the
     # missing 80%. Instead the toast takes the colour's WASH, an opaque
     # blend of the hue into ``--color-surface`` whose dose the theme
-    # measures (``bg-info-wash``), so it reads coloured-at-a-glance yet
+    # measures (``--bz-bg``), so it reads coloured-at-a-glance yet
     # fully hides whatever is behind it, in both modes. Legibility is
     # kept by neutral body text (``text-text``) over the wash, with the
-    # colour concentrated in the tinted border (``border-info-edge``)
-    # and the icon + title accents.
+    # colour concentrated in the tinted border, the icon, the title and
+    # the action.
+    #
+    # Each variant installs its colour's BRIDGE: the slots below then write
+    # the colour's text step (``--bz-text``), which holds 4.5:1 on the wash.
+    # The fill colour does not (``text-warning``: 1.8), nor does the app's
+    # ``text-primary`` (2.8 on a dark toast).
     "variants": {
-        "info":    "bg-info-wash border-info-edge text-text",
-        "success": "bg-success-wash border-success-edge text-text",
-        "warning": "bg-warning-wash border-warning-edge text-text",
-        "error":   "bg-error-wash border-error-edge text-text",
-    },
-    # Icon + title accent classes per variant. The icon and title
-    # get this on top of the root chrome so they read distinctly.
-    "accents": {
-        "info":    "text-info",
-        "success": "text-success",
-        "warning": "text-warning",
-        "error":   "text-error",
+        "info":    "bz-c-info bg-(--bz-bg) border-(--bz-border) text-text",
+        "success": "bz-c-success bg-(--bz-bg) border-(--bz-border) text-text",
+        "warning": "bz-c-warning bg-(--bz-bg) border-(--bz-border) text-text",
+        "error":   "bz-c-error bg-(--bz-bg) border-(--bz-border) text-text",
     },
     # Iconify glyph names (lucide set) per variant. Used when the
     # caller doesn't pass an explicit ``icon=``.
@@ -96,16 +93,19 @@ NOTIFICATION_THEME: dict[str, Any] = {
             "rounded-box border-(length:--bz-stroke) px-4 py-3 shadow-lg"
         ),
         "icon": (
-            "shrink-0 flex items-center justify-center leading-none"
+            "shrink-0 flex items-center justify-center leading-none text-(--bz-text)"
         ),
         "content": (
             "flex-1 flex flex-col gap-0.5 min-w-0 justify-center"
         ),
-        "title": "font-medium text-sm leading-tight",
+        "title": "font-medium text-sm leading-tight text-(--bz-text)",
         "message": "text-sm leading-snug break-words",
         # The toast's one action (``on_action=``): a word
-        # before the dismiss cross.
-        "action": "shrink-0 rounded-selector px-2 py-1 text-sm font-semibold text-primary hover:bg-hover",
+        # before the dismiss cross, in the toast's own colour.
+        "action": (
+            "shrink-0 rounded-selector px-2 py-1 text-sm font-semibold "
+            "text-(--bz-text) hover:bg-(--bz-bg-hover)"
+        ),
         "dismiss": (
             "shrink-0 inline-flex items-center justify-center "
             "rounded-selector p-1 text-faint hover:bg-hover "

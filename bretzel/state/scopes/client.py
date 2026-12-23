@@ -19,6 +19,7 @@ server code can read what the client most-recently sent.
 
 from __future__ import annotations
 
+import copy
 import inspect
 import json
 import re
@@ -39,7 +40,8 @@ from typing import (
 )
 
 from bretzel.state.base import State
-from bretzel.state.fields.descriptor import Field
+from bretzel.state.fields.descriptor import _RENDERING, Field
+from bretzel.state.types import encode_value
 
 # ───────────────────────────────────────────────────────────────────────────
 # Persist modes — one axis only: how long the value survives.
@@ -56,11 +58,6 @@ ClientPersist = Literal["memory", "session", "local"]
 # ───────────────────────────────────────────────────────────────────────────
 # Render-flag — when True, attribute access wraps in ClientBinding
 # ───────────────────────────────────────────────────────────────────────────
-
-_RENDERING: ContextVar[bool] = ContextVar(
-    "bretzel_client_rendering", default=False
-)
-
 
 @contextmanager
 def rendering_scope() -> Iterator[None]:
@@ -113,24 +110,22 @@ def _to_js(value: Any) -> str:
     Used everywhere a binding builds a ``bz-*`` client expression that
     mixes bindings and Python literals. ``ClientBinding`` operands serialise
     to their ``$bz.state.…`` path ; primitives go through ``json.dumps``
-    so quoting and escaping are correct.
+    so quoting and escaping are correct — copied first, which takes off the
+    stamp of a server-state value read in a render (``str()`` of a stamped
+    boolean is ``True``, no JavaScript word). An ``Enum``, a ``date`` go as
+    the store holds them, so ``state.status == Status.DONE`` compares alike.
     """
     if isinstance(value, ClientBinding):
         return value.binding_path()
-    if value is None:
-        return "null"
-    if value is True:
-        return "true"
-    if value is False:
-        return "false"
-    if isinstance(value, int | float):
-        return str(value)
-    if isinstance(value, str | list | tuple | dict):
+    if value is None or type(value) in _SCALARS:
         return json.dumps(value)
+    value = encode_value(value)
+    if isinstance(value, bool | int | float | str | list | tuple | dict):
+        return json.dumps(copy.deepcopy(value))
     raise TypeError(
         f"Cannot embed {type(value).__name__} in a client expression. "
         "Allowed types : bool, int, float, str, list, tuple, dict, None, "
-        "ClientBinding."
+        "the types a state field stores (Enum, date, Decimal…), ClientBinding."
     )
 
 

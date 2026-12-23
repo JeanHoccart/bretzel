@@ -10,6 +10,7 @@ from bretzel.components.base.attrs import ComponentUsageError
 from bretzel.components.base.testing import render_isolated
 from bretzel.components.layout.carousel import Carousel
 from bretzel.components.layout.carousel.carousel import _gap_length
+from bretzel.components.meta.fragment import Fragment
 from bretzel.components.primitives.text import Text
 from bretzel.core.serialize import serialize
 from bretzel.state.scopes.client import ClientBinding
@@ -436,3 +437,16 @@ class TestEmpty:
         out = _html(slides=0)
         assert "snap-start" not in out
         assert "Previous slide" not in out
+
+
+def test_a_fragment_gives_one_slide_per_child() -> None:
+    with render_isolated():
+        with Carousel() as carousel:
+            Text("un")
+            with Fragment():
+                Text("deux")
+                with Fragment():
+                    Text("trois")
+        out = serialize(carousel.render())
+    assert out.count("snap-start") == 3
+    assert out.index("un") < out.index("deux") < out.index("trois")

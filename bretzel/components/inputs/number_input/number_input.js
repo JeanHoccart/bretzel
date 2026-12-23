@@ -21,19 +21,27 @@
   "use strict";
   const $bz = (window.$bz = window.$bz || {});
 
-  /* The decimal mark of the page's language — « 2,5 » in French. The
-   * field SHOWS its number with it and reads it back; the value carried
-   * in the form stays « 2.5 ». */
-  const marks = {};
-  function decimalMark() {
+  /* The marks of the page's language: the decimal one — « 2,5 » in
+   * French — and the thousands one — « 1.234 » in German. The field SHOWS
+   * its number with the first and reads both back; the value carried in
+   * the form stays « 2.5 ». */
+  const known = {};
+  function marks() {
     const tag = document.documentElement.lang || "";
-    if (!(tag in marks)) {
-      const part = new Intl.NumberFormat(tag || undefined).formatToParts(1.5)
-        .find(function (p) { return p.type === "decimal"; });
-      marks[tag] = part ? part.value : ".";
+    if (!(tag in known)) {
+      const parts = new Intl.NumberFormat(tag || undefined).formatToParts(1234567.5);
+      const mark = function (type, fallback) {
+        const part = parts.find(function (p) { return p.type === type; });
+        return part ? part.value : fallback;
+      };
+      known[tag] = { decimal: mark("decimal", "."), group: mark("group", "") };
     }
-    return marks[tag];
+    return known[tag];
   }
+
+  // « 1.234 », « 12.345.678 »: a point before exactly three digits. « 0.125 »
+  // and « 2.5 » are not: a point typed for the comma.
+  const POINT_THOUSANDS = /^[-+]?[1-9]\d{0,2}(\.\d{3})+$/;
 
   $bz.numberInput = {
     scope: {
@@ -64,7 +72,7 @@
       },
       // A number as the field shows it: the language's decimal mark.
       _shown(n) {
-        return String(n).replace(".", decimalMark());
+        return String(n).replace(".", marks().decimal);
       },
       _displayValue() {
         const v = this._read();
@@ -77,11 +85,21 @@
         if (v == null || v === "") return "";
         return String(this._round(Number(v)));
       },
-      // What was typed, as a number's text: the language's mark read as
-      // the point — a comma elsewhere is a thousands mark, dropped.
+      // What was typed, as a number's text: the language's decimal mark
+      // read as the point, its thousands marks dropped. Where the comma is
+      // the decimal, a point before it is a thousands mark; alone, it is
+      // one only where the language writes it so, else it stands for the
+      // comma (a numeric pad).
       _typed(text) {
-        const s = String(text || "").trim().replace(/\s/g, "");
-        return decimalMark() === "," ? s.replace(/,/g, ".") : s.replace(/,/g, "");
+        let s = $bz.locale.digits(String(text || "").replace(/\s/g, ""));
+        const mark = marks();
+        // Persian writes « ۱۲٫۵ »: marks no other language types.
+        if (mark.decimal !== "," && mark.decimal !== ".") {
+          s = s.split(mark.group).join("").replace(mark.decimal, ".");
+        }
+        if (mark.decimal !== ",") return s.replace(/,/g, "");
+        const thousands = mark.group === "." && POINT_THOUSANDS.test(s);
+        return s.replace(thousands ? /\./g : /\.(?=.*,)/g, "").replace(/,/g, ".");
       },
       _commitDraft(final) {
         const raw = this._typed(this._draft);

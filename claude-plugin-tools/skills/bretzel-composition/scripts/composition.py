@@ -177,45 +177,45 @@ def scan_source(paths: list[str]) -> list[str]:
             if line.lstrip().startswith("#"):
                 continue
             for match in COLOUR.finditer(line):
-                found.append(f"{path}:{number}: couleur écrite dans la page ({match.group(0)}…) "
-                             "→ la déclarer dans Theme(semantic=… / palette=…) et la nommer")
+                found.append(f"{path}:{number}: colour written in the page ({match.group(0)}…) "
+                             "→ declare it in Theme(semantic=… / palette=…) and use its name")
             for match in TEXT_SIZE.finditer(line):
-                found.append(f"{path}:{number}: taille de texte écrite dans la page ({match.group(0)}) "
-                             "→ size= du composant, ou Theme(text=…)")
+                found.append(f"{path}:{number}: text size written in the page ({match.group(0)}) "
+                             "→ the component's size=, or Theme(text=…)")
     return found
 
 
 def findings(mode: str, m: dict) -> list[str]:
     lines = []
     for t in m["tables"]:
-        lines.append(f"[{mode}] tableau « {t['table']} » : {', '.join(t['misaligned'])} "
-                     "→ l'en-tête suit l'alignement de sa colonne (pas de text-left forcé "
-                     "dans le thème)")
+        lines.append(f'[{mode}] table "{t['table']}": {', '.join(t['misaligned'])} '
+                     "→ a header follows its column's alignment (no text-left forced "
+                     "in the theme)")
     for s in m["spill"]:
-        lines.append(f"[{mode}] « {s['control']} » dépasse de {s['over']} px de « {s['panel']} » "
-                     "→ un palier de moins pour la rangée (size=), ou une colonne plus large")
+        lines.append(f'[{mode}] "{s['control']}" sticks out of "{s['panel']}" by {s['over']} px '
+                     "→ one size down for the row (size=), or a wider column")
     g = m.get("grammar")
     if g:
         sizes = sorted(g["sizes"].items(), key=lambda kv: -int(kv[0]))
         if len(sizes) > 5:
-            listed = ", ".join(f"{size} px (« {text[:20]} »)" for size, text in sizes)
-            lines.append(f"[{mode}] grammaire : {len(sizes)} tailles de texte dans la page ({listed}) "
-                         "→ cinq au plus : le titre, les titres de section, le texte, le "
-                         "secondaire, un chiffre clé (les étiquettes de 12 px à part)")
+            listed = ", ".join(f"{size} px ({text[:20]!r})" for size, text in sizes)
+            lines.append(f"[{mode}] grammar: {len(sizes)} text sizes in the page ({listed}) "
+                         "→ five at most: the title, the section titles, the text, the "
+                         "secondary text, a key figure (12 px labels aside)")
         if len(g["solids"]) > 1:
-            lines.append(f"[{mode}] grammaire : {len(g['solids'])} boutons pleins "
-                         f"({', '.join(g['solids'][:4])}) → un seul, l'action principale ; "
-                         "les autres en soft, surface ou ghost")
+            lines.append(f"[{mode}] grammar: {len(g['solids'])} solid buttons "
+                         f"({', '.join(g['solids'][:4])}) → only one, the main action; "
+                         "the others in soft, surface or ghost")
         for e in g["edges"]:
-            lines.append(f"[{mode}] grammaire : « {e['block']} » décalé de {e['off']} px sur le bord "
-                         f"{e['side']} de la page → tous les blocs sur les deux mêmes lignes")
+            lines.append(f'[{mode}] grammar: "{e['block']}" is {e['off']} px off the page\'s '
+                         f"{e['side']} edge → every block on the same two lines")
         if g["section"] is not None and g["inner"] and g["section"] < 1.5 * g["inner"]:
-            lines.append(f"[{mode}] grammaire : {g['section']} px entre les sections, {g['inner']} px "
-                         "dans les cartes → plus d'air entre les sections (gap= de la pile de page)")
+            lines.append(f"[{mode}] grammar: {g['section']} px between the sections, {g['inner']} px "
+                         "inside the cards → more air between the sections (gap= of the page's stack)")
     for c in m["contrast"]:
-        lines.append(f"[{mode}] illisible : « {c['text']} » contraste {c['ratio']}:1 sur sa surface "
-                     "→ la couleur de texte doit venir de la surface (pas de text-text/text-muted "
-                     "forcé sur une carte colorée)")
+        lines.append(f'[{mode}] unreadable: "{c['text']}" has a contrast of {c['ratio']}:1 on its surface '
+                     "→ the text colour comes from the surface (no text-text/text-muted "
+                     "forced on a coloured card)")
     return lines
 
 
@@ -236,7 +236,7 @@ def main() -> int:
     report = scan_source(args.source)
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        for scheme, mode in (("light", "clair"), ("dark", "sombre")):
+        for scheme in ("light", "dark"):
             page = browser.new_page(viewport={"width": width, "height": height}, color_scheme=scheme)
             # An app with a live stream (SSE) never goes network-idle: wait
             # for the load, then for idle a few seconds at most.
@@ -244,18 +244,18 @@ def main() -> int:
             with contextlib.suppress(PlaywrightTimeout):  # a live stream keeps it busy
                 page.wait_for_load_state("networkidle", timeout=5000)
             if response is None or response.status >= 400:
-                print(f"La page répond {response.status if response else 'rien'} : rien à mesurer.")
+                print(f"The page answers {response.status if response else 'nothing'}: nothing to measure.")
                 return 2
             page.evaluate("document.fonts.ready")
             page.wait_for_timeout(1000)
             page.screenshot(path=str(out / f"composition-{scheme}.png"), full_page=True)
-            report += findings(mode, page.evaluate(MEASURE))
+            report += findings(scheme, page.evaluate(MEASURE))
             page.close()
         browser.close()
 
     for line in report:
         print(line)
-    print(f"\n{len(report)} constat(s) — captures dans {out}")
+    print(f"\n{len(report)} finding(s) — screenshots in {out}")
     return 1 if report else 0
 
 

@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING
 from starlette.middleware.cors import CORSMiddleware
 
 from bretzel.core import call_without_blocking
+from bretzel.core.base_path import css_with_base
 from bretzel.render import zones_reachable_from
 from bretzel.runtime.protocol import ROUTE_STATIC_DIR
 from bretzel.server.config import redis_state_url
@@ -142,7 +143,7 @@ async def bretzel_startup(app: Bretzel) -> None:
     _validate_theme(app)
     _resolve_theme(app)
     _build_state_backend(app)
-    _warn_revocations_are_volatile(app)
+    _arm_the_logout_warning(app)
     await _check_state_backend(app)
     _build_sse_broker(app)
     # Every broker honours the SSEBroker lifecycle contract : MemoryBroker's
@@ -218,7 +219,10 @@ def _validate_theme(app: Bretzel) -> None:
     ``_resolve_theme``).
     """
     from bretzel.introspect import theme_vocabulary
-    from bretzel.introspect.packages import third_party_theme_vocabulary
+    from bretzel.introspect.packages import (
+        app_theme_vocabulary,
+        third_party_theme_vocabulary,
+    )
     from bretzel.theme.slots import validate_component_overrides
 
     theme = app.theme
@@ -232,8 +236,14 @@ def _validate_theme(app: Bretzel) -> None:
     # between a themed component and copied HTML.
     #
     # The order matters: third parties override — but they CANNOT
-    # collide, ``third_party_theme_vocabulary`` raises first.
-    vocabulary = {**theme_vocabulary(), **third_party_theme_vocabulary()}
+    # collide, ``third_party_theme_vocabulary`` raises first. The app's
+    # own components come first and are overridden by nothing they could
+    # collide with: a framework key is refused at their creation.
+    vocabulary = {
+        **app_theme_vocabulary(),
+        **theme_vocabulary(),
+        **third_party_theme_vocabulary(),
+    }
     validate_component_overrides(theme.get_component_overrides(), vocabulary)
 
 
@@ -258,6 +268,10 @@ def _resolve_theme(app: Bretzel) -> None:
       no need of the safelist. Leaving it there would weigh down every
       page and add as many rules to generate before the first styled
       render.
+
+    Only the second one goes to a browser as it is, so it alone carries the
+    app's ``base_path``; the first gets it when it is served
+    (``_register_routes``), after the compiler.
     """
     from bretzel.components import (
         dynamic_responsive_classes,
@@ -267,7 +281,7 @@ def _resolve_theme(app: Bretzel) -> None:
         responsive_classes=dynamic_responsive_classes(),
     )
     app._theme_css_content = full
-    app._theme_css_inline = strip_safelist(full)
+    app._theme_css_inline = css_with_base(strip_safelist(full), app.config.base_path)
 
 
 def _build_state_backend(app: Bretzel) -> None:
@@ -290,19 +304,12 @@ def _build_state_backend(app: Bretzel) -> None:
         app._state_backend = MemoryBackend()
 
 
-def _warn_revocations_are_volatile(app: Bretzel) -> None:
-    """Say it, in production, when a logout is forgotten at the next start:
-    the signed cookies outlive the process, a revocation in memory does not.
-    The framework has nowhere else to keep it."""
-    if app.config.is_dev or not isinstance(app._state_backend, MemoryBackend):
-        return
-    _log.warning(
-        "Logouts are recorded in memory (no `state_url`): a restart forgets "
-        "them, and a session cookie copied before a logout opens the account "
-        "again until it expires. A `state_url` (SQLite file, Redis) keeps "
-        "them across restarts — and, shared, across the apps that read one "
-        "sign-in."
-    )
+def _arm_the_logout_warning(app: Bretzel) -> None:
+    """In production, logouts kept in memory (no ``state_url``) are
+    forgotten at the next start. ``auth`` says so at the first signed-in
+    request — not here, where an app that signs nobody in would read about
+    logouts it does not have."""
+    app._logouts_to_say = not app.config.is_dev and isinstance(app._state_backend, MemoryBackend)
 
 
 def _build_sse_broker(app: Bretzel) -> None:
@@ -448,8 +455,9 @@ def _register_routes(app: Bretzel) -> None:
         # theme "for inspection". The scan roots are ABSOLUTE server
         # paths — they have no business in an HTTP response, and the
         # browser compiler does nothing with them.
-        theme_css=strip_scan_roots(app._theme_css_content),
-        style_css=style_css,
+        theme_css=css_with_base(
+            strip_scan_roots(app._theme_css_content), app.config.base_path),
+        style_css=css_with_base(style_css, app.config.base_path),
         # Cache headers = assets axis, not diagnostics.
         dev=app.config.is_dev,
     )

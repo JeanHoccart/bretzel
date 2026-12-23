@@ -194,13 +194,6 @@
                     this.errors = this.errors.concat([say('only_one', 'Only one file allowed.')]);
                     incoming = [incoming[0]];
                 }
-                if (!multiple && this.files.length > 0) {
-                    // Replace mode — drop the previous one (and its preview).
-                    this.files.forEach((f) => {
-                        if (f._url) URL.revokeObjectURL(f._url);
-                    });
-                    this.files = [];
-                }
                 if (multiple && maxFiles) {
                     const room = maxFiles - this.files.length;
                     if (room <= 0) {
@@ -250,6 +243,16 @@
                                   { count: rejected, reason: reason });
                     }
                     this.errors = this.errors.concat([msg]);
+                }
+
+                if (!multiple && accepted.length > 0) {
+                    // Replace mode — the new file takes the place of the
+                    // previous one (and its preview); a refused one takes
+                    // nothing.
+                    this.files.forEach((f) => {
+                        if (f._url) URL.revokeObjectURL(f._url);
+                    });
+                    this.files = [];
                 }
 
                 // Build the new entries then reassign ``files`` once (V3
@@ -323,18 +326,15 @@
             // and ``ui.message_input`` once its message has left
             // (message_input.js). It notifies, as a removal does.
             clear() {
-                this._reset();
+                this._letGo(this.files.map((e) => e.id));
                 this.dispatch('change', { files: [], count: 0 });
             },
 
-            // The same, without telling anyone: the files have LEFT (a
-            // handler took them), so a ``change`` would post again — an
-            // empty list, to the handler that has just stored them.
-            _reset() {
-                this.files.forEach((e) => {
-                    if (e._url) URL.revokeObjectURL(e._url);
-                });
-                this.files = [];
+            // These files out, without telling anyone.
+            _letGo(ids) {
+                const gone = this.files.filter((e) => ids.indexOf(e.id) !== -1);
+                gone.forEach((e) => { if (e._url) URL.revokeObjectURL(e._url); });
+                this.files = this.files.filter((e) => ids.indexOf(e.id) === -1);
                 this.errors = [];
                 this.syncInput();
             },
@@ -449,13 +449,20 @@
             // ``on_change``, which posts its files multipart. Otherwise a
             // sent file would keep its pill, and a second send would ship
             // it again. A refusal (4xx, 5xx) keeps what was picked. The
-            // emptying is silent (``_reset``): the files have left, a
-            // ``change`` would post again, empty.
+            // emptying is silent (``_letGo``): the files have left, a
+            // ``change`` would post again, empty. Only the files that LEFT
+            // go: one added while the request was on its way is still to
+            // be sent.
             watchSend() {
                 const self = this;
                 const root = self._el;
                 if (!root) return;
                 const host = root.closest('form') || root;
+                const sent = new WeakMap();  // request → ids it carries
+                self._listen(host, 'htmx:beforeSend', (evt) => {
+                    const d = evt.detail || {};
+                    if (d.elt === host && d.xhr) sent.set(d.xhr, self.files.map((e) => e.id));
+                });
                 self._listen(host, 'htmx:afterRequest', (evt) => {
                     const d = evt.detail || {};
                     // The root's own request is its files only when it is
@@ -463,7 +470,7 @@
                     const fired = d.requestConfig && d.requestConfig.triggeringEvent;
                     const carried = host !== root || (fired && fired.type === 'change');
                     if (d.elt === host && carried && d.successful && self.files.length) {
-                        self._reset();
+                        self._letGo(sent.get(d.xhr) || []);
                     }
                 });
             },

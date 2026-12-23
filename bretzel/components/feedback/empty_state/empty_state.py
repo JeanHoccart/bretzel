@@ -43,7 +43,14 @@ from bretzel.core.tree import Element, Node
 
 
 class EmptyState(Component):
-    """Centred placeholder for "nothing here yet" surfaces."""
+    """A centred message where a list, table or search has nothing to show.
+
+    Args:
+        title: The main line, such as ``"No tasks yet"``.
+        icon: An icon above the title, in a tinted box: an icon name or a
+            ``ui.icon``.
+        description: A smaller line under the title, saying what to do next.
+    """
 
     THEME: ClassVar[dict[str, Any]] = EMPTY_STATE_THEME
     THEME_KEY: ClassVar[str] = "empty_state"

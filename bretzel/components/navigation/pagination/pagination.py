@@ -51,6 +51,7 @@ from bretzel.components.primitives.icon import Icon
 from bretzel.core.tree import Element, TextNode
 from bretzel.render import text
 from bretzel.render.texts import template
+from bretzel.state.scopes.client import ClientAction
 
 # ───────────────────────────────────────────────────────────────────────────
 # Pure range computation — exposed for tests, SSR, custom pickers
@@ -102,7 +103,19 @@ def compute_range(
 
 
 class Pagination(IndexCommands, Component):
-    """Page navigation : *Prev* — N page buttons — *Next*."""
+    """Buttons to move through the pages of a long list: previous, the page
+    numbers, next.
+
+    Args:
+        value: The current page, counted from 1. Bound to a ``ClientState``
+            field, it is written each time the user picks a page.
+        total_pages: How many pages there are, 1 by default; work it out
+            from your item count and page size.
+        max_visible: The most page buttons shown, ellipses included, before
+            the far pages fold into "…"; 7 by default, never fewer than 5.
+        name: The form field that carries the page number. Without it, the
+            name of the field bound to ``value=``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = PAGINATION_THEME
     THEME_KEY: ClassVar[str] = "pagination"
@@ -146,7 +159,7 @@ class Pagination(IndexCommands, Component):
         color: str | None = None,
         size: str | None = None,
         name: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Direct forward: the base layer drops reactive None kwargs (keeps the default).

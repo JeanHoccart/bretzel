@@ -29,14 +29,26 @@ from bretzel.components.base.field_wiring import activate_keydown
 from bretzel.components.base.scope_wiring import bool_attr
 from bretzel.components.layout.card.theme import CARD_THEME
 from bretzel.core.tree import Element
+from bretzel.state.scopes.client import ClientAction
 
 
 class Card(Component):
-    """Surface wrapper. Pass ``href=`` to make the whole card a link
-    (auto-enables ``hoverable``), ``padding=`` for the inner spacing
-    scale, ``hoverable=True`` to opt in to the lift effect manually.
-    ``variant="ghost"`` for a row of a list, ``active=True`` for the
-    chosen one."""
+    """A box that groups related content; with ``href=``, the whole card is a link.
+
+    ``variant="ghost"`` makes a row of a list, ``active=True`` marks the
+    chosen one.
+
+    Args:
+        color: The fill of a ``solid`` card: ``surface`` (the default, the
+            plain card background) or a color of the theme, which fills it.
+        padding: The inner space: ``none``, ``xs``, ``sm``, ``md`` (the
+            default), ``lg`` or ``xl``; it grows a little on wider screens.
+        hoverable: Lifts the card on hover so it reads as clickable; on by
+            itself with ``href=``, and on a ``ghost`` card with ``on_click=``.
+        href: An address: the whole card becomes a link to it.
+        active: Marks the card as the chosen one of a list, with an accent
+            background; a ``ClientState`` field follows the choice live.
+    """
 
     THEME: ClassVar[dict[str, Any]] = CARD_THEME
     THEME_KEY: ClassVar[str] = "card"
@@ -64,9 +76,9 @@ class Card(Component):
         hoverable: bool | None = None,
         href: str | None = None,
         active: Any = None,
-        on_click: Callable[..., Any] | str | None = None,
-        on_mouseenter: Callable[..., Any] | str | None = None,
-        on_mouseleave: Callable[..., Any] | str | None = None,
+        on_click: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_mouseenter: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_mouseleave: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Direct forward: the base layer drops reactive ``None`` kwargs

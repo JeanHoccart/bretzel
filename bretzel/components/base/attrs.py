@@ -222,6 +222,12 @@ class ComponentUsageError(TypeError, ValueError):
 # ───────────────────────────────────────────────────────────────────────────
 
 
+def number_attr(value: float) -> str:
+    """A number as an attribute writes it (``aria-valuenow``): every digit,
+    ``100`` and not ``100.0``."""
+    return str(int(value)) if float(value).is_integer() else str(float(value))
+
+
 def normalize_attr_name(python_name: str) -> str:
     """Convert a Python-friendly kwarg name to an HTML attribute name.
 

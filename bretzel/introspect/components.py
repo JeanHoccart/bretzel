@@ -16,11 +16,13 @@ wall, and this module committed both of them on the same day.
 from __future__ import annotations
 
 import inspect
+from dataclasses import replace
 from functools import cache
 
 from bretzel.components.base import size_vocabulary
 from bretzel.components.base.metaclass import FOCUS_BOUND_KWARGS, RESERVED_KWARGS
 from bretzel.components.base.sent_value import sends_its_value
+from bretzel.introspect._param_docs import class_args, shared_doc, split_args
 from bretzel.introspect._signature import (
     REQUIRED_LABEL,
     default_label,
@@ -40,6 +42,17 @@ from bretzel.introspect.model import (
 # "no universal kwargs in an API signature". The text emitter announces
 # them **once**, at the head of the index.
 __all__ = ("FOCUS_BOUND_KWARGS", "RESERVED_KWARGS")
+
+
+def universal_arguments(info: ComponentInfo) -> tuple[tuple[str, ...], dict[str, str]]:
+    """The arguments every component takes, as this one takes them: those
+    it accepts, and those it refuses with what to write instead. A
+    focus-bound one (``autofocus``) is no argument of a component with
+    nothing to focus."""
+    refused = {name: why for name, why in info.refused if name in RESERVED_KWARGS}
+    accepted = tuple(k for k in RESERVED_KWARGS if k not in refused
+                     and (k not in FOCUS_BOUND_KWARGS or info.focus_target is not None))
+    return accepted, refused
 
 # The nature of a ``ui.*`` symbol that is NOT a component.
 #
@@ -318,7 +331,17 @@ def describe_component(ui_name: str, cls: type) -> ComponentInfo:
     family = parts[2] if len(parts) > 2 and parts[1] == "components" else "?"
 
     raw_bindable = getattr(cls, "BINDABLE_PROPS", None)
-    params = _component_params(cls)
+    theme = getattr(cls, "THEME", None)
+    size_values = tuple(sorted(size_vocabulary(theme)))
+    # Declaration order, the one a reader meets them in.
+    declared = theme.get("variants") if isinstance(theme, dict) else None
+    variants = tuple(declared) if isinstance(declared, dict) else ()
+    written = class_args(cls)
+    params = tuple(
+        replace(p, doc=written.get(p.name) or p.doc
+                or shared_doc(p.name, variants=variants, sizes=size_values))
+        for p in _component_params(cls)
+    )
     events = tuple(getattr(cls, "EVENTS", ()) or ())
 
     return ComponentInfo(
@@ -327,7 +350,7 @@ def describe_component(ui_name: str, cls: type) -> ComponentInfo:
         family=family,
         tag=getattr(cls, "DEFAULT_TAG", "div"),
         is_container=bool(getattr(cls, "IS_CONTAINER", True)),
-        doc=inspect.getdoc(cls),
+        doc=split_args(inspect.getdoc(cls))[0],
         params=params,
         bindable=tuple(raw_bindable or ()),
         bindable_audited=raw_bindable is not None,
@@ -341,9 +364,15 @@ def describe_component(ui_name: str, cls: type) -> ComponentInfo:
         autoname_from=getattr(cls, "AUTONAME_FROM", None),
         theme_key=getattr(cls, "THEME_KEY", "") or "",
         theme=_theme_vocabulary(cls),
-        size_values=tuple(sorted(size_vocabulary(getattr(cls, "THEME", None)))),
+        size_values=size_values,
         refused=tuple(sorted((getattr(cls, "REFUSED_PROPS", None) or {}).items())),
     )
+
+
+#: The name of a ``**`` parameter that only gathers the names a helper
+#: renamed, to refuse each with its replacement (``ui.notification(variant=)``
+#: says to write ``color=``): it takes no argument, so it is not shown.
+REFUSING_KWARGS = "retired"
 
 
 def describe_ui_symbol(ui_name: str) -> ComponentInfo | HelperInfo:
@@ -361,7 +390,9 @@ def describe_ui_symbol(ui_name: str) -> ComponentInfo | HelperInfo:
 
     try:
         info = describe_callable(value)
-        params, doc = info.params, info.doc
+        params = tuple(replace(p, doc=p.doc or shared_doc(p.name)) for p in info.params
+                       if not (p.kind == "**kwargs" and p.name == REFUSING_KWARGS))
+        doc = info.doc
     except (TypeError, ValueError):
         params, doc = (), None
     return HelperInfo(

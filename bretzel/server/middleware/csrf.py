@@ -76,6 +76,7 @@ from bretzel.runtime.protocol import HEADER_CSRF, ROUTE_ACTION
 from bretzel.server.crypto import same_secret
 from bretzel.server.crypto import sign as _crypto_sign
 from bretzel.server.middleware._state import ensure_state
+from bretzel.server.middleware.host import host_name, is_allowed
 
 # Methods that mutate server state and therefore need CSRF protection.
 # GET / HEAD / OPTIONS / TRACE are "safe" per RFC 9110 ; we let them
@@ -144,13 +145,11 @@ class CSRFMiddleware:
     ) -> None:
         self.app = app
         self._csrf_key = csrf_key
-        # Lower-cased once at construction so the per-request hostname
-        # comparison is direct case-insensitive equality. Wildcards
-        # (``*.example.com``) are accepted as a literal prefix match
-        # against the leading dot — same convention as the Host check,
-        # :class:`bretzel.server.middleware.host.HostMiddleware`.
+        # The names of the Host check, matched as it matches them
+        # (:func:`bretzel.server.middleware.host.is_allowed`) — but a bare
+        # ``*`` answers every host, it does not trust every origin.
         self._trusted_hosts: tuple[str, ...] = tuple(
-            h.lower() for h in trusted_hosts
+            h for h in trusted_hosts if h != "*"
         )
 
     async def __call__(
@@ -256,28 +255,14 @@ class CSRFMiddleware:
             return True
 
         try:
-            origin_host = urlsplit(origin).hostname or ""
+            origin_host = host_name(urlsplit(origin).netloc.rpartition("@")[2])
         except ValueError:
             return False
-        origin_host = origin_host.lower()
         if not origin_host:
             return False
-
-        # Same-origin : Origin's hostname matches the request's Host.
-        # Host header includes ``:port`` ; strip for hostname compare.
-        host_only = host_b.decode("latin-1").lower().split(":", 1)[0]
-        if origin_host == host_only:
-            return True
-
-        # Configured trusted hosts — exact match or ``*.suffix`` glob.
-        for trusted in self._trusted_hosts:
-            if trusted.startswith("*."):
-                if origin_host.endswith(trusted[1:]):
-                    return True
-            elif origin_host == trusted:
-                return True
-
-        return False
+        return origin_host == host_name(host_b.decode("latin-1")) or is_allowed(
+            origin_host, self._trusted_hosts
+        )
 
 
 async def _reject_program(send: Send, detail: str) -> None:

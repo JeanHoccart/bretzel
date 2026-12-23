@@ -475,8 +475,8 @@ def echeance(carte: dict[str, Any]) -> tuple[str, str]:
 
     Near dates are said in words — ``Today``, ``Tomorrow``,
     ``Yesterday`` — because that is how a team speaks of them; further
-    out, ``Oct 3``. The colour says late (``error``), close (``warning``,
-    two days or less) or calm; a finished card is never late, its date is
+    out, ``Oct 3``. The colour says late (``error``), due today
+    (``warning``) or calm; a finished card is never late, its date is
     history. No date, or a malformed one, gives ``("", "muted")``.
     """
     try:
@@ -493,7 +493,7 @@ def echeance(carte: dict[str, Any]) -> tuple[str, str]:
     else:
         # The order is the language's: « Nov 3 », « 3 nov. ».
         libelle = t("{month} {day}", month=mois()[jour.month - 1], day=jour.day)
-    if carte["colonne"] == "fini" or ecart > 2:
+    if carte["colonne"] == "fini" or ecart > 0:
         return libelle, "muted"
     return libelle, "error" if ecart < 0 else "warning"
 

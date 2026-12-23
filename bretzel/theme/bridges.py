@@ -65,6 +65,7 @@ from functools import lru_cache
 from typing import Final
 
 from bretzel.theme.palette import (
+    _FG_AA_TARGET,
     Palette,
     ThemeError,
     _contrast_ratio,
@@ -383,6 +384,7 @@ STEP_RULES: Final[dict[str, object]] = {
     "gap": _STATE_GAP, "neutral_ceiling": _NEUTRAL_CEILING, "mark_ink": _MARK_INK,
     "text_base": _TEXT_STEP_BASE, "text_targets": _TEXT_STEP_TARGETS,
     "text_down": _TEXT_STEP_DOWN, "text_floor": _TEXT_STEP_FLOOR,
+    "on_solid": _FG_AA_TARGET,
 }
 
 RGB = tuple[int, int, int]
@@ -478,14 +480,16 @@ def step_percentages(palette: Palette, color: str, mode: str = "light") -> dict[
                                  lambda p: _seen_over(src, p, grounds) >= _SOFT_RING_FROM_GROUND)
     # The fill's hover moves TOWARDS the text: less of the colour. A fill
     # as dark as the text (a black accent on a light page) cannot darken:
-    # its hover lightens, towards the surface.
-    toward = "text"
-    for name, other in (("text", text), ("surface", surface)):
-        dose = next((p for p in range(d["pct_solid_hover"], _DOSE_FLOOR - 1, -1)
-                     if _distance(_mix(src, other, p), src) >= _APART), None)
-        if dose is not None:
-            d["pct_solid_hover"], toward = dose, name
-            break
+    # its hover lightens, towards the surface — and so does one whose label
+    # would stop reading on the way to the text.
+    toward, label = "text", _parse_hex(palette.resolve(color, mode).fg_hex)  # type: ignore[arg-type]
+    moves = [(dose, name, _mix(src, other, dose))
+             for name, other in (("text", text), ("surface", surface))
+             if (dose := next((p for p in range(d["pct_solid_hover"], _DOSE_FLOOR - 1, -1)
+                               if _distance(_mix(src, other, p), src) >= _APART), None))]
+    if moves:
+        d["pct_solid_hover"], toward, _ = next(
+            (m for m in moves if _contrast_ratio(label, m[2]) >= _FG_AA_TARGET), moves[0])
     # The text steps keep as much of the colour as stays readable — on the
     # page, a panel, a field's grey and the colour's own wash (a soft
     # badge, an alert): they mix towards the text only as far as their

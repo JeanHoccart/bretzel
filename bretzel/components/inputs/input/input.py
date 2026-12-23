@@ -37,6 +37,7 @@ from bretzel.components.primitives.icon import Icon
 from bretzel.core.tree import Element
 from bretzel.core.tree import TextNode as TextNode
 from bretzel.render import text
+from bretzel.state.scopes.client import ClientAction
 
 # HTML5 ``<input>`` types that ship a native browser popup (calendar,
 # clock, color wheel, file picker). Native UX is inconsistent across
@@ -62,7 +63,58 @@ _NATIVE_PICKER_TYPES: dict[str, str] = {
 
 
 class Input(ValueCommands, FocusCommands, Component):
-    """Render a text input with distinct input and change events."""
+    """A one-line text field, with optional icons, prefix, suffix and a clear button.
+
+    Args:
+        type: The kind of text: ``"text"`` (the default), ``"email"``,
+            ``"password"``, ``"tel"``, ``"url"``, ``"search"`` or ``"hidden"``;
+            dates, times, colors, numbers and files have their own components.
+        name: The field name the text is sent under in a form. Without it, the
+            name of the state field bound to ``value``.
+        placeholder: The hint shown while the field is empty.
+        value: The text in the field; bind it to a state field to read it
+            back.
+        readonly: Shows the text but lets no one change it; unlike
+            ``disabled``, it is still sent with the form.
+        required: Marks the field as one that must be filled; screen readers
+            announce it, and checking it is left to your server code.
+        min: The HTML ``min`` attribute, passed as is; no type this field
+            accepts uses it, and a bounded number is ``ui.number_input``.
+        max: The HTML ``max`` attribute, passed as is; no type this field
+            accepts uses it, and a bounded number is ``ui.number_input``.
+        step: The HTML ``step`` attribute, passed as is; no type this field
+            accepts uses it, and a stepped number is ``ui.number_input``.
+        pattern: A regular expression the whole text must match, such as
+            ``"[0-9]{5}"`` (the HTML ``pattern`` attribute).
+        minlength: The fewest characters the text must have (the HTML
+            ``minlength`` attribute).
+        maxlength: The most characters one can type; the browser stops the
+            typing there.
+        autocomplete: What the browser may fill in, such as ``"email"``,
+            ``"current-password"`` or ``"off"`` (the HTML ``autocomplete``
+            attribute).
+        variant: ``"surface"`` (the default) draws the framed field;
+            ``"ghost"`` has no background or frame, for a field inside a
+            container that already frames it.
+        prefix: A text or a component shown inside the frame before the text,
+            such as ``"$"`` or ``"https://"``.
+        suffix: A text or a component shown inside the frame after the text,
+            such as ``".com"`` or ``"kg"``.
+        icon_left: An icon shown inside the field on the left, by name such as
+            ``"search"``, or a component; it is not shown when the field has a
+            ``prefix`` or a ``suffix``.
+        icon_right: An icon shown inside the field on the right, by name such
+            as ``"mail"``, or a component; it is not shown when the field has
+            a ``prefix`` or a ``suffix``.
+        clearable: Shows a button that empties the field while it has text;
+            off by default.
+        on_change: What runs when the edited text is committed, on Enter or on
+            leaving the field: a Python function on the server, a client
+            action in the browser, or a list of them.
+        on_input: What runs at each keystroke: a Python function on the server
+            (pair it with ``debounce=``), a client action in the browser, or a
+            list of them.
+    """
 
     #: The element is not the caller's to choose (``tag=`` refused).
     REFUSED_PROPS: ClassVar[dict[str, str]] = {
@@ -146,12 +198,12 @@ class Input(ValueCommands, FocusCommands, Component):
         icon_left: str | Component | None = None,
         icon_right: str | Component | None = None,
         clearable: bool = False,
-        on_change: Callable[..., Any] | str | None = None,
-        on_input: Callable[..., Any] | str | None = None,
-        on_focus: Callable[..., Any] | str | None = None,
-        on_blur: Callable[..., Any] | str | None = None,
-        on_keydown: Callable[..., Any] | str | None = None,
-        on_keyup: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_input: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_focus: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_blur: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_keydown: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_keyup: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Block native-picker types early so the dev sees the right
@@ -262,7 +314,7 @@ class Input(ValueCommands, FocusCommands, Component):
         with no scope would go and pollute the shared ``rootScope`` where
         two fields of the same page would overwrite each other.
         """
-        return icon_button(
+        cross = icon_button(
             icon="x",
             css=" ".join(p for p in (
                 self.compose_class("clear_button"),
@@ -281,6 +333,8 @@ class Input(ValueCommands, FocusCommands, Component):
             ),
             disabled=bool(self._reactive_values.get("disabled")),
         )
+        self.forward_binding("disabled", cross.attrs)
+        return cross
 
     # ── Layout : bare or icon-decorated ────────────────────────────────
 

@@ -38,6 +38,7 @@ Tout vit au niveau MODULE — la route d'action résout ses handlers par
 
 from __future__ import annotations
 
+import html
 import inspect
 import re
 import threading
@@ -47,7 +48,8 @@ from typing import Any
 import pytest
 from starlette.testclient import TestClient
 
-from bretzel import Bretzel, page, refreshable, ui
+from bretzel import Bretzel, download, page, refreshable, ui
+from bretzel.components import DatatableState
 from bretzel.runtime import DATA_SUBSCRIBE_URL
 from bretzel.server.handlers import encode_action_id, sign_action
 from bretzel.state import AppState, field
@@ -70,6 +72,39 @@ def blocking_action() -> None:
     """Le cas nominal : un handler d'app qui appelle du code bloquant
     (base synchrone, ``requests.get``, un export PDF…)."""
     time.sleep(_BLOCK)
+
+
+class SlowText:
+    """A cell whose writing takes the whole time of the export."""
+
+    def __str__(self) -> str:
+        time.sleep(_BLOCK)
+        return "slow"
+
+
+@download("/large.csv")
+def large_csv() -> list[dict]:
+    return [{"cell": SlowText()}]
+
+
+class Rows(DatatableState):
+    pass
+
+
+def large_rows(query: Any) -> tuple[list[dict], int]:
+    # Drawn on the page as a plain text, exported as the slow one.
+    return [{"id": 1, "cell": SlowText() if query.for_export else "quick"}], 1
+
+
+@refreshable
+def table_zone() -> None:
+    ui.datatable(state=Rows, columns=[ui.column("cell", label="Cell")],
+                 rows=large_rows, exportable=True)
+
+
+@page("/table")
+def table_page() -> None:
+    table_zone()
 
 
 @page("/")
@@ -95,7 +130,7 @@ def zone_page() -> None:
     blocking_zone()
 
 
-_app.include(light_page)
+_app.include(light_page, table_page, large_csv)
 _app.include(blocking_page)
 _app.include(zone_page)
 
@@ -215,6 +250,17 @@ def test_a_blocking_zone_refetch_serves_other_requests(client) -> None:
 # ───────────────────────────────────────────────────────────────────────────
 # La preuve que le montage MORD
 # ───────────────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("path", ["download", "table"])
+def test_writing_a_large_csv_serves_other_requests(client, path) -> None:
+    """The rows are ready at once; writing them is what takes the time."""
+    url = "/large.csv"
+    if path == "table":
+        url = html.unescape(re.search(
+            r'href="([^"]*/_bretzel/datatable\.csv[^"]*)"', client.get("/table").text).group(1))
+    witness, slow, first = _race(client, lambda: client.get(url))
+    _assert_loop_stayed_free(witness, slow, first)
 
 
 def test_the_harness_would_catch_a_regression(client, monkeypatch) -> None:

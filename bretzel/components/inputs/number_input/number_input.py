@@ -60,10 +60,32 @@ from bretzel.components.inputs.number_input.theme import (
 from bretzel.components.primitives.icon import Icon
 from bretzel.core.tree import Element, Node
 from bretzel.render import text
+from bretzel.state.scopes.client import ClientAction
 
 
 class NumberInput(ValueCommands, FocusCommands, Component):
-    """Numeric input with vertical ± stepper buttons."""
+    """A number field with up and down buttons, kept between its bounds.
+
+    Args:
+        value: The number in the field, shown with the page's decimal mark
+            (``2,5`` in French) and sent as ``2.5``; bind it to a state field
+            to read it back.
+        min: The lowest value; a smaller number is raised to it when one
+            leaves the field, and the down button stops there.
+        max: The highest value; a larger number is lowered to it when one
+            leaves the field, and the up button stops there.
+        step: What the buttons and the arrow keys add or take away, 1 by
+            default (Page Up and Page Down move ten steps); a typed number is
+            rounded to the nearest step, counted from ``min``.
+        name: The field name the number is sent under in a form. Without it,
+            the name of the state field bound to ``value``.
+        placeholder: The hint shown while the field is empty.
+        wheel: Lets the mouse wheel change the value while the field has
+            focus; off by default, so scrolling the page never changes a
+            number.
+        required: Marks the field as one that must be filled; screen readers
+            announce it, and checking it is left to your server code.
+    """
 
     THEME: ClassVar[dict[str, Any]] = NUMBER_INPUT_THEME
     THEME_KEY: ClassVar[str] = "number_input"
@@ -104,9 +126,9 @@ class NumberInput(ValueCommands, FocusCommands, Component):
         required: bool | None = None,
         color: str | None = None,
         size: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
-        on_focus: Callable[..., Any] | str | None = None,
-        on_blur: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_focus: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_blur: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Direct forward: the base layer drops reactive None kwargs (keeps the default).

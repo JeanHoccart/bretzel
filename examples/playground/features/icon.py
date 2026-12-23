@@ -273,11 +273,11 @@ def page() -> None:
                         color="muted", size="xs",
                     )
                     with ui.hstack(gap="lg"):
-                        with ui.flex(classes="text-success"):
+                        with ui.flex(classes="bz-c-success text-(--bz-text)"):
                             ui.icon("check", color="current")
-                        with ui.flex(classes="text-error"):
+                        with ui.flex(classes="bz-c-error text-(--bz-text)"):
                             ui.icon("x", color="current")
-                        with ui.flex(classes="text-primary"):
+                        with ui.flex(classes="bz-c-primary text-(--bz-text)"):
                             ui.icon("rocket", color="current")
 
             # ── Card 4 — Composability ──────────────────────────────

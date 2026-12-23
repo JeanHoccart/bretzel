@@ -53,11 +53,25 @@ from bretzel.components.feedback.banner.theme import BANNER_THEME
 from bretzel.components.primitives.icon import Icon
 from bretzel.core.tree import Element, Node
 from bretzel.render import text
-from bretzel.state.scopes.client import ClientBinding
+from bretzel.state.scopes.client import ClientAction, ClientBinding
 
 
 class Banner(Component):
-    """Full-width page-level status strip."""
+    """A full-width strip for a page-wide announcement, such as a trial ending.
+
+    Args:
+        message: The text of the banner, or a component.
+        title: A bold headline before the message.
+        icon: The icon at the start: an icon name, a ``ui.icon``, or
+            ``False`` for none. Without it, ``info``, ``success``,
+            ``warning`` and ``error`` get a matching icon.
+        color: The tint: ``info`` (the default), ``success``, ``warning``,
+            ``error``, ``muted`` or ``primary``.
+        dismissible: Adds a × button that hides the banner.
+        on_close: What runs after the × hides the banner: a Python function
+            on the server, a client action, or a list of them. Giving one
+            shows the × even without ``dismissible``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = BANNER_THEME
     THEME_KEY: ClassVar[str] = "banner"
@@ -78,7 +92,7 @@ class Banner(Component):
         color: str | None = None,
         size: str | None = None,
         dismissible: bool | None = None,
-        on_close: Callable[..., Any] | str | None = None,
+        on_close: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Direct forward: the base layer drops reactive None kwargs (keeps the default).

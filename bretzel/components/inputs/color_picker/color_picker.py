@@ -46,6 +46,7 @@ data. Idiom shared with DatePicker / TimePicker / Calendar.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from typing import Any, ClassVar
 
@@ -73,6 +74,7 @@ from bretzel.components.inputs.color_picker.theme import COLOR_PICKER_THEME
 from bretzel.core.tree import Element, Node
 from bretzel.render import text
 from bretzel.render.shared_parts import PART_ATTR, share_part
+from bretzel.state.scopes.client import ClientAction
 
 #: The fallback when no render context is active (a bench, a unit
 #: test): we cannot read the app's palette, and an empty panel would be
@@ -83,6 +85,9 @@ _FALLBACK_SWATCHES: tuple[str, ...] = (
     "#12a594", "#30a46c", "#46a758", "#ffe629", "#ffc53d",
     "#f76b15", "#ad7f58", "#8d8d8d",
 )
+
+
+_HEX = re.compile(r"#[0-9a-fA-F]+")
 
 
 def hex_or_empty(value: Any, *, owner: str = "ColorPicker") -> str:
@@ -125,7 +130,24 @@ def normalise_to_hex_js(field: str) -> str:
 
 
 class ColorPicker(ValueCommands, FocusCommands, Component):
-    """Render a color field with a swatch selection panel."""
+    """A color field: type a hex color, or pick one of the theme's named colors from a palette.
+
+    Args:
+        value: The picked color, a hex string such as ``"#2f5fd0"``, or ``""``
+            for none; bind it to a state field to read it back.
+        name: The field name the color is sent under in a form. Without it,
+            the name of the state field bound to ``value``.
+        placeholder: The hint shown in the empty field; ``"#rrggbb"`` by
+            default.
+        clearable: Shows a button that empties the field while it holds a
+            color; on by default, ``False`` for a color that may never be
+            empty.
+        required: Marks the field as one that must be filled; screen readers
+            announce it, and checking it is left to your server code.
+        color: The theme color of the field's focus ring and of the ring around
+            the picked swatch, such as ``"primary"``; the picked color itself
+            is ``value``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = COLOR_PICKER_THEME
     THEME_KEY: ClassVar[str] = "color_picker"
@@ -168,9 +190,9 @@ class ColorPicker(ValueCommands, FocusCommands, Component):
         required: bool | None = None,
         color: str | None = None,
         size: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
-        on_focus: Callable[..., Any] | str | None = None,
-        on_blur: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_focus: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_blur: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         reject_attribute_component(placeholder, owner="ColorPicker", prop="placeholder")
@@ -294,8 +316,11 @@ class ColorPicker(ValueCommands, FocusCommands, Component):
                 # class sets the resting grey, and a ``background``
                 # shorthand would erase it even when empty. Here, absent
                 # value = no inline style = the grey shows.
-                "bz-attr:style": f"{val} ? 'background-color:' + {val} : ''",
-                **({"style": f"background-color:{initial}"} if initial else {}),
+                # Only a colour reaches ``style``: a stored text could carry
+                # other declarations.
+                "bz-attr:style": f"/^#[0-9a-f]+$/i.test({val}) ? 'background-color:' + {val} : ''",
+                **({"style": f"background-color:{initial}"}
+                   if _HEX.fullmatch(initial) else {}),
             },
             children=(),
         )

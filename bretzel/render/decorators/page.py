@@ -71,7 +71,7 @@ def page(
     methods: tuple[str, ...] = ("GET",),
     paper: Paper | None = None,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-    """Mark ``fn`` as the handler for ``GET path`` (or other methods).
+    """Give a function an address: it draws the page shown there.
 
     Free decorator — imported from ``bretzel``, needs no app instance.
     It only MARKS the function (stamps ``_bz_page``) ; the app picks it

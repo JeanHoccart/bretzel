@@ -273,7 +273,7 @@ def reactive_prop(
     names_field: bool = False,
     sends_itself: bool = True,
 ) -> Any:
-    """Declare a reactive prop on a :class:`Component` subclass.
+    """Declare a parameter of your own component, one that can follow a state.
 
     Pass ``emit_attr=False`` for cosmetic props consumed only by the
     component's class composition (variant / size / color / weight …)

@@ -17,6 +17,7 @@ Combobox mounts it as a method).
 from __future__ import annotations
 
 import re
+from enum import Enum
 from typing import Any
 
 from bretzel.components.base import (
@@ -30,6 +31,7 @@ from bretzel.components.primitives.icon import Icon
 from bretzel.core.tree import Element, Node
 from bretzel.core.tree import TextNode as TextNode
 from bretzel.render import text
+from bretzel.state.types import wire_text
 
 
 def badge_pill_classes(
@@ -106,16 +108,16 @@ def normalise_option(opt: Any) -> tuple[Any, Any, bool]:
     pickers — an ``options=`` that works on one and not on the other
     would be incomprehensible.
     """
+    value = label = opt  # a plain scalar: its value is its label
+    disabled = False
     if isinstance(opt, dict):
-        return (
-            opt.get("value", opt.get("label", "")),
-            opt.get("label", opt.get("value", "")),
-            bool(opt.get("disabled", False)),
-        )
-    if isinstance(opt, tuple) and len(opt) >= 2:
-        return opt[0], opt[1], False
-    # Plain scalar (string / int) — value == label.
-    return opt, opt, False
+        value = opt.get("value", opt.get("label", ""))
+        label = opt.get("label", value)
+        disabled = bool(opt.get("disabled", False))
+    elif isinstance(opt, tuple) and len(opt) >= 2:
+        value, label = opt[0], opt[1]
+    # An ``Enum`` member reads as its value.
+    return value, wire_text(label) if isinstance(label, Enum) else label, disabled
 
 
 def option_classes(component: Component, *, is_multi: bool) -> str:

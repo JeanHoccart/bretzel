@@ -112,6 +112,8 @@ class _BufferedBody:
     spool: IO[bytes]
     size: int
     too_large: bool = False
+    #: The client left before the last byte: a piece, never parsed.
+    cut: bool = False
 
     def read_all(self) -> bytes:
         self.spool.seek(0)
@@ -400,6 +402,8 @@ async def _collect_form(
         # The body is truncated: nothing to parse, and the caller
         # answers 413.
         return {}, _replay_receive(buffered), _TOO_LARGE, buffered
+    if buffered.cut:
+        return {}, _gone, "the request was cut before its end.", buffered
     replay = _replay_receive(buffered, receive)
     if not buffered.size:
         return {}, replay, None, buffered
@@ -510,7 +514,9 @@ async def _buffer_body(receive: Receive) -> _BufferedBody:
     while True:
         msg = await receive()
         if msg["type"] != "http.request":
-            break
+            # The client left before the end: what was read is a PIECE of
+            # the body, and an action run on it would save a cut text.
+            return _BufferedBody(spool=spool, size=size, cut=True)
         chunk = msg.get("body", b"")
         if size + len(chunk) > _MAX_BODY_BYTES:
             _log.warning(
@@ -522,6 +528,12 @@ async def _buffer_body(receive: Receive) -> _BufferedBody:
         if not msg.get("more_body", False):
             break
     return _BufferedBody(spool=spool, size=size)
+
+
+async def _gone() -> Message:
+    """The ``receive`` of a client that left: a route reading the body
+    itself learns it, instead of taking a piece for the whole."""
+    return {"type": "http.disconnect"}
 
 
 def _replay_receive(buffered: _BufferedBody, after: Receive | None = None) -> Receive:

@@ -14,7 +14,7 @@ def logo() -> None:
                 'aria-hidden="true"><path d="M8 28c0-10 6-18 12-18s12 8 12 18"/>'
                 '<path d="M14 28c0-6 3-11 6-11s6 5 6 11"/>'
                 '<circle cx="20" cy="30" r="3" fill="currentColor"/></svg>',
-                classes="text-primary")
+                classes="bz-c-primary text-(--bz-text)")
         with ui.vstack(gap="none"):
             ui.text("Northwind", weight="bold", size="lg")
             ui.text("Billing, done.", size="sm", color="muted")

@@ -22,11 +22,15 @@ from typing import TYPE_CHECKING, Any
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, Response, StreamingResponse
 
-from bretzel.core.base_path import with_base
 from bretzel.render.pipeline import _resolve_layout_chain, render_page
 from bretzel.runtime.protocol import outlet_id_for
 from bretzel.server.errors import BretzelError
-from bretzel.server.navigation import PageRedirectError, redirect_response
+from bretzel.server.navigation import (
+    PageRedirectError,
+    header_address,
+    redirect_response,
+)
+from bretzel.server.routing.errors import carry_headers
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -147,7 +151,7 @@ def _register_one(
             # outlet kept the old shell around it: the browser loads the
             # page itself instead.
             response = Response(status_code=200)
-            response.headers["HX-Redirect"] = with_base(request.url.path + (
+            response.headers["HX-Redirect"] = header_address(request.url.path + (
                 f"?{request.url.query}" if request.url.query else ""
             ))
             response.headers.append("Vary", "HX-Request, HX-Target")
@@ -167,12 +171,8 @@ def _register_one(
         else:
             response = HTMLResponse(content=result.body, status_code=result.status_code)
         # Push pipeline-emitted headers (e.g. ``HX-Trigger`` carrying
-        # the new title on a partial nav) onto the response. We skip
-        # the entity headers Starlette controls.
-        for name, value in result.headers.items():
-            if name.lower() in ("content-length", "content-type"):
-                continue
-            response.headers[name] = value
+        # the new title on a partial nav) onto the response.
+        carry_headers(response, result.headers)
         # The same URL answers a whole document or an outlet fragment,
         # depending on two request headers. Without ``Vary`` the browser
         # files the fragment under the page's URL, and Back or a restored
@@ -187,7 +187,9 @@ def _register_one(
         fastapi.add_api_route(
             meta.path,
             _handler,
-            methods=[method],
+            # A page that answers GET answers HEAD: link checkers, monitors
+            # and crawlers ask HEAD first, and FastAPI does not add it.
+            methods=[method, "HEAD"] if method == "GET" else [method],
             response_class=HTMLResponse,
             include_in_schema=False,
             name=page_fn.__qualname__,

@@ -10,8 +10,8 @@ Slots :
 - ``root``     : ``relative w-full`` wrapper anchoring the suggestions
 - ``trigger``  : the bordered field holding the tags and the text input
 - ``tags_row`` : the wrapping row of tags + input
-- ``tag``      : what a tag adds to the badge: the invalid and the
-                 selected (Backspace) states
+- ``tag``      : what a tag adds to the badge: the selected
+                 (Backspace) state
 - ``input``    : the ``<input type="text">`` one types in
 - ``panel``    : the suggestions, anchored under the field
 - ``option``   : one suggestion
@@ -46,12 +46,12 @@ TAGS_INPUT_THEME: dict[str, Any] = {
         # the flow and clipped, so the browser still tells where it wraps.
         "summary": "flex-1 min-w-0 truncate",
         "tags_row_folded": "absolute inset-x-0 h-0",
-        # Added to the badge's classes. Invalid: the error colours, the
-        # reason in the tag's tooltip. Selected: the first Backspace on an
-        # empty field selects the last tag, the second removes it.
+        # Added to the badge's classes. Invalid: the tag takes the error's
+        # bridge (``tags_input.py``), the reason in its tooltip. Selected:
+        # the first Backspace on an empty field selects the last tag, the
+        # second removes it.
         "tag": (
             "max-w-full cursor-default "
-            "aria-invalid:bg-error-wash aria-invalid:text-error "
             "data-[selected=true]:ring-2 data-[selected=true]:ring-inset "
             "data-[selected=true]:ring-(--bz-focus)"
         ),

@@ -19,6 +19,7 @@ illisible ni un hôte injoignable.
 
 from __future__ import annotations
 
+import http.client
 import io
 import urllib.error
 import urllib.request
@@ -69,7 +70,7 @@ def test_an_unreachable_provider_refuses_cleanly(
         urllib.request, "urlopen", raising(urllib.error.URLError("nom inconnu"))
     )
 
-    with pytest.raises(OAuthError, match="injoignable"):
+    with pytest.raises(OAuthError, match="unreachable"):
         _http_json(URL)
 
 
@@ -91,3 +92,23 @@ def test_a_form_encoded_answer_is_still_read(monkeypatch: pytest.MonkeyPatch) ->
     )
 
     assert _http_json(URL, data={"code": "x"})["access_token"] == "at-1"
+
+
+@pytest.mark.parametrize("failure", [
+    TimeoutError("The read operation timed out"),
+    ConnectionResetError("reset by peer"),
+    http.client.IncompleteRead(b"{"),
+    http.client.BadStatusLine(""),
+], ids=lambda exc: type(exc).__name__)
+def test_a_provider_that_breaks_off_refuses_cleanly(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception,
+) -> None:
+    """``urlopen`` wraps a failure to CONNECT in ``URLError``; one that comes
+    while the answer is read goes out bare."""
+    class Broken(io.BytesIO):
+        def read(self, *args: object) -> bytes:
+            raise failure
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: Broken())
+    with pytest.raises(OAuthError, match="unreachable"):
+        _http_json(URL)

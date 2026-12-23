@@ -29,8 +29,19 @@ STYLED_SETS = frozenset({"ph", "tabler"})
 
 
 class Icon(Component):
-    """Inline icon. ``name`` accepts ``"save"`` (resolved against the
-    theme's default set) or ``"lucide:save"`` (explicit set)."""
+    """An icon from the Iconify sets, sized and colored like the text around it.
+
+    Args:
+        name: The icon's name in the default set, such as ``"save"``, or
+            ``"set:name"`` for another set (``"mdi:home"``); a ``ClientState``
+            field changes it live.
+        color: A color of the theme, such as ``primary`` or ``error``; the
+            default, ``current``, takes the color of the text around it.
+        set: The Iconify set for names without a prefix, such as ``"tabler"``
+            or ``"phosphor"``; ``lucide`` by default.
+        icon_style: The style suffix of a Phosphor or Tabler icon, such as
+            ``"bold"`` or ``"fill"``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = ICON_THEME
     THEME_KEY: ClassVar[str] = "icon"

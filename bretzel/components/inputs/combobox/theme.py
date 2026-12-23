@@ -180,9 +180,9 @@ COMBOBOX_THEME: dict[str, Any] = {
         # doesn't compete visually with Select all ; error tint on
         # hover so the destructive intent is clear before clicking.
         "footer_btn_muted": (
-            "inline-flex items-center px-2 py-1 rounded-selector "
+            "bz-c-error inline-flex items-center px-2 py-1 rounded-selector "
             "font-medium text-muted "
-            "hover:bg-error-wash hover:text-error "
+            "hover:bg-error-wash hover:text-(--bz-text) "
             "cursor-pointer outline-none focus-visible:ring-2 "
             "focus-visible:ring-error-ring"
         ),

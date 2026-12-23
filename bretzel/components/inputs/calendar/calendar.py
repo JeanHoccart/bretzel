@@ -79,7 +79,7 @@ from bretzel.components.base.field_wiring import relocate_handlers
 from bretzel.components.base.overlay_wiring import anchored_dismiss_init
 from bretzel.components.base.scope_wiring import bool_attr, server_sync_marker
 from bretzel.components.base.theme_values import theme_context
-from bretzel.components.inputs._wiring import date_to_iso
+from bretzel.components.inputs._wiring import date_to_iso, month_to_ym
 from bretzel.components.inputs.calendar.theme import CALENDAR_THEME
 from bretzel.core.escape import escape_html, escape_js
 from bretzel.core.tree import Element, HtmlNode, Node
@@ -264,7 +264,41 @@ _VALID_MODES = ("picker", "range", "week", "month")
 
 
 class Calendar(ValueCommands, Component):
-    """Month-grid date picker, single or range. Web Component-backed."""
+    """A calendar shown in the page, to pick a day, a range of days, a week or a month.
+
+    Args:
+        value: The picked date (a ``date`` or an ISO string such as
+            ``"2026-12-24"``), a ``(start, end)`` pair in ``"range"`` mode or a
+            ``"YYYY-MM"`` string in ``"month"`` mode; bind it to a state field
+            to read it back.
+        mode: What one picks: ``"picker"`` a day (the default), ``"range"`` a
+            start and an end, ``"week"`` a whole week, given as its first day,
+            or ``"month"`` a month from a grid of twelve.
+        min: The earliest date one can pick, a ``date`` or an ISO string; the
+            days before it are greyed out.
+        max: The latest date one can pick, a ``date`` or an ISO string; the
+            days after it are greyed out.
+        disabled_dates: Days that cannot be picked, as a list of dates; they
+            are greyed out.
+        marks: Days marked with a small dot: a list of dates, or a dict of date
+            to count, the count being read out by screen readers.
+        month: The month shown, as a ``date`` or ISO string of any day in it;
+            bound to a state field, it follows the arrows and menus. Without
+            it, the month of ``value``, else the current month.
+        week_start: The first day of the week: ``0`` for Sunday, ``1`` for
+            Monday (the default), up to ``6`` for Saturday.
+        weekday_names: Seven short day names, Sunday first, in place of the
+            ones the browser writes in the page's language.
+        month_names: Twelve month names, January first, in place of the ones
+            the browser writes in the page's language.
+        required: Marks the date as required in the form data; nothing checks
+            it in the browser, so check it in your server code.
+        name: The field name the date is sent under in a form. Without it, the
+            name of the state field bound to ``value``.
+        on_month_change: What runs when the shown month changes, by the arrows
+            or the month and year menus: a Python function on the server, a
+            client action in the browser, or a list of them.
+    """
 
     THEME: ClassVar[dict[str, Any]] = CALENDAR_THEME
     THEME_KEY: ClassVar[str] = "calendar"
@@ -335,10 +369,10 @@ class Calendar(ValueCommands, Component):
         disabled: bool | None = None,
         required: bool | None = None,
         name: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
-        on_month_change: Callable[..., Any] | str | None = None,
-        on_focus: Callable[..., Any] | str | None = None,
-        on_blur: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_month_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_focus: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_blur: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # ``None`` when the caller said nothing — and most certainly
@@ -380,7 +414,8 @@ class Calendar(ValueCommands, Component):
 
     def set(self, value: Any) -> str:
         if isinstance(value, _dt.date):
-            value = value.isoformat()
+            is_month = self._reactive_values.get("mode") == "month"
+            value = month_to_ym(value, owner="Calendar") if is_month else value.isoformat()
         elif isinstance(value, (list, tuple)):
             value = [
                 v.isoformat() if isinstance(v, _dt.date) else v
@@ -511,7 +546,9 @@ class Calendar(ValueCommands, Component):
                 seed = seed[0] if seed else None
             if isinstance(seed, str) and seed:
                 try:
-                    seed = _dt.date.fromisoformat(seed)
+                    # ``month`` mode's value is ``"YYYY-MM"``.
+                    seed = _dt.date.fromisoformat(
+                        f"{seed}-01" if len(seed) == 7 else seed)
                 except ValueError:
                     seed = None
             seed = seed if isinstance(seed, _dt.date) else None
@@ -532,15 +569,7 @@ class Calendar(ValueCommands, Component):
                 initial_value_attr = ""
             initial_picker = ""
         elif mode == "month":
-            # Value in ``"YYYY-MM"``. A ``date`` is accepted and
-            # TRUNCATED — the developer who passes ``date(2026, 8, 14)``
-            # visibly wants "August 2026", and refusing would cost them
-            # a ``.strftime`` for nothing. The string, on the other hand,
-            # passes as is: it is the canonical form.
-            if isinstance(raw_value, _dt.date):
-                initial_picker = f"{raw_value.year:04d}-{raw_value.month:02d}"
-            else:
-                initial_picker = str(raw_value or "")[:7]
+            initial_picker = month_to_ym(raw_value, owner="Calendar")
             initial_value_attr = initial_picker
             initial_range_start = ""
             initial_range_end = ""

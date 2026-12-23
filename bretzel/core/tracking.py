@@ -48,6 +48,12 @@ class Reads:
     state tracking: who is asking, their screen, a token signed for them
     (:meth:`DependencyTracker.note_session`). A table cell that read it is
     kept for its session only (``render/row_memo.py``).
+    ``keyed`` — a state was obtained under a ``key=``: ``fields`` names the
+    class alone, so what was read cannot be compared again.
+    ``in_place`` — a value read can change with no write to its field (a
+    list, a dict): nothing will say it moved. A ``@computed`` made from it
+    is not kept outside a render (``state/fields/computed.py``).
+
     ``sites`` — kept only when asked (``debug``): for each field read,
     the first line of app code that read it; under ``(cls, None)``, where
     the class was first obtained or read whole. It is what a diagnostic
@@ -55,12 +61,14 @@ class Reads:
     production.
     """
 
-    __slots__ = ("fields", "owner", "session", "sites", "whole")
+    __slots__ = ("fields", "in_place", "keyed", "owner", "session", "sites", "whole")
 
     def __init__(self, owner: object = None, *, sites: bool = False) -> None:
         self.fields: dict[type, set[str]] = {}
         self.whole: set[type] = set()
         self.session = False
+        self.keyed = False
+        self.in_place = False
         self.owner = owner
         self.sites: dict[tuple[type, str | None], str] | None = {} if sites else None
 
@@ -151,7 +159,7 @@ class DependencyTracker:
             observers = fields[key] = set()
         observers.add(observer)
 
-    def note_obtained(self, state_cls: type) -> None:
+    def note_obtained(self, state_cls: type, key: str = "default") -> None:
         """Record that ``state_cls`` was obtained inside a :meth:`recording`
         block. Called by ``MyState()`` itself, so a zone follows every
         state it reaches, directly or through any helper — by the fields
@@ -159,6 +167,7 @@ class DependencyTracker:
         reads = self._reads.get()
         if reads is not None:
             reads.fields.setdefault(state_cls, set())
+            reads.keyed |= key != "default"
             reads.note_site((state_cls, None))
 
     def note_whole(self, state_cls: type) -> None:
@@ -171,6 +180,13 @@ class DependencyTracker:
             # Over where the class was obtained: the bulk read is what
             # made every field count.
             reads.note_site((state_cls, None), over=True)
+
+    def note_in_place(self) -> None:
+        """Record that a value read can change in place
+        (:attr:`Reads.in_place`)."""
+        reads = self._reads.get()
+        if reads is not None:
+            reads.in_place = True
 
     def note_session(self) -> None:
         """Record that the block read something of its session the state
@@ -194,6 +210,8 @@ class DependencyTracker:
                 mine |= names
         reads.whole |= recorded.whole
         reads.session |= recorded.session
+        reads.keyed |= recorded.keyed
+        reads.in_place |= recorded.in_place
         if reads.sites is not None and recorded.sites:
             for read, site in recorded.sites.items():
                 reads.sites.setdefault(read, site)

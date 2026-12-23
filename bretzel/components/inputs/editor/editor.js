@@ -97,6 +97,8 @@
         },
       },
       marks: {
+        // The mark holds the app's own address, as the Markdown does; the
+        // DOM holds the one the browser follows, opens in a tab or copies.
         link: {
           attrs: { href: {}, title: { default: null } },
           inclusive: false,
@@ -105,11 +107,11 @@
             getAttrs: function (dom) {
               const href = dom.getAttribute("href");
               if (!href || unsafe(href)) return false;
-              return { href: href, title: dom.getAttribute("title") };
+              return { href: $bz._withoutBase(href), title: dom.getAttribute("title") };
             },
           }],
           toDOM: function (mark) {
-            return ["a", { href: mark.attrs.href, title: mark.attrs.title,
+            return ["a", { href: $bz._withBase(mark.attrs.href), title: mark.attrs.title,
               rel: "noopener noreferrer nofollow", target: "_blank" }, 0];
           },
         },

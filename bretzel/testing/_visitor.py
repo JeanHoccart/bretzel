@@ -9,17 +9,26 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import uuid
 from collections import deque
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 
 from bretzel.runtime.protocol import (
+    BZ_ATTR_PREFIX,
     BZ_ID_ATTR,
     DATA_SUBSCRIBE_STATE,
     HEADER_PAGE_ID,
     ROUTE_SSE,
     SSE_EVENT_STATE_DIRTY,
+)
+from bretzel.testing._client import (
+    BOUND_DISABLED,
+    STORE_PATH,
+    evaluate,
+    scope_number,
+    written_path,
 )
 from bretzel.testing._dom import (
     Element,
@@ -72,6 +81,10 @@ _HX_LOCATION = "HX-Location"
 _HX_REFRESH = "HX-Refresh"
 _HX_PUSH_URLS = ("HX-Push-Url", "HX-Replace-Url")
 _TEXT_SHOWN = 2_000
+#: What a pagination's buttons run (``components/navigation/pagination``).
+_GO_TO_PAGE = re.compile(r"setActive\((?:current\(\) ([+-] 1)|range\(\)\[\d+\])\)")
+#: How a list that takes several values writes its hidden field.
+_JSON_CARRIER = "JSON.stringify("
 
 
 class _Server:
@@ -86,7 +99,9 @@ class _Server:
                 "bretzel.testing.Visitor runs on Starlette's TestClient, which "
                 "needs httpx: pip install 'bretzel[testing]'"
             ) from exc
-        self.client = TestClient(app)
+        # A ``Secure`` cookie only travels over https.
+        scheme = "https" if app.config.secure_cookies else "http"
+        self.client = TestClient(app, base_url=f"{scheme}://testserver")
         self.visitors = 0
 
     @classmethod
@@ -209,12 +224,17 @@ class Visitor:
         self._press(el, name)
 
     def fill(self, label: str, text: str, *, within: str | None = None) -> None:
-        """Type ``text`` into the field labelled ``label`` (or with that placeholder)."""
+        """Type ``text`` into the field labelled ``label`` (or with that placeholder).
+
+        What the browser does not let in stays out: the text stops at the
+        field's ``maxlength``, a number is brought back between its bounds.
+        """
         page = self._current(catch_up=True)
         field = locate(FILL, page.doc, label, within=within, where=page.path)
         self._refuse_disabled(field, label)
         if "readonly" in field.attrs:
             raise VisitorError(f"The field {label!r} is read-only.")
+        text = _as_the_field_takes_it(field, text)
         if field.tag == "textarea" or field.attrs.get("contenteditable") is not None:
             field.set_children([Text(text)])
         else:
@@ -229,14 +249,18 @@ class Visitor:
         self._toggle(box, checked, label)
 
     def select(self, label: str, option: str, *, within: str | None = None) -> None:
-        """Choose ``option`` (its visible text) in the list labelled ``label``."""
+        """Choose ``option`` (its visible text) in the list labelled ``label``.
+
+        In a list that takes several, it is added to those already chosen.
+        """
         page = self._current(catch_up=True)
         chooser = locate(SELECT, page.doc, label, within=within, where=page.path)
         self._refuse_disabled(chooser, label)
         if chooser.tag == "select":
             picked, _ = option_of(chooser, option)
-            for other in select(chooser, "option"):
-                other.attrs.pop("selected", None)
+            if "multiple" not in chooser.attrs:
+                for other in select(chooser, "option"):
+                    other.attrs.pop("selected", None)
             picked.attrs["selected"] = ""
             self._changed(chooser, None, ("input", "change"), f"Choosing in {label!r}")
             return
@@ -245,6 +269,12 @@ class Visitor:
         if picked.tag == "input":
             self._toggle(picked, True, option)
             return
+        carrier = self._carrier(chooser)
+        if carrier is not None and carrier.attrs.get(BZ_ATTR_PREFIX + "value", "").startswith(_JSON_CARRIER):
+            chosen = json.loads(carrier.attrs.get("value") or "[]")
+            if value in map(js_string, chosen):
+                return
+            value = [*chosen, value]
         self._changed(chooser, value, ("change",), f"Choosing in {label!r}", carrier_only=True)
 
     # ── What a gesture does ─────────────────────────────────────────
@@ -283,10 +313,14 @@ class Visitor:
             return
         client = closest(el, lambda a: ON_CLICK in a.attrs)
         if client is not None:
+            if self._turn_page(client, name):
+                return
+            sent = ("; what it changes may then be sent, by the component's own code"
+                    if self._carrier(client) is not None else " and sends nothing to the server")
             raise ClientOnlyGestureError(
                 f"Clicking {name!r} only runs browser code "
-                f"({ON_CLICK}={_short(client.attrs[ON_CLICK])}) and sends nothing to "
-                f"the server. The visitor runs no JavaScript: check this gesture in a "
+                f"({ON_CLICK}={_short(client.attrs[ON_CLICK])}){sent}. "
+                f"The visitor runs no JavaScript: check this gesture in a "
                 f"browser (bretzel probe)."
             )
         other = sorted({e for a in el.ancestors() if "hx-post" in a.attrs for e, _ in trigger_events(a)})
@@ -300,6 +334,21 @@ class Visitor:
             f"Clicking {name!r} does nothing: it has no server action, no link, no "
             f"form to submit and no client handler ({el.describe()})."
         )
+
+    def _turn_page(self, button: Element, name: str) -> bool:
+        """Play a pagination's button; ``False`` when ``button`` is not one."""
+        m = _GO_TO_PAGE.fullmatch(button.attrs[ON_CLICK])
+        carrier = self._carrier(button) if m else None
+        if m is None or carrier is None:
+            return False
+        shown = normalise(visible_text(button))
+        now = int(carrier.attrs.get("value") or 1)
+        target = now + int(m[1].replace(" ", "")) if m[1] else int(shown) if shown.isdigit() else 0
+        if not 1 <= target <= (scope_number(button, "_total") or 1):
+            raise VisitorError(f"{name!r} is disabled: a person cannot use it.")
+        if target != now:
+            self._changed(button, target, ("change",), f"Clicking {name!r}", carrier_only=True)
+        return True
 
     def _toggle(self, box: Element, want: bool, name: str) -> None:
         page = self._current()
@@ -342,6 +391,9 @@ class Visitor:
         carrier = None if (path or control in posters) else self._carrier(control)
         if carrier is not None and value is not None:
             carrier.attrs["value"] = js_string(value)
+            path = written_path(carrier)
+            if path is not None:
+                page.store[path] = value
             if "hx-post" in carrier.attrs and not own_value_waits(carrier):
                 posters = [carrier]
             posters += [p for p in self._listeners(control, ("change",)) if p not in posters]
@@ -411,11 +463,23 @@ class Visitor:
         keep = boosted is not None and boosted.attrs["hx-boost"] == "true" and "download" not in link.attrs
         self._navigate(target.path + (f"?{target.query}" if target.query else ""), keep=keep)
 
-    @staticmethod
-    def _refuse_disabled(el: Element, name: str) -> None:
-        if any("disabled" in a.attrs and a.tag in ("button", "input", "select", "textarea", "fieldset")
-               for a in el.ancestors()):
-            raise VisitorError(f"{name!r} is disabled: a person cannot use it.")
+    def _refuse_disabled(self, el: Element, name: str) -> None:
+        for a in el.ancestors():
+            if a.tag not in ("button", "input", "select", "textarea", "fieldset"):
+                continue
+            disabled = "disabled" in a.attrs
+            bound = a.attrs.get(BOUND_DISABLED, "")
+            if STORE_PATH.search(bound):  # bound to a ClientState: the browser decides
+                try:
+                    disabled = bool(evaluate(bound, self._current().store))
+                except ValueError:
+                    raise ClientOnlyGestureError(
+                        f"Whether {name!r} is disabled is computed in the browser "
+                        f"({_short(bound)}), by code the visitor does not run: check "
+                        f"this gesture in a browser (bretzel probe)."
+                    ) from None
+            if disabled:
+                raise VisitorError(f"{name!r} is disabled: a person cannot use it.")
 
     # ── The wire ────────────────────────────────────────────────────
     def _post_all(self, posters: list[Element], event_target: Element) -> None:
@@ -495,11 +559,12 @@ class Visitor:
             return
         assert self._server is not None
         portal = self._server.client.portal
+        base = self._server.client.base_url
         cookie = "; ".join(f"{name}={value}" for name, value in self._cookies.items())
         scope = {
-            "type": "http", "http_version": "1.1", "method": "GET", "scheme": "http",
+            "type": "http", "http_version": "1.1", "method": "GET", "scheme": base.scheme,
             "path": ROUTE_SSE, "raw_path": ROUTE_SSE.encode(), "root_path": "",
-            "query_string": b"", "server": ("testserver", 80), "client": ("testclient", 50000),
+            "query_string": b"", "server": (base.host, 443 if base.scheme == "https" else 80), "client": ("testclient", 50000),
             "headers": [(b"host", b"testserver"), (b"accept", b"text/event-stream"),
                         (b"cookie", cookie.encode("latin-1"))],
             "extensions": {}, "state": dict(getattr(self._server.client, "app_state", {}) or {}),
@@ -566,6 +631,22 @@ async def _let_run() -> None:
     """A few turns of the app's loop: a signal already queued reaches the stream."""
     for _ in range(5):
         await asyncio.sleep(0)
+
+
+def _as_the_field_takes_it(field: Element, text: str) -> str:
+    """``text`` once typed: cut at ``maxlength``, a number between the
+    ``min`` and the ``max`` of its ``ui.number_input``."""
+    if field.attrs.get("maxlength", "").isdigit():
+        text = text[:int(field.attrs["maxlength"])]
+    low, high = scope_number(field, "_min"), scope_number(field, "_max")
+    if low is None and high is None:
+        return text
+    try:
+        typed = float(text)
+    except ValueError:
+        return text
+    kept = min(max(typed, typed if low is None else low), typed if high is None else high)
+    return text if kept == typed else js_string(kept)
 
 
 def _excerpt(text: str) -> str:

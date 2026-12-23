@@ -11,13 +11,16 @@ Internally :
   instance, registered with the :class:`~bretzel.core.tracking.DependencyTracker`,
   and the function is run inside an ``observing`` scope so all field
   accesses become this computed's dependencies.
-- The result is cached on a per-instance ``id`` map. A weakref finalizer
-  pops the entry when the host instance is garbage-collected, so the
-  framework keeps no zombie state.
+- The result is cached on a per-instance ``id`` map — one value for the
+  renders, where fields read as bindings, one for everything else. A
+  weakref finalizer pops the entry when the host instance is
+  garbage-collected, so the framework keeps no zombie state.
 - When any dependency notifies a change, the bound observer is
-  invalidated, which flips a dirty flag AND propagates a notification on
+  invalidated, which drops the cache AND propagates a notification on
   ``(instance, computed_name)`` so any *downstream* observer (a renderer,
   an outer computed) re-runs too.
+- What no notification would invalidate is computed at each read
+  (:meth:`ComputedProperty._keeps`).
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ from collections.abc import Callable
 from typing import Any
 
 from bretzel.core.tracking import TRACKER, Reads
+from bretzel.state.fields.descriptor import _CHECKING, _RENDERING
 
 
 class ComputedProperty:
@@ -35,18 +39,16 @@ class ComputedProperty:
     # ``__doc__`` cannot live in __slots__ — it shadows the class-level
     # docstring slot. We allow ``__dict__`` so users can still introspect
     # the wrapped function's docstring on the descriptor.
-    __slots__ = ("__dict__", "_cache", "_dirty", "_finalized", "_reads", "fn", "name")
+    __slots__ = ("__dict__", "_cache", "_finalized", "fn", "name")
 
     def __init__(self, fn: Callable[[Any], Any]) -> None:
         self.fn = fn
         self.name = ""
-        # ``id(instance)`` → cached value / dirty flag / "we already
-        # registered the GC finalizer" marker.
-        self._cache: dict[int, Any] = {}
-        self._dirty: dict[int, bool] = {}
+        #: ``id(instance)`` → rendering or not → the value, and what it was
+        #: computed from.
+        self._cache: dict[int, dict[bool, tuple[Any, Reads]]] = {}
+        #: The instances whose GC finalizer is registered.
         self._finalized: set[int] = set()
-        #: ``id(instance)`` → what the cached value was computed from.
-        self._reads: dict[int, Reads] = {}
         self.__doc__ = getattr(fn, "__doc__", None)
 
     # ── Descriptor protocol ─────────────────────────────────────────────
@@ -72,11 +74,14 @@ class ComputedProperty:
             self._finalized.add(iid)
 
         # Recompute on first read or after invalidation.
-        if self._dirty.get(iid, True):
+        rendering = _RENDERING.get()
+        kept = None if _CHECKING.get() else self._cache.get(iid, {}).get(rendering)
+        if kept is None:
             with TRACKER.observing(bound), TRACKER.recording() as reads:
-                self._cache[iid] = self.fn(instance)
-            self._reads[iid] = reads
-            self._dirty[iid] = False
+                kept = (self.fn(instance), reads)
+            if self._keeps(reads, rendering):
+                self._cache.setdefault(iid, {})[rendering] = kept
+        value, reads = kept
 
         # Outside the inner observing scope : the CALLER's current observer
         # (a render scope, an outer computed, …) becomes a dependent of
@@ -84,8 +89,20 @@ class ComputedProperty:
         # follows the fields the value was computed from — replayed, since
         # from the cache they are not read again.
         TRACKER.track_access(instance, self.name)
-        TRACKER.replay(self._reads[iid])
-        return self._cache[iid]
+        TRACKER.replay(reads)
+        return value
+
+    @staticmethod
+    def _keeps(reads: Reads, rendering: bool) -> bool:
+        """Will a change of what was read be announced, so the value can be
+        kept until then?
+
+        Not while a write is being checked, nor after a whole read
+        (``to_dict()``), which names no field. And a list changed in place
+        (``tasks.append``) is only seen at the end of the action: kept
+        during a render, which comes after, and not in a handler.
+        """
+        return not (_CHECKING.get() or reads.whole or (reads.in_place and not rendering))
 
     def __set__(self, instance: Any, value: Any) -> None:
         raise AttributeError(
@@ -96,25 +113,21 @@ class ComputedProperty:
     # ── Invalidation ────────────────────────────────────────────────────
 
     def invalidate(self, instance: Any) -> None:
-        """Mark this computed dirty for ``instance`` and propagate.
+        """Drop what was computed for ``instance`` and propagate.
 
         Called by :class:`_BoundComputed` whenever a tracked dependency
         notifies a change. We :
 
-        1. Drop the cache and flip the dirty flag.
+        1. Drop the cache.
         2. Issue ``notify_change(instance, name)`` so anything observing
            the computed value itself re-runs.
         """
-        iid = id(instance)
-        self._cache.pop(iid, None)
-        self._dirty[iid] = True
+        self._cache.pop(id(instance), None)
         TRACKER.notify_change(instance, self.name)
 
     def _cleanup(self, iid: int) -> None:
         """Drop all per-instance bookkeeping. Called by the weakref finalizer."""
         self._cache.pop(iid, None)
-        self._dirty.pop(iid, None)
-        self._reads.pop(iid, None)
         self._finalized.discard(iid)
 
     def __repr__(self) -> str:

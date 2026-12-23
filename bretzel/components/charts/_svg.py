@@ -33,6 +33,8 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Callable, Iterable
+from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 from typing import Any
 
 from bretzel.render import text
@@ -87,6 +89,8 @@ def format_value(
     value: float,
     fmt: str | Callable[[float], str] | None,
     unit: str | None = None,
+    *,
+    decimals: int | None = None,
 ) -> str:
     """Format a numeric value for axis ticks, bar labels, tooltips.
 
@@ -117,6 +121,10 @@ def format_value(
     unit). For ``fmt="currency"`` the suffix appends after the dollar
     amount — useful for cross-currency contexts where ``$ ... USD``
     avoids ambiguity.
+
+    ``decimals``: how many this axis needs to tell its ticks apart
+    (:func:`tick_decimals`). Without it, a value alone keeps two, and a
+    small one its first two significant digits (« 0.0034 », not « 0 »).
     """
     if callable(fmt):
         out: Any = fmt(value)
@@ -130,29 +138,59 @@ def format_value(
         elif absv >= 1_000:
             base = f"{value / 1_000:.1f}k".replace(".0k", "k")
         else:
-            base = _plain(value)
+            base = _plain(value, decimals)
         base = base.replace(".", text("chart.decimal"))
     elif fmt == "percent":
-        return text("number.percent", value=round(value * 100))
+        shown = _plain(value * 100, max(0, (decimals or 2) - 2))
+        return text("number.percent", value=shown.replace(".", text("chart.decimal")))
     elif fmt == "currency":
         # Both marks at once: "," then "." would turn one into the other.
         marks = {ord(","): text("chart.thousands"), ord("."): text("chart.decimal")}
-        base = text("chart.currency", value=f"{value:,.2f}".translate(marks))
+        base = text("chart.currency", value=f"{value:,.{decimals or 2}f}".translate(marks))
     else:
-        base = _plain(value).replace(".", text("chart.decimal"))
+        base = _plain(value, decimals).replace(".", text("chart.decimal"))
     return f"{base} {unit}" if unit else base
 
 
-def _plain(value: float) -> str:
+def _plain(value: float, decimals: int | None = None) -> str:
     if float(value).is_integer():
         return str(int(value))
-    return f"{value:.2f}".rstrip("0").rstrip(".")
+    if decimals is None:
+        # Past ten decimals, it is the noise of a sum of floats.
+        decimals = min(10, max(2, 1 - math.floor(math.log10(abs(value)))))
+    written = f"{value:.{decimals}f}"
+    if "." in written:
+        written = written.rstrip("0").rstrip(".")
+    return "0" if written == "-0" else written
+
+
+def tick_decimals(ticks: list[float]) -> int:
+    """The decimals an axis writes: two, or as many as its closest ticks
+    need to read as different numbers — 0.001, 0.002, 0.003."""
+    gaps = [b - a for a, b in pairwise(ticks) if b > a]
+    return max(2, _decimals_of(min(gaps))) if gaps else 2
+
+
+def tick_labels(
+    ticks: list[float],
+    fmt: str | Callable[[float], str] | None,
+    unit: str | None = None,
+) -> list[str]:
+    """What an axis writes at each tick. The margin is measured on these
+    same texts: both read them here."""
+    decimals = tick_decimals(ticks)
+    return [format_value(t, fmt, unit, decimals=decimals) for t in ticks]
+
+
+def _decimals_of(step: float) -> int:
+    """The position of a step's first digit: 3 for 0.002."""
+    return -math.floor(round(math.log10(step), 9))
 
 
 def number(value: float) -> str:
     """A number as the page writes it: its thousands grouped, its decimal
     mark — « 48 240 », « 12,4 » in French, « 48,240 », « 12.4 » in
-    English. At most two decimals, trailing zeros dropped, as
+    English. Two decimals, more under 0.1, trailing zeros dropped, as
     :func:`format_value`. The value of a ``ui.stat``."""
     whole, _, decimals = _plain(value).partition(".")
     sign, digits = ("-", whole[1:]) if whole.startswith("-") else ("", whole)
@@ -304,7 +342,39 @@ def compute_ticks(
     # Counted, not accumulated: a sum of steps drifts, and a step the
     # float cannot add never reaches the end.
     count = round((end - start) / step)
-    return [round(start + i * step, 10) for i in range(count + 1)]
+    digits = max(10, _decimals_of(step) + 1)
+    return [round(start + i * step, digits) for i in range(count + 1)]
+
+
+#: The days around the epoch where a platform may refuse a local time.
+_EARLY = 2 * 86400
+#: Past every time zone's early days: ``timestamp()`` answers everywhere.
+_SAFE = datetime(1970, 1, 5)
+
+
+def _local_epoch() -> datetime:
+    """The epoch (``1970-01-01``, 00:00 UTC) as this machine's local time."""
+    return datetime.fromtimestamp(_EARLY) - timedelta(seconds=_EARLY)
+
+
+def moment_to_x(moment: datetime) -> float:
+    """A moment as the x a time axis draws: its POSIX timestamp. Before
+    1970, where Windows refuses ``timestamp()``, the seconds are counted."""
+    if moment.tzinfo is not None:
+        return (moment - datetime(1970, 1, 1, tzinfo=UTC)).total_seconds()
+    if moment >= _SAFE:
+        return moment.timestamp()
+    epoch = _local_epoch()
+    if moment < epoch + timedelta(seconds=_EARLY):
+        return (moment - epoch).total_seconds()
+    return moment.timestamp()
+
+
+def x_to_moment(x: float) -> datetime:
+    """:func:`moment_to_x` read back, in local time."""
+    if x < _EARLY:
+        return _local_epoch() + timedelta(seconds=x)
+    return datetime.fromtimestamp(x)
 
 
 #: The steps a time axis is graduated in, in seconds: a minute, a quarter
@@ -333,15 +403,13 @@ def compute_time_ticks(domain_min: float, domain_max: float,
     ``series.to_x``). ``None`` past the last step: the caller keeps the
     numeric ticks.
     """
-    from datetime import datetime, timedelta
-
     span = domain_max - domain_min
     if span <= 0:
         return None
     step = next((s for s in _TIME_STEPS if span / s <= target_count), None)
     if step is None:
         return month_ticks(domain_min, domain_max, target_count)
-    start = datetime.fromtimestamp(domain_min)
+    start = x_to_moment(domain_min)
     if step >= 7 * 86400:
         first = (start - timedelta(days=start.weekday())).replace(
             hour=0, minute=0, second=0, microsecond=0)
@@ -353,12 +421,13 @@ def compute_time_ticks(domain_min: float, domain_max: float,
         first = midnight + timedelta(seconds=(into // step) * step)
     ticks: list[float] = []
     moment = first
-    while moment.timestamp() <= domain_max:
-        if moment.timestamp() >= domain_min:
-            ticks.append(moment.timestamp())
+    while moment_to_x(moment) <= domain_max:
+        if moment_to_x(moment) >= domain_min:
+            ticks.append(moment_to_x(moment))
         # Calendar arithmetic, not seconds: a day stays a day across a
         # change of summer time.
-        moment = moment + timedelta(seconds=step) if step < 86400 else             moment + timedelta(days=step // 86400)
+        moment += (timedelta(seconds=step) if step < 86400
+                   else timedelta(days=step // 86400))
     return ticks
 
 
@@ -367,13 +436,11 @@ def month_ticks(domain_min: float, domain_max: float,
     """Ticks on the first day of a month, every 1, 2, 3, 6 or 12 months
     — the months counted from January, so a quarterly axis reads Jan, Apr,
     Jul, Oct. ``None`` past ten years: the caller keeps the numeric ticks."""
-    from datetime import datetime
-
     months = (domain_max - domain_min) / _MONTH_SECONDS
     every = next((m for m in _MONTH_STEPS if months / m <= target_count), None)
     if every is None:
         return None
-    start = datetime.fromtimestamp(domain_min)
+    start = x_to_moment(domain_min)
     year, month = start.year, start.month
     if (start.day, start.hour, start.minute, start.second) != (1, 0, 0, 0):
         year, month = (year + 1, 1) if month == 12 else (year, month + 1)
@@ -381,8 +448,8 @@ def month_ticks(domain_min: float, domain_max: float,
         year, month = (year + 1, 1) if month == 12 else (year, month + 1)
     ticks: list[float] = []
     moment = datetime(year, month, 1)
-    while moment.timestamp() <= domain_max:
-        ticks.append(moment.timestamp())
+    while moment_to_x(moment) <= domain_max:
+        ticks.append(moment_to_x(moment))
         total = moment.month - 1 + every
         moment = datetime(moment.year + total // 12, total % 12 + 1, 1)
     return ticks or None
@@ -391,9 +458,7 @@ def month_ticks(domain_min: float, domain_max: float,
 def is_month_ticks(ticks: list[float]) -> bool:
     """Do these ticks fall on firsts of months, at least a month apart?
     Their labels then name the month, not a day."""
-    from datetime import datetime
-
-    moments = [datetime.fromtimestamp(t) for t in ticks]
+    moments = [x_to_moment(t) for t in ticks]
     return len(moments) >= 2 and all(
         (m.day, m.hour, m.minute) == (1, 0, 0) for m in moments) and (
         ticks[1] - ticks[0] >= 27 * 86400)

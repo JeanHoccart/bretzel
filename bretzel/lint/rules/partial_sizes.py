@@ -164,6 +164,23 @@ def _resized(call: ast.Call, known: dict[str, ast.Dict]) -> tuple[set[str], int]
     return set(), call.lineno
 
 
+def _apps() -> dict[pathlib.Path, list[Module]]:
+    """The corpus's app folders, each with its modules: one look at each
+    module's folders for the pass, not one per app."""
+
+    def build() -> dict[pathlib.Path, list[Module]]:
+        apps: dict[pathlib.Path, list[Module]] = {
+            m.resolved.parent: [] for m in corpus.current() if m.path.name == "main.py"
+        }
+        for module in corpus.current():
+            for folder in module.resolved.parents:
+                if folder in apps:
+                    apps[folder].append(module)
+        return apps
+
+    return corpus.derived("partial_sizes.apps", build)
+
+
 def _app_root(theme: pathlib.Path) -> pathlib.Path | None:
     """The app folder this theme belongs to, or ``None``.
 
@@ -178,11 +195,7 @@ def _app_root(theme: pathlib.Path) -> pathlib.Path | None:
     theme would have to resize everything. The broad version looks
     stricter and serves nothing.
     """
-    folders = {
-        m.path.resolve().parent
-        for m in corpus.current()
-        if m.path.name == "main.py"
-    }
+    folders = _apps()
     for parent in theme.resolve().parents:
         if parent in folders:
             return parent
@@ -203,8 +216,7 @@ def _used_in_theme(theme: pathlib.Path) -> frozenset[str]:
     def build() -> frozenset[str]:
         return frozenset(
             name
-            for m in corpus.current()
-            if root in m.path.resolve().parents
+            for m in _apps()[root]
             for node in m.nodes
             if isinstance(node, ast.Call) and (name := ui_name(node)) is not None
         )

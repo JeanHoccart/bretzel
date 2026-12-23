@@ -21,6 +21,7 @@ HERE = Path(__file__).resolve().parent          # bretzel/runtime
 PROJECT = HERE.parent.parent                    # repo root
 sys.path.insert(0, str(PROJECT))
 
+from bretzel.core.base_path import BASED_ATTRS, CSS_URL  # noqa: E402
 from bretzel.runtime._minify import minify  # noqa: E402
 from bretzel.runtime.protocol import (  # noqa: E402
     ADDRESSABLE_ID,
@@ -65,6 +66,8 @@ _TOKENS = {
     "__SCREEN_SYNC_FN__": SCREEN_SYNC_FN,
     "__ROUTE_ACTION__": ROUTE_ACTION,
     "__BASE_ATTR__": DATA_BZ_BASE,
+    "__BASED_ATTRS__": " ".join(sorted(BASED_ATTRS)),
+    "__CSS_URL__": CSS_URL.pattern,
     "__NAV_PENDING_KEY__": NAV_PENDING_KEY,
     "__TITLE_EVENT__": TITLE_EVENT,
     "__LATER_PLACE__": LATER_PLACE_ATTR,

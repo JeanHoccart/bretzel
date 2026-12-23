@@ -10,7 +10,6 @@ Save it as `app.py`, run `bretzel dev app:app`, open http://127.0.0.1:8000 and s
 import hashlib
 import hmac
 import secrets
-import sys
 
 from bretzel import Bretzel, auth, page, redirect, refreshable, ui
 from bretzel.state import PageState, field
@@ -96,7 +95,7 @@ def home() -> None:
 
 
 app = Bretzel(title="Sign in")
-app.include(sys.modules[__name__])
+app.include(__name__)  # every page and handler of this file
 ```
 
 ## Why it works
@@ -104,4 +103,4 @@ app.include(sys.modules[__name__])
 - Bretzel carries the identity: `auth.login(email)` sets a signed cookie, `auth.user_id()` reads it back, `auth.logout()` clears it. The app owns the proof: the accounts table and the password check, against a salted PBKDF2 hash compared with `hmac.compare_digest`.
 - `redirect()` called while a page renders answers a redirect: `/account` sends a stranger to `/login`. Called from a handler, it sends the browser to the new page.
 - The form sits in a `@refreshable`, so the error shows; the password is cleared before returning, so it never comes back in the page.
-- **The trap: this guards one page.** To guard many, write one `@app.middleware` that sends every non-public path to `/login` with `redirect_response(request, "/login")`, and keep the sign-in action public with `action_path(sign_in)` (both from `bretzel.server`), or the button looks dead.
+- This guards one page. To guard every page at once, see *Every page at once* in [Sign-in](/auth).

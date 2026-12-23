@@ -99,7 +99,37 @@ def normalise_to_iso_js(value_expr: str) -> str:
 
 
 class DatePicker(ValueCommands, FocusCommands, Component):
-    """Single-date input with an inline calendar popover."""
+    """A date field: type the date, or pick it from a calendar that opens below.
+
+    Args:
+        value: The picked date, a ``date`` or an ISO string such as
+            ``"2026-12-24"``; bind it to a state field to read it back.
+        placeholder: The hint shown in the empty field. Without it, the
+            pattern to type in the page's order, such as ``DD/MM/YYYY``.
+        min: The earliest date the calendar lets one pick, a ``date`` or an
+            ISO string; the days before it are greyed out.
+        max: The latest date the calendar lets one pick, a ``date`` or an ISO
+            string; the days after it are greyed out.
+        disabled_dates: Days the calendar does not let one pick, as a list of
+            dates.
+        week_start: The first day of the calendar's weeks: ``0`` for Sunday,
+            ``1`` for Monday (the default), up to ``6`` for Saturday.
+        marks: Days marked with a small dot in the calendar: a list of dates,
+            or a dict of date to count, the count being read out by screen
+            readers.
+        weekday_names: Seven short day names for the calendar, Sunday first,
+            in place of the ones the browser writes in the page's language.
+        month_names: Twelve month names for the calendar, January first, in
+            place of the ones the browser writes in the page's language.
+        required: Marks the field as one that must be filled; screen readers
+            announce it, and checking it is left to your server code.
+        clearable: Shows a button that empties the field while it holds a
+            date; on by default.
+        close_on_pick: Closes the calendar as soon as a date is picked; on by
+            default.
+        name: The field name the date is sent under in a form. Without it, the
+            name of the state field bound to ``value``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = DATE_PICKER_THEME
     THEME_KEY: ClassVar[str] = "date_picker"
@@ -155,9 +185,9 @@ class DatePicker(ValueCommands, FocusCommands, Component):
         clearable: bool = True,
         close_on_pick: bool = True,
         name: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
-        on_focus: Callable[..., Any] | str | None = None,
-        on_blur: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_focus: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_blur: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         reject_attribute_component(placeholder, owner="DatePicker", prop="placeholder")

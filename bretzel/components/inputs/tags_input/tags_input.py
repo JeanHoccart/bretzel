@@ -81,10 +81,33 @@ from bretzel.core.text import fold
 from bretzel.core.tree import Element, Node
 from bretzel.render import template, text
 from bretzel.render.texts import PLURAL_FORMS, TextsError
+from bretzel.state.scopes.client import ClientAction
+from bretzel.state.types import wire_text, wire_texts
 
 
 class TagsInput(ValueCommands, FocusCommands, Component):
-    """Free values typed as tags inside the field, helped by suggestions."""
+    """Free values typed as tags inside the field, helped by suggestions.
+
+    Args:
+        options: The known values: strings, ``(value, label)`` pairs or
+            dicts. They are suggested while typing, and a tag whose value
+            is known shows its label.
+        render: Draws each suggestion yourself: a function taking
+            ``(value, label)`` that returns a component; the tags
+            themselves stay text.
+        value: The list of values, one per tag. Given a state field, each
+            change writes into it, with no handler needed.
+        pattern: A regular expression the whole typed value must match. A
+            value that fails is still added, in red, with the reason in
+            its tooltip.
+        placeholder: The grey hint shown in the field while it holds no
+            tag.
+        name: The field name the list is sent under; without it, the name
+            of the state field given to ``value=``.
+        on_search: What runs as the user types, after a 200 ms pause: a
+            server function receives the typed text as ``query`` and can
+            send new ``options``, or a client action.
+    """
 
     THEME: ClassVar[dict[str, Any]] = TAGS_INPUT_THEME
     THEME_KEY: ClassVar[str] = "tags_input"
@@ -128,10 +151,10 @@ class TagsInput(ValueCommands, FocusCommands, Component):
         color: str | None = None,
         size: str | None = None,
         variant: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
-        on_focus: Callable[..., Any] | str | None = None,
-        on_blur: Callable[..., Any] | str | None = None,
-        on_search: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_focus: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_blur: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_search: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(
@@ -145,7 +168,7 @@ class TagsInput(ValueCommands, FocusCommands, Component):
 
     def add(self, value: str) -> str:
         """Add one tag — or several, split as a paste is (``;``, ``,``)."""
-        return self._dispatch_command("bz-add", value=str(value))
+        return self._dispatch_command("bz-add", value=wire_text(value))
 
     # ── Render ─────────────────────────────────────────────────────────
 
@@ -157,20 +180,14 @@ class TagsInput(ValueCommands, FocusCommands, Component):
 
         options_data = []
         for opt_value, opt_label, _disabled in (normalise_option(o) for o in self._options):
-            v_str, l_str = str(opt_value), str(opt_label)
+            v_str, l_str = wire_text(opt_value), str(opt_label)
             norm_label, norm_value = fold(l_str), fold(v_str)
             options_data.append({
                 "value": v_str, "label": l_str,
                 "haystack": norm_label if norm_label == norm_value
                 else f"{norm_label} {norm_value}",
             })
-        raw = self._reactive_values.get("value")
-        if raw is None or raw == "":
-            initial: list[str] = []
-        elif isinstance(raw, (list, tuple, set)):
-            initial = [str(v) for v in raw]
-        else:
-            initial = [str(raw)]
+        initial = wire_texts(self._reactive_values.get("value"))
         # The labels of the tags already there: options change with each
         # search, a tag keeps the name it was given.
         known = {o["value"]: o["label"] for o in options_data}
@@ -372,6 +389,9 @@ class TagsInput(ValueCommands, FocusCommands, Component):
             "data-bz-tip-root": "",
             "bz-attr:data-bz-tip": "_tipOf(v)",
             "bz-attr:aria-invalid": bool_attr("!_valid(v)"),
+            # The whole tag changes colour — wash, words, cross, ring — by
+            # changing BRIDGE, over the field's inherited one.
+            "bz-class": "_valid(v) ? '' : 'bz-c-error'",
             "bz-attr:data-selected": bool_attr("_selected === v"),
             "bz-on:dblclick": "_edit(v); $refs.bzinput.focus()",
         }, children=(

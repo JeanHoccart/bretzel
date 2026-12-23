@@ -20,8 +20,9 @@ from functools import partial
 import pytest
 
 from bretzel import Bretzel, layout, page, redirect, refreshable, ui
+from bretzel.components import DatatableState
 from bretzel.state import AppState, ClientState, PageState, SessionState, field, validator
-from bretzel.testing import ClientOnlyGestureError, Visitor
+from bretzel.testing import ClientOnlyGestureError, Visitor, VisitorError
 
 app = Bretzel(secret_key="v" * 32, mode="dev")
 
@@ -117,6 +118,62 @@ def settings() -> None:
     settings_echo()
 
 
+# ── What the browser holds back, and what a component sends by itself ───────
+
+
+class Order(PageState):
+    colours: list[str] = field(default_factory=list)
+    sizes: list[str] = field(default_factory=list)
+    seats: int = field(default=1)
+    code: str = field(default="")
+
+
+class Gate(ClientState):
+    name: str = field(default="")
+    kind: str = field(default="a")
+
+
+class Cities(DatatableState):
+    pass
+
+
+@refreshable
+def order_echo() -> None:
+    o = Order()
+    ui.text(f"colours={o.colours} sizes={o.sizes} seats={o.seats} code={o.code}")
+
+
+@page("/order")
+def order() -> None:
+    o = Order()
+    with ui.form_field(label="Colours"):
+        ui.select(value=o.colours, options=["red", "green", "blue"], multiple=True)
+    with ui.form_field(label="Sizes"):
+        ui.combobox(value=o.sizes, options=["S", "M"], multiple=True)
+    with ui.form_field(label="Seats"):
+        ui.number_input(value=o.seats, min=1, max=50)
+    with ui.form_field(label="Code"):
+        ui.input(value=o.code, maxlength=3)
+    order_echo()
+    with ui.form_field(label="Your name"):
+        ui.input(value=Gate().name)
+    with ui.form_field(label="Kind"):
+        ui.select(value=Gate().kind, options=[("a", "Alpha"), ("b", "Beta")])
+    ui.button("Go", on_click=add_task, disabled=Gate().name.strip() == "")
+    ui.button("Beta only", on_click=add_task, disabled=Gate().kind != "b")
+
+
+@refreshable
+def city_table() -> None:
+    ui.datatable(state=Cities, columns=[ui.column("name", label="Name")], row_key="name",
+                 rows=[{"name": f"City {n}"} for n in range(1, 61)])
+
+
+@page("/cities")
+def cities() -> None:
+    city_table()
+
+
 # ── A form with its validation ──────────────────────────────────────────────
 
 
@@ -210,7 +267,7 @@ def board() -> None:
     board_notes()
 
 
-for routable in (tasks, about, settings, signup, inside_a, inside_b, board):
+for routable in (tasks, about, settings, signup, inside_a, inside_b, board, order, cities):
     app.include(routable)
 
 
@@ -281,6 +338,78 @@ def test_a_client_state_box_rides_the_next_action() -> None:
         v.open("/settings")
         v.check("I agree")
         assert v._page is not None and v._page.store["Local.default.agreed"] is True
+
+
+def test_a_list_that_takes_several_adds_one() -> None:
+    with Visitor(app) as v:
+        v.open("/order")
+        v.select("Colours", "red")
+        v.select("Colours", "blue")
+        v.should_see("colours=['red', 'blue']")
+        v.select("Colours", "red")  # already chosen: nothing moves
+        v.should_see("colours=['red', 'blue']")
+        v.select("Sizes", "M")
+        v.should_see("sizes=['M']")
+
+
+def test_a_field_keeps_its_bounds() -> None:
+    with Visitor(app) as v:
+        v.open("/order")
+        v.fill("Seats", "999")
+        v.should_see("seats=50")
+        v.fill("Seats", "0")
+        v.should_see("seats=1 ")
+        v.fill("Seats", "7")
+        v.should_see("seats=7")
+        v.fill("Code", "ABCDEF")
+        v.should_see("code=ABC")
+        v.should_not_see("ABCD")
+
+
+def test_a_button_the_browser_disables_is_not_clicked() -> None:
+    """``disabled=`` bound to a ``ClientState``: the page is rendered
+    without ``disabled``, and the browser sets it from the value it holds."""
+    with Visitor(app) as v:
+        v.open("/order")
+        with pytest.raises(VisitorError, match="'Go' is disabled"):
+            v.click("Go")
+        v.fill("Your name", "  ")
+        with pytest.raises(VisitorError, match="'Go' is disabled"):
+            v.click("Go")
+        v.fill("Your name", "Ada")
+        v.click("Go")
+        v.should_see("Task added")
+        with pytest.raises(VisitorError, match="'Beta only' is disabled"):
+            v.click("Beta only")
+        v.select("Kind", "Beta")
+        v.click("Beta only")
+
+
+def test_a_table_turns_its_pages() -> None:
+    with Visitor(app) as v:
+        v.open("/cities")
+        v.should_see("City 1")
+        with pytest.raises(VisitorError, match="'Previous page' is disabled"):
+            v.click("Previous page")
+        v.click("Next page")
+        v.should_see("City 21")
+        v.should_not_see("City 20")
+        v.click("3")
+        v.should_see("City 60")
+        with pytest.raises(VisitorError, match="'Next page' is disabled"):
+            v.click("Next page")
+        v.click("Previous page")
+        v.should_see("City 21")
+
+
+def test_a_secure_cookie_keeps_the_session() -> None:
+    secure = Bretzel(secret_key="s" * 32, mode="dev", secure_cookies=True)
+    secure.include(tasks)
+    with Visitor(secure) as v:
+        v.open("/tasks")
+        v.fill("Title", "Buy bread")
+        v.click("Add")
+        v.should_see("Buy bread")
 
 
 def test_a_dialog_opened_in_the_browser_is_refused() -> None:

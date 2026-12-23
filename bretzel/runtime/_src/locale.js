@@ -154,6 +154,7 @@
     weekdayLongNames: function () {
       return names(this.tag()).weekdaysLong;
     },
+    digits: plainDigits,
   };
 
   /* ── $bz.dates — THE date arithmetic and the ONE reader of a typed date ──
@@ -199,45 +200,106 @@
   }
 
   /* What the person TYPED, as an ISO day — or `""` when it is empty or
-   * names no day (the field then clears). A clean ISO day passes. A
-   * numeric date (`02/07/2027`, `2.7.27`, `2-7-2027`) is read in the order
-   * of `<html lang>`: `new Date()` reads `MM/DD/YYYY` whatever the
-   * language, so in French « 02/07/2027 » would become 7 February. The
-   * order is asked of `Intl.DateTimeFormat` —
-   * the day's place before or after the month's in that language's own
-   * short date — so no table of locales; a day that does not exist
-   * (`31/02/2027`) is refused, not rolled over. Anything else is free-form
-   * (`July 19 2018`) and goes to `new Date()`. */
+   * names no day (the field then clears). A clean ISO day passes. Digits
+   * (`02/07/2027`, `2.7.27`, `05. 08. 2027`) are read back in the form the
+   * field SHOWS: the order, the separators, the digits and the calendar of
+   * the page's own `Intl` format — no table of locales, and never
+   * `new Date(text)`, which reads month first whatever the language and
+   * puts a date without a year in 2001. Else a named month (`byName`). A
+   * date without its year is this year's, as in a spreadsheet; a day that
+   * does not exist (`31/02/2027`) is refused, not rolled over. */
   function typed(text) {
-    const s = String(text || "").trim();
+    const s = plainDigits(String(text || "").trim());
     if (!s) return "";
-    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return fromIso(s) ? s : "";
-    const n = s.match(/^(\d{1,2})[\/.\- ](\d{1,2})[\/.\- ](\d{4}|\d{2})$/);
-    if (n) {
-      const parts = new Intl.DateTimeFormat(document.documentElement.lang || undefined)
-        .formatToParts(new Date(2000, 10, 22));
-      const at = function (k) { return parts.findIndex(function (p) { return p.type === k; }); };
-      const dayFirst = at("day") < at("month");
-      const d = +n[dayFirst ? 1 : 2];
-      const mo = +n[dayFirst ? 2 : 1];
-      let y = +n[3];
-      if (y < 100) y += 2000;
-      const c = new Date(y, mo - 1, d);
-      if (c.getFullYear() !== y || c.getMonth() !== mo - 1 || c.getDate() !== d) return "";
-      return iso(c);
+    const clean = /^(\d{4}-\d{2}-\d{2})(?:T.*)?$/.exec(s);
+    if (clean) {
+      const day = fromIso(clean[1]);
+      return day && iso(day) === clean[1] ? clean[1] : "";
+    }
+    const parts = format(NUMERIC).formatToParts(new Date(2000, 10, 22));
+    // What the language writes beside the numbers (« г. », a direction mark).
+    let bare = s.replace(/[\u200e\u200f\u061c]/g, "");
+    // The longest first: « г. » holds the « . » that parts the numbers.
+    parts.filter(function (p) { return p.type === "literal" || p.type === "era"; })
+      .map(function (p) { return p.value.replace(/[\u200e\u200f\u061c]/g, "").trim(); })
+      .filter(Boolean).sort(function (a, b) { return b.length - a.length; })
+      .forEach(function (word) { bare = bare.split(word).join("/"); });
+    if (/^[\d\s\/.,\-]+$/.test(bare)) {
+      const n = bare.match(/\d+/g) || [];
+      if (n.length < 2 || n.length > 3) return "";
+      const order = parts.map(function (p) { return p.type; })
+        .filter(function (t) { return t === "day" || t === "month" || t === "year"; });
+      const dayMonth = order.filter(function (t) { return t !== "year"; });
+      const read = n.length === 2 ? dayMonth
+        : n[0].length > 2 ? ["year", "month", "day"]
+          : n[2].length > 2 ? dayMonth.concat("year") : order;
+      const got = {};
+      read.forEach(function (t, i) { got[t] = +n[i]; });
+      if (got.year === undefined) got.year = shownYear(new Date());
+      else if (got.year < 100) got.year += Math.floor(shownYear(new Date()) / 100) * 100;
+      const date = fromShown(got.year, got.month, got.day);
+      return date ? iso(date) : "";
     }
     const named = byName(s);
-    if (named) return named.day ? iso(named.date) : "";
-    const c = new Date(s);
-    return isNaN(c.getTime()) ? "" : iso(c);
+    return named && named.day ? iso(named.date) : "";
   }
 
-  /* A month named in the page's language — « 4 nov. 2026 », « novembre
-   * 2026 », « Nov 4, 2026 », « mer. 4 nov. 2026 » —: the words are
-   * compared, accents and dots aside, to the month names `Intl` gives for
-   * `<html lang>`, short and long; a weekday name matches none (« mar. »
-   * is Tuesday, « mars » March). `null` when no word names a month;
-   * `{date, day}` else, `day` false when no day was written. */
+  /* The digits of the page's language as 0-9 (Arabic, Persian, Bengali). */
+  const digits = {};
+  function ownDigits() {
+    const tag = document.documentElement.lang || "";
+    if (!(tag in digits)) {
+      let own = [];
+      try {
+        own = Array.from(new Intl.NumberFormat(tag || undefined, { useGrouping: false })
+          .format(9876543210)).reverse();
+      } catch (e) { /* an unknown language keeps 0-9 */ }
+      digits[tag] = own.length === 10 && own[1] !== "1" ? own : null;
+    }
+    return digits[tag];
+  }
+  function plainDigits(text) {
+    const own = ownDigits();
+    if (!own) return text;
+    return Array.from(text).map(function (c) {
+      const i = own.indexOf(c);
+      return i < 0 ? c : String(i);
+    }).join("");
+  }
+  /* Whether the language counts its years as an ISO date does: Thai writes
+   * the Buddhist one (2570), Persian has its own months too. */
+  function gregorian() {
+    return plainDigits(format({ year: "numeric" }).format(new Date(2000, 5, 15))).includes("2000");
+  }
+  function shownParts(date) {
+    const got = {};
+    format({ day: "numeric", month: "numeric", year: "numeric" }).formatToParts(date)
+      .forEach(function (p) { got[p.type] = parseInt(plainDigits(p.value), 10); });
+    return got;
+  }
+  function shownYear(date) {
+    return gregorian() ? date.getFullYear() : shownParts(date).year || date.getFullYear();
+  }
+  /* The day shown as (year, month, day), or null when there is none.
+   * `Intl` only writes: in another calendar the day is looked for among
+   * those of the year around it. */
+  function fromShown(y, mo, d) {
+    if (gregorian()) {
+      const c = new Date(y, mo - 1, d);
+      c.setFullYear(y, mo - 1, d);  // a year under 100 stays itself
+      return c.getFullYear() === y && c.getMonth() === mo - 1 && c.getDate() === d ? c : null;
+    }
+    const now = new Date();
+    const near = new Date(now.getFullYear() + y - shownYear(now), 6, 1);
+    near.setFullYear(near.getFullYear() + y - shownYear(near));
+    for (let n = 0; n <= 800; n++) {
+      const c = new Date(near.getFullYear(), near.getMonth(), near.getDate() + (n % 2 ? 1 : -1) * (n >> 1));
+      const p = shownParts(c);
+      if (p.year === y && p.month === mo && p.day === d) return c;
+    }
+    return null;
+  }
+
   /* The ONE form a search compares, twin of Python's ``fold``
    * (``bretzel/core/text.py``) — the two must give the same string: the
    * server bakes folded options, the browser folds what is typed. The
@@ -253,48 +315,87 @@
   function plain(word) {
     return fold(word).replace(/\./g, "");
   }
+  /* Every way the page's language names a month: short and long, alone and
+   * beside a day (« srpen », « 5. srpna »), then the English names, which
+   * people type in any language. */
   function months() {
     const tag = document.documentElement.lang || "";
     if (!monthWords[tag]) {
       const found = {};
-      ["short", "long"].forEach(function (width) {
-        const f = new Intl.DateTimeFormat(tag || undefined, { month: width });
-        for (let m = 0; m < 12; m++) found[plain(f.format(new Date(2000, m, 1)))] = m;
+      [tag || undefined, "en"].forEach(function (language) {
+        ["short", "long"].forEach(function (width) {
+          [{ month: width }, { month: width, day: "numeric" },
+            { month: width, year: "numeric" }].forEach(function (options) {
+            const f = new Intl.DateTimeFormat(language, options);
+            for (let m = 0; m < 12; m++) {
+              const date = new Date(2000, m, 15);
+              const name = f.formatToParts(date).find(function (p) { return p.type === "month"; });
+              const number = language === "en" ? m + 1 : shownParts(date).month;
+              const word = name ? plain(name.value) : "";
+              if (word && !(word in found)) found[word] = number;
+            }
+          });
+        });
       });
       monthWords[tag] = found;
     }
     return monthWords[tag];
   }
+  /* A month named in the page's language — « 4 nov. 2026 », « novembre
+   * 2026 », « Nov 4, 2026 », « mer. 4 nov. » —: the words are compared,
+   * accents and dots aside, to the names of `months`; a weekday name
+   * matches none (« mar. » is Tuesday, « mars » March). `null` when no word
+   * names a month; `{date, day}` else, `day` false when no day was
+   * written or when the month does not hold it. */
   function byName(text) {
     const words = months();
-    let month = -1, year = 0, day = 0;
+    let month = 0, year = 0, day = 0;
     String(text).split(/[\s,\u2013\u2014\-]+/).forEach(function (token) {
       if (!token) return;
-      if (/^\d{4}$/.test(token)) { year = +token; return; }
-      if (/^\d{1,2}$/.test(token)) { if (!day) day = +token; return; }
-      const m = words[plain(token)];
-      if (m !== undefined && month < 0) month = m;
+      if (/^\d{4}\.?$/.test(token)) { year = parseInt(token, 10); return; }
+      const n = /^(\d{1,2})(?:er|st|nd|rd|th|\.)?$/i.exec(token);
+      if (n) { if (!day) day = +n[1]; return; }
+      const word = plain(token);
+      if (!month && Object.prototype.hasOwnProperty.call(words, word)) month = words[word];
     });
-    if (month < 0 || !year) return null;
-    const date = new Date(year, month, day || 1);
-    if (day && date.getDate() !== day) return { date: date, day: false };
-    return { date: date, day: !!day };
+    if (!month) return null;
+    year = year || shownYear(new Date());
+    const date = day ? fromShown(year, month, day) : null;
+    return { date: date || fromShown(year, month, 1), day: !!date };
+  }
+
+  /* The month of the value whose FIRST day falls in the month shown, which
+   * begins on `date`: what `shownMonth` writes. The same month in the
+   * Gregorian calendar; in the Persian one, the next. */
+  function monthHeld(date) {
+    if (!date) return "";
+    return iso(date.getDate() === 1 ? date
+      : new Date(date.getFullYear(), date.getMonth() + 1, 1)).slice(0, 7);
   }
 
   /* A typed month, as ``YYYY-MM`` — or `""`. Digits (`2026-08`,
    * `08/2026`), or the month's name (« novembre 2026 »). */
   function typedMonth(text) {
-    const s = String(text || "").trim();
+    let s = plainDigits(String(text || "").trim());
     if (!s) return "";
-    const m = s.match(/^(\d{1,4})[^\d](\d{1,4})$/);
+    // What the language writes around the numbers (« tháng 8 năm 2027 »).
+    // Both must be left: elsewhere the word taken out is this month's name.
+    if (/^\D+\d/.test(s)) {
+      const words = plainDigits(shownMonth(iso(new Date()).slice(0, 7))).split(/[\d\s]+/);
+      const bare = words.reduce(function (left, w) { return w ? left.split(w).join(" ") : left; }, s);
+      if (/^\s*\d+\s+\d+\s*$/.test(bare)) s = bare.trim();
+    }
+    const m = s.match(/^(\d{1,4})[^\d]+(\d{1,4})[^\d]*$/);
     if (m) {
       const y = m[1].length === 4 ? +m[1] : +m[2];
       const mo = m[1].length === 4 ? +m[2] : +m[1];
       if (mo < 1 || mo > 12 || y < 1) return "";
-      return String(y).padStart(4, "0") + "-" + String(mo).padStart(2, "0");
+      // ``2026-08`` is the value itself, in any calendar.
+      return /^\d{4}-\d{2}$/.test(s) ? s : monthHeld(fromShown(y, mo, 1));
     }
     const named = byName(s);
-    return named ? iso(named.date).slice(0, 7) : "";
+    if (!named) return "";
+    return named.day ? iso(named.date).slice(0, 7) : monthHeld(named.date);
   }
 
   /* What a field SHOWS of its value, in the page's language — the value

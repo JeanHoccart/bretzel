@@ -26,7 +26,7 @@ from bretzel.state.scopes.client import ClientBinding
 
 
 class Text(Component):
-    """Inline / block text with typographic modifiers.
+    """A run of text, with its own size, weight, color or alignment.
 
     Pass the text as a positional argument or via ``text=``. Without
     one, a ``with`` block composes the line from inline children
@@ -35,6 +35,20 @@ class Text(Component):
     A text AND a ``with`` block is refused too. Tag defaults to
     ``span`` so the element drops cleanly inside another flow ; switch
     to ``"p"`` for paragraphs, ``"label"`` for form labels, etc.
+
+    Args:
+        text: The text, or a component; without it, a ``with`` block builds
+            the line from inline pieces such as ``ui.mark``.
+        size: The text size, ``xs`` to ``6xl``; without it, the size of the
+            text around it.
+        weight: ``normal``, ``medium``, ``semibold`` or ``bold``; without it,
+            the weight of the text around it.
+        align: ``left``, ``center``, ``right`` or ``justify``; it also makes
+            the text a full-width block, so the alignment shows.
+        italic: Sets the text in italics.
+        decoration: ``underline``, ``line-through`` or ``none``.
+        truncate: Keeps the text on one line and cuts it with an ellipsis
+            when it does not fit.
     """
 
     THEME: ClassVar[dict[str, Any]] = TEXT_THEME

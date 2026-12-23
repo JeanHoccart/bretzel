@@ -28,7 +28,6 @@ cross constraint of a date range.
 
 from __future__ import annotations
 
-import datetime as _dt
 from collections.abc import Callable
 from typing import Any, ClassVar
 
@@ -38,34 +37,11 @@ from bretzel.components.base.commands import ValueCommands
 from bretzel.components.base.focus import FocusCommands
 from bretzel.components.base.overlay_wiring import install_open_close_toggle
 from bretzel.components.inputs._picker_field import render_calendar_field, value_expr
+from bretzel.components.inputs._wiring import month_to_ym
 from bretzel.components.inputs.month_picker.theme import MONTH_PICKER_THEME
 from bretzel.core.tree import Element
 from bretzel.render import text
 from bretzel.state.scopes.client import ClientAction
-
-
-def month_to_ym(value: Any, *, owner: str = "MonthPicker") -> str:
-    """Coerce a month value to ``"YYYY-MM"``.
-
-    ``None`` → ``""``; a ``date`` → its month (TRUNCATED, cf. the
-    module's docstring); a string passes and is cut to 7 characters,
-    which accepts ``"2026-08"`` as well as ``"2026-08-14"``. Everything
-    else is a usage error, raised with ``owner`` so the author sees WHO
-    refused — same contract as ``date_to_iso`` and ``time_to_hhmm``.
-    """
-    from bretzel.components.base.attrs import ComponentUsageError
-
-    if value is None:
-        return ""
-    if isinstance(value, _dt.date):
-        return f"{value.year:04d}-{value.month:02d}"
-    if isinstance(value, str):
-        return value[:7]
-    raise ComponentUsageError(
-        f"{owner} value must be str / date / None, "
-        f"got {type(value).__name__}: {value!r}"
-    )
-
 
 #: Blur normalisation: free input becomes ``YYYY-MM``, or empties —
 #: digits (``2026-08``, ``08/2026``) or the month's name in the page's
@@ -82,7 +58,29 @@ def normalise_to_ym_js(value_expr: str) -> str:
 
 
 class MonthPicker(ValueCommands, FocusCommands, Component):
-    """Render a month field with a year-grid popover."""
+    """A month field: type the month, or pick it from the twelve months of a year.
+
+    Args:
+        value: The picked month, a ``"YYYY-MM"`` string such as ``"2026-08"``
+            (a ``date`` is cut to its month); bind it to a state field to read
+            it back.
+        placeholder: The hint shown in the empty field. Without it, the
+            pattern to type in the page's order, such as ``MM/YYYY``.
+        min: The earliest month one can pick, a ``"YYYY-MM"`` string or a
+            ``date``; the months before it are greyed out.
+        max: The latest month one can pick, a ``"YYYY-MM"`` string or a
+            ``date``; the months after it are greyed out.
+        month_names: Twelve month names for the grid, January first, in place
+            of the ones the browser writes in the page's language.
+        required: Marks the field as one that must be filled; screen readers
+            announce it, and checking it is left to your server code.
+        clearable: Shows a button that empties the field while it holds a
+            month; on by default.
+        close_on_pick: Closes the grid as soon as a month is picked; on by
+            default.
+        name: The field name the month is sent under in a form. Without it,
+            the name of the state field bound to ``value``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = MONTH_PICKER_THEME
     THEME_KEY: ClassVar[str] = "month_picker"
@@ -130,9 +128,9 @@ class MonthPicker(ValueCommands, FocusCommands, Component):
         clearable: bool = True,
         close_on_pick: bool = True,
         name: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
-        on_focus: Callable[..., Any] | str | None = None,
-        on_blur: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_focus: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_blur: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         reject_attribute_component(placeholder, owner="MonthPicker", prop="placeholder")

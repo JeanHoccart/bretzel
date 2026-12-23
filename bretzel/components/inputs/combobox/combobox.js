@@ -266,9 +266,11 @@
         const cur = this._picked();
         if (cur.length) { this._write(cur.slice(0, -1)); }
       },
+      // What the query shows is ADDED: a pick it hides stays.
       _selectAll() {
-        const vis = this._visibleIndices();
-        this._write(vis.map((i) => this._options[i].value));
+        const cur = this._picked();
+        const vis = this._visibleIndices().map((i) => String(this._options[i].value));
+        this._write([...cur, ...vis.filter((v) => !cur.includes(v))]);
       },
       // The mixin empties the selection without closing; Combobox ADDS
       // the query reset (Select has no search field).

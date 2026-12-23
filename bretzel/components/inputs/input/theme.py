@@ -112,7 +112,7 @@ INPUT_THEME: dict[str, Any] = {
             "transition-colors outline-none rounded-selector "
             "focus-visible:ring-2 focus-visible:ring-(--bz-focus) "
             "flex items-center justify-center "
-            "peer-placeholder-shown:hidden "
+            "peer-placeholder-shown:hidden peer-[[readonly]]:hidden "
             "disabled:opacity-50 disabled:cursor-not-allowed"
         ),
     },

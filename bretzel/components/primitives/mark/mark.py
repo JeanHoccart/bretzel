@@ -21,11 +21,15 @@ from bretzel.state.scopes.client import ClientBinding
 
 
 class Mark(Component):
-    """Highlighted text, in the theme's colours, keeping the parent's ink.
+    """A highlighted run of words inside a line of text, such as a search match.
 
     Pass the text positionally; a ``ClientBinding`` follows the client
     state live, as on :class:`Text`. Size, weight and colour come from
     the line around it.
+
+    Args:
+        text: The words to highlight; a ``ClientState`` field updates them
+            live.
     """
 
     THEME: ClassVar[dict[str, Any]] = MARK_THEME

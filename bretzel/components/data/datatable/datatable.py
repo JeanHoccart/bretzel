@@ -2,7 +2,7 @@
 
 Usage ::
 
-    from bretzel.state import DatatableState
+    from bretzel.components import DatatableState
 
     class Issues(DatatableState):
         per_page: int = field(default=25)
@@ -374,7 +374,46 @@ def apply_query(
 
 
 class Datatable(Component):
-    """Table with server-driven sort, pagination and search."""
+    """A table that searches, sorts, filters, pages and exports its rows,
+    the reader's view kept in a state on the server.
+
+    Args:
+        state: The ``DatatableState`` subclass that keeps this table's
+            sort, page, search and filters: one class per table, passed
+            as the class, not an instance.
+        columns: The columns, each built with ``ui.column(...)``;
+            ``sortable=`` and ``filter=`` on a column add its controls.
+        rows: The rows, which the table searches, sorts and pages itself;
+            or a function receiving a ``Query`` and returning
+            ``(rows, total)``, for a database that does the work.
+        search: Shows a search box above the table. A list of rows is
+            matched on every column, ignoring case and accents; a
+            ``rows=`` function gets the text in ``Query.search``.
+        search_placeholder: The hint in the search box. Without it,
+            "Search…" in the page's language.
+        exportable: Adds an "Export CSV" button that downloads every
+            matching row; ``rows=`` must then be a module-level function.
+        export_filename: The name of the downloaded CSV file.
+        max_height: A CSS height, such as ``"24rem"``, past which the rows
+            scroll under a header that stays in place. Without it, the
+            table grows with its rows.
+        row_key: The column name, or a function of the row, that gives
+            each row its identity. Without it, the row's ``id`` or ``pk``
+            is used.
+        on_item_click: What runs when a row is clicked outside its
+            buttons and links: a Python function on the server receives
+            the row's key, a client action reads it as
+            ``$event.detail.key``.
+        row_href: A function giving each row's address: a click opens it,
+            a Ctrl/⌘ or middle click opens it in a new tab.
+        empty_text: The title shown when no row matches. Without it,
+            "No data." in the page's language.
+        empty_icon: The icon shown when no row matches, an icon name or
+            a component.
+        empty_description: A line of text under the empty title.
+        empty: A function with no argument whose result replaces the
+            whole empty state.
+    """
 
     THEME: ClassVar[dict[str, Any]] = DATATABLE_THEME
     THEME_KEY: ClassVar[str] = "datatable"
@@ -932,6 +971,8 @@ class Datatable(Component):
         # the delay is accepted then lost, which
         # `test_trigger_modifiers_survive` checks.
         table._trigger_modifier = self._trigger_modifier
+        if state.sort_key in self._sortable_keys:
+            table._sorted_by = (state.sort_key, state.sort_dir)
         children.append(Component.render_detached(table))
 
         # ── Footer ──────────────────────────────────────────────────

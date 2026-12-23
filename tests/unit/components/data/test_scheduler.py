@@ -599,3 +599,20 @@ def test_reschedule_carries_the_column_it_was_dropped_in() -> None:
                              '"end": "2026-11-09T09:00", "resource": "emma"}')
     assert r.resource == "emma"
     assert Reschedule.from_wire('{"event_id": "v1"}').resource == ""
+
+
+@pytest.mark.parametrize("view", ["week", "month"])
+def test_an_all_day_event_is_clicked_like_the_others(view: str) -> None:
+    start = dt.datetime.combine(MONDAY, dt.time())
+    root = _render(id="s", view=view, date=MONDAY, on_item_click=ClientAction("x = 1"), events=[
+        {"id": "congé", "title": "Congé", "start": start,
+         "end": start + dt.timedelta(days=9), "all_day": True},
+        _event("rdv", 0, "09:00", 60)])
+    drawn = [e for e in _walk(root) if "data-bz-event" in e.attrs]
+    bars = [e for e in drawn if e.attrs["data-bz-event"] == "congé"]
+    assert bars and len(drawn) > len(bars)
+    for element in drawn:
+        assert "bz-on:click" in element.attrs and "bz-on:keydown" in element.attrs
+        assert (element.attrs["role"], element.attrs["tabindex"]) == ("button", "0")
+    ids = [e.attrs["id"] for e in drawn]
+    assert len(set(ids)) == len(ids)

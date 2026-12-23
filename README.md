@@ -24,10 +24,10 @@ stack to run or review. Python owns the state and the interface that follows
 it; the browser receives targeted HTML updates through a small runtime: no
 React application, no npm pipeline in production.
 
-> **Alpha:** the latest public alpha is `0.1.0a11`. APIs may change between
+> **Alpha:** the latest public alpha is `0.1.0a12`. APIs may change between
 > alpha releases; only the latest alpha receives fixes.
 
-See it first: [the loop, on the website](https://bretzel-py.dev/#loop) ·
+See it first: [the website](https://bretzel-py.dev) ·
 [component gallery](https://ui.bretzel-py.dev) ·
 [documentation](https://docs.bretzel-py.dev) ·
 [live Kanban](https://demo.bretzel-py.dev) and
@@ -125,6 +125,9 @@ windows the state's scope allows — a `SessionState` stays in its session, an
 - OAuth/OIDC doors and signed-cookie identity;
 - drag-and-drop with server arbitration;
 - server-rendered SVG charts;
+- your own JavaScript when Python is not enough: an `AnyWidget` hosts an
+  anywidget module bound to your state, and `bretzel vendor add leaflet`
+  brings a library into the app without npm or a CDN;
 - `bretzel describe`, `bretzel check` and browser probes;
 - a production wheel containing the readable and minified runtime.
 

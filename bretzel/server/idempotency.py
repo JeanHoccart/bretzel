@@ -54,7 +54,8 @@ _TTL_ATTR = "_bz_idempotent_ttl"
 
 
 def idempotent(fn: F | None = None, *, ttl: int = 60) -> Any:
-    """Mark a handler idempotent for ``ttl`` seconds.
+    """Run an action once, even when a double click sends it twice within
+    ``ttl`` seconds.
 
     A replay of the same signed request (same ``action_id|args|ts``, same
     user, same posted fields) within the window runs the handler **once** ;

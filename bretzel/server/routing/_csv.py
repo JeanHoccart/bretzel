@@ -15,6 +15,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+from numbers import Number
 from typing import Any
 
 #: Excel on Windows reads a BOM-less UTF-8 CSV in the system code page,
@@ -37,18 +38,19 @@ _PLAIN_NUMBER = re.compile(r"[+-]?\d+(?:[.,]\d+)?")
 def cell(value: Any) -> str:
     """One CSV cell: text that would open a formula gets a leading ``'``,
     which a spreadsheet shows as text and does not run (OWASP's rule).
-    Numbers — the value's own type, or a signed plain number — pass as they
-    are."""
+    Where the decimal sign is a comma (France, Germany), Excel cuts the
+    file at ``;``: what follows one opens a cell as well. Numbers — the
+    value's own type, or a signed plain number — pass as they are."""
     if value is None:
         return ""
-    text = str(value)
-    if (
-        isinstance(value, str)
-        and text.startswith(_FORMULA_START)
-        and not _PLAIN_NUMBER.fullmatch(text)
-    ):
-        return "'" + text
-    return text
+    if isinstance(value, Number):
+        return str(value)
+    return ";".join(
+        "'" + part
+        if part.startswith(_FORMULA_START) and not _PLAIN_NUMBER.fullmatch(part)
+        else part
+        for part in str(value).split(";")
+    )
 
 
 def to_csv(rows: Any, columns: list[list[str]], read: Any) -> str:

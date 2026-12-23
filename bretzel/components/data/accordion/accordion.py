@@ -65,6 +65,7 @@ from bretzel.components.base.field_wiring import (
     hidden_carrier_attrs,
     relocate_handlers,
 )
+from bretzel.components.base.overlay_wiring import closed_inert
 from bretzel.components.base.scope_wiring import bool_attr, scope_literal
 from bretzel.components.base.theme_values import theme_context
 from bretzel.components.base.universals import finish_render
@@ -72,6 +73,8 @@ from bretzel.components.data.accordion.theme import ACCORDION_THEME
 from bretzel.components.primitives.icon import Icon
 from bretzel.core.tree import Element, Node
 from bretzel.core.tree import TextNode as TextNode
+from bretzel.state.scopes.client import ClientAction
+from bretzel.state.types import wire_text, wire_texts
 
 # The change dispatcher (``change_emit_effect``) runs as a ``bz-effect``
 # on the hidden input : it bootstraps quietly (no phantom change on the
@@ -86,7 +89,23 @@ from bretzel.core.tree import TextNode as TextNode
 
 
 class Accordion(Component):
-    """Stack of collapsible :class:`AccordionItem` panels."""
+    """A stack of panels, each opened and closed by a click on its header.
+
+    Args:
+        value: The id of the open item, ``""`` when none is; with
+            ``multiple=True``, the list of open ids. Bound to a state
+            field, it follows the clicks.
+        multiple: Lets several items be open at once; ``value`` is then a
+            list.
+        collapsible: Lets a click on the open item's header close it.
+            ``False`` keeps it open; ignored with ``multiple=True``.
+        name: The form field that sends the open id (a JSON list with
+            ``multiple=True``) to the server. Without it, a ``value=``
+            bound to a state field gives the name.
+        on_change: What runs when an item opens or closes: a Python
+            function on the server, a client action in the browser, or a
+            list of them.
+    """
 
     THEME: ClassVar[dict[str, Any]] = ACCORDION_THEME
     THEME_KEY: ClassVar[str] = "accordion"
@@ -118,7 +137,7 @@ class Accordion(Component):
         size: str | None = None,
         color: str | None = None,
         name: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Guard: without it an old ``type="multiple"`` would slip into
@@ -159,21 +178,21 @@ class Accordion(Component):
         is_multiple = bool(self._reactive_values.get("multiple"))
         if binding is not None and not is_multiple:
             # Single + binding : write the new value directly.
-            return binding.set(str(item_value))
+            return binding.set(wire_text(item_value))
         # Multiple OR no-binding-single → always go through the DOM
         # dispatch so the bz-data's expand() method does the right
         # list-mutation / write-back-to-binding logic.
-        return self._dispatch_command("bz-expand", value=str(item_value))
+        return self._dispatch_command("bz-expand", value=wire_text(item_value))
 
     def _imperative_collapse(self, item_value: str) -> str:
         # Always the dispatcher, binding or not: knowing whether the
         # item to collapse IS the open one is not decided on the server,
         # only the runtime knows the live value.
-        return self._dispatch_command("bz-collapse", value=str(item_value))
+        return self._dispatch_command("bz-collapse", value=wire_text(item_value))
 
     def _imperative_toggle(self, item_value: str) -> str:
         return self._dispatch_command(
-            "bz-toggle", value=str(item_value)
+            "bz-toggle", value=wire_text(item_value)
         )
 
     def _imperative_expand_all(self) -> str:
@@ -197,14 +216,9 @@ class Accordion(Component):
         value_binding = self._binding_metadata.get("value")
         raw_initial = self._reactive_values.get("value")
         if is_multiple:
-            if raw_initial is None or raw_initial == "":
-                initial_value: Any = []
-            elif isinstance(raw_initial, (list, tuple, set)):
-                initial_value = [str(v) for v in raw_initial]
-            else:
-                initial_value = [str(raw_initial)]
+            initial_value: Any = wire_texts(raw_initial)
         else:
-            initial_value = str(raw_initial or "")
+            initial_value = wire_text(raw_initial)
 
         # Server-backed values RE-ADOPT on a @refreshable swap via
         # ``_serverSync`` (else absorb keeps the stale client signal) ;
@@ -240,7 +254,7 @@ class Accordion(Component):
                     passthrough.append(rendered)
 
         all_ids = [
-            str(item._reactive_values.get("value") or "")
+            wire_text(item._reactive_values.get("value"))
             for item, _ in item_children
         ]
 
@@ -299,7 +313,7 @@ class Accordion(Component):
                     body_clip_class=body_clip_class,
                     body_inner_class=body_inner_class,
                     initially_open=_is_initially_open(
-                        str(item._reactive_values.get("value") or "")
+                        wire_text(item._reactive_values.get("value"))
                     ),
                 ))
             )
@@ -323,14 +337,12 @@ class Accordion(Component):
             # Multi : serialise the array as JSON so it survives one
             # form-data round-trip (server does json.loads on the field).
             if is_multiple:
-                hidden_value_initial = json.dumps(
-                    [str(v) for v in initial_value]
-                )
+                hidden_value_initial = json.dumps(initial_value)
                 value_directive = (
                     f"JSON.stringify({hidden_value_expr} || [])"
                 )
             else:
-                hidden_value_initial = str(initial_value or "")
+                hidden_value_initial = initial_value
                 value_directive = hidden_value_expr
             hidden_attrs: dict[str, Any] = {
                 **hidden_carrier_attrs(value_directive, initial=hidden_value_initial),
@@ -378,8 +390,32 @@ class Accordion(Component):
 # ───────────────────────────────────────────────────────────────────────────
 
 
+def _closed_body_attrs(value_js: str, initially_open: bool, disabled: bool) -> dict[str, Any]:
+    """What takes a closed body out of the Tab order: a zero height does not.
+
+    ``hidden="until-found"`` and not the ``inert`` of the overlays: the
+    browser's find-in-page skips what is ``inert``, and a closed section
+    must stay findable. The browser fires ``beforematch`` on the section it
+    is about to reveal, and that opens it. The body stays painted while it
+    folds: ``content-visibility``, which the attribute sets, is in the
+    theme's transition (slot ``body_clip``).
+
+    A disabled item is not opened by a gesture, and a search is one: it
+    takes ``inert``.
+    """
+    is_open = f"isOpen({value_js})"
+    if disabled:
+        return closed_inert(is_open, initially_open)
+    return {
+        "bz-attr:hidden": f"{is_open} ? null : 'until-found'",
+        "bz-on:beforematch": f"expand({value_js})",
+        **({} if initially_open else {"hidden": "until-found"}),
+    }
+
+
 class AccordionItem(Component):
-    """One collapsible row inside an :class:`Accordion`.
+    """One panel of a ``ui.accordion``: a header, and under it the content
+    of its ``with`` block, shown while the panel is open.
 
     Carries metadata (``value``, ``label``, ``icon``, ``disabled``) +
     a body composed via the ``with`` block. The parent ``Accordion``
@@ -389,6 +425,15 @@ class AccordionItem(Component):
     Standalone ``render()`` falls back to a plain ``<div>`` with the
     body content — no header, no toggle — so a stray ``ui.accordion_item
     (...)`` at page scope doesn't blow up the renderer.
+
+    Args:
+        value: The item's id, the one the accordion's ``value`` names
+            when the item is open.
+        label: The header's text, or a component.
+        icon: An icon shown before the label: an icon name or a
+            component.
+        disabled: Greys out the header, and a click or a key on it no
+            longer opens or closes the item.
     """
 
     #: The element is not the caller's to choose (``tag=`` refused).
@@ -445,7 +490,7 @@ class AccordionItem(Component):
         body_inner_class: str,
         initially_open: bool,
     ) -> Element:
-        item_value = str(self._reactive_values.get("value") or "")
+        item_value = wire_text(self._reactive_values.get("value"))
         # ``shown``: the binding when ``label`` is bound (a displayed
         # content), else the resolved value.
         label_value = shown(self, "label")
@@ -484,15 +529,16 @@ class AccordionItem(Component):
             header_children.append(icon.render())
 
         # Label — string, Component (already adopted), or ClientBinding,
-        # all through ``emit_text_slot``. The span always exists (an empty
-        # label keeps an empty text node, as before).
+        # all through ``emit_text_slot``. The box always exists (an empty
+        # label keeps an empty text node). A component gets a ``<div>``: it
+        # may be a block, and the theme's slot reads the tag to cut a text
+        # on one line and let a component wrap.
         label_text = self.emit_text_slot(label_value)
-        label_span: Node = Element(
-            tag="span",
+        header_children.append(Element(
+            tag="div" if isinstance(label_value, Component) else "span",
             attrs={"class": label_class},
             children=(label_text if label_text is not None else TextNode(""),),
-        )
-        header_children.append(label_span)
+        ))
 
         # Chevron — lucide icon rotated by data-open CSS.
         chevron = Icon(
@@ -577,11 +623,9 @@ class AccordionItem(Component):
         # height while the row track shrinks to ``0fr``, breaking the
         # collapse. Anchored overlays escape via ``bz-teleport`` to
         # ``<body>`` instead, so this clip doesn't trap them.
-        body_clip = Element(
-            tag="div",
-            attrs={"class": body_clip_class} if body_clip_class else {},
-            children=(body_inner,),
-        )
+        clip_attrs: dict[str, Any] = {"class": body_clip_class} if body_clip_class else {}
+        clip_attrs.update(_closed_body_attrs(value_js, initially_open, disabled))
+        body_clip = Element(tag="div", attrs=clip_attrs, children=(body_inner,))
         body = Element(
             tag="div",
             attrs=body_attrs,

@@ -73,16 +73,18 @@ class Affichage(ClientState):
 
     ``ClientState`` because showing or hiding a column concerns nobody
     else and changes no data: making it travel to the server cost a round
-    trip and a zone re-render to flip a class. Both versions — the panel
-    and its rail — are rendered, and ``visible=`` hides one. Zero
-    requests.
+    trip and a zone re-render to change a width. The panel is always
+    rendered, and follows this state in the browser. Zero requests.
 
     It is the exact counterpart of the opposite choice taken for
     :class:`Filtres` just below: there the server MUST know, here it must
     not.
+
+    Folded at first: open, the feed took a quarter of a laptop's width to
+    say « nothing yet ».
     """
 
-    activite: bool = field(default=True)
+    activite: bool = field(default=False)
 
 
 class Filtres(PageState):

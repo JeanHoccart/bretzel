@@ -20,7 +20,8 @@
  *                              scroll lock, paint and Escape order
  *   settleModals()             after a swap: drop the gone modals,
  *                              repaint the layers
- *   floating(anchor, el, opts) position el relative to anchor
+ *   boxOf(el)                  el, or the first box inside it when el has none
+ *   floating(anchor, el, opts) position el relative to anchor's box
  *                              (fixed-position, viewport-aware flip) ;
  *                              returns dispose (stops tracking)
  */
@@ -31,10 +32,12 @@
   // ``directives.js`` owns the list (it loads first).
   const FOCUSABLE = $bz._FOCUSABLE;
 
-  /* A focusable that is not displayed takes no focus, in silence. */
+  /* A focusable that is not displayed takes no focus, in silence, nor does
+   * one in a closed part of ``el``: taken for the last one, it would let
+   * Tab out of the trap. */
   function shownFocusables(el) {
     return Array.from(el.querySelectorAll(FOCUSABLE)).filter(function (n) {
-      return n.offsetParent !== null;
+      return n.offsetParent !== null && !$bz._inClosed(n);
     });
   }
 
@@ -137,10 +140,11 @@
     if (el && active && el.contains(active)) active.blur();
   }
 
-  // ``focus()`` on an element that is not rendered, or in
-  // ``visibility: hidden`` (a closed dialog), is a silent no-op.
+  // ``focus()`` on an element that is not rendered, in ``visibility:
+  // hidden`` (a closed dialog) or in a closed part (a folded accordion) is
+  // a silent no-op.
   function shown(t) {
-    return t.isConnected && t.getClientRects().length > 0 &&
+    return t.isConnected && t.getClientRects().length > 0 && !$bz._inClosed(t) &&
       getComputedStyle(t).visibility !== "hidden";
   }
 
@@ -162,13 +166,14 @@
     return giving;
   }
 
-  // The first marked target inside ``box`` (an overlay's panel).
+  // The first marked target inside ``box`` (an overlay's panel), a folded
+  // accordion's left out: the panel would open with the focus outside.
   function autofocusIn(box) {
     const marked = Array.from(box.querySelectorAll("[" + AUTOFOCUS + "]"));
     if (box.hasAttribute(AUTOFOCUS)) marked.unshift(box);
     for (const el of marked) {
       const t = focusTarget(el);
-      if (t) return t;
+      if (t && !$bz._inClosed(t)) return t;
     }
     return null;
   }
@@ -312,7 +317,8 @@
   }
 
   function onEscape(e) {
-    if (e.key !== "Escape" || e.defaultPrevented) return;
+    // During a composition, Escape drops the word being composed (IME).
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
     const round = escapes.slice().sort(deeperFirst);
     for (const entry of round) {
       if (entry.handler(e) === true && entry.el) {
@@ -484,7 +490,20 @@
     });
   }
 
-  /* Position `el` (fixed) relative to `anchor`. placement = "<side>"
+  /* `el`, or the first element down its first children that has a box: a trigger's
+   * wrapper has none when it is `display:contents`, or when its child left
+   * the flow (`fixed`, `absolute`). Wrappers nest, hence the loop. No box
+   * anywhere, or a virtual anchor: `el`. */
+  function boxOf(el) {
+    for (let at = el; at instanceof Element; at = at.firstElementChild) {
+      const r = at.getBoundingClientRect();
+      if (r.width && r.height) return at;
+    }
+    return el;
+  }
+
+  /* Position `el` (fixed) relative to `anchor`'s box (`boxOf`, read again at
+   * each reposition). placement = "<side>"
    * or "<side>-<align>" with side ∈ {auto,top,bottom,left,right}, align
    * ∈ {start,center,end} (default center).
    *
@@ -539,7 +558,7 @@
       // a leftover `fixed` is still set. Measuring while fixed is consistent
       // on every open.
       el.style.position = "fixed";
-      const a = anchor.getBoundingClientRect();
+      const a = boxOf(anchor).getBoundingClientRect();
       if (matchWidth) {
         // The floor applies to the ANCHOR, not to the result: above
         // `MIN_MATCHED_WIDTH`, `mw === a.width` and the behaviour is
@@ -645,6 +664,14 @@
     return function dispose() {
       window.removeEventListener("scroll", position, true);
       window.removeEventListener("resize", position);
+      // Closed from the keyboard with the focus inside: back to what opens
+      // it, or the next Tab would start from the top of the page.
+      const held = document.activeElement;
+      if (el.style.display !== "none" || !el.contains(held)
+          || !held.matches(":focus-visible") || !anchor.isConnected) return;
+      const opener = anchor.matches(FOCUSABLE) ? anchor
+        : anchor.querySelector("button[aria-expanded]") || shownFocusables(anchor)[0];
+      if (opener) opener.focus({ preventScroll: true });
     };
   }
 
@@ -758,6 +785,7 @@
     modal: modal,
     settleModals: settleModals,
     clickOutside: clickOutside,
+    boxOf: boxOf,
     floating: floating,
     prefersReducedMotion: prefersReducedMotion,
 
@@ -842,8 +870,16 @@
    * refreshable zone, or by another one, belong to the same menu. The
    * winner is computed once per menu and path, not once per entry. */
   const NAV_WINNERS = new WeakMap();
+  /* An entry naming a query (``/tickets?tab=mine``) also waits for each of
+   * its parameters; one that names none ignores the address's. */
   function navMatches(path, href) {
-    return href === "/" ? path === "/" : path === href || path.startsWith(href + "/");
+    const at = path.split("#")[0].split("?"), entry = href.split("#")[0].split("?");
+    if (!entry[0] && !entry[1]) return false;
+    if (entry[0] === "/" ? at[0] !== "/"
+        : at[0] !== entry[0] && !at[0].startsWith(entry[0] + "/")) return false;
+    const asked = new URLSearchParams(at[1]);
+    return Array.from(new URLSearchParams(entry[1]))
+      .every(function (p) { return asked.getAll(p[0]).includes(p[1]); });
   }
   $bz._navActive = function (path, href, el) {
     if (!navMatches(path, href)) return false;

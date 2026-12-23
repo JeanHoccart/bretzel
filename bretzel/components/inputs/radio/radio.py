@@ -30,14 +30,34 @@ from bretzel.components.inputs.radio.theme import (
     RADIO_THEME,
 )
 from bretzel.core.tree import Element
+from bretzel.state.scopes.client import ClientAction
+from bretzel.state.types import wire_text
 
 #: Marks a group's hidden value carrier (``RadioGroup.render``).
 _CARRIER = "data-bz-radio-value"
 
 
 class RadioGroup(ValueCommands, FocusCommands, Component):
-    """Container for a cluster of ``Radio`` items. Owns the ``name``
-    and the bound ``value``."""
+    """A set of ``ui.radio`` choices of which the user ticks one.
+
+    The group holds the picked value and the field name it is sent under;
+    the radios go inside it, in a ``with`` block.
+
+    Args:
+        name: The field name the picked value is sent under; without it,
+            the name of the state field given to ``value=``.
+        value: The value of the ticked radio, ``None`` while none is.
+            Given a state field, each pick writes into it, with no handler
+            needed.
+        direction: ``"col"`` stacks the choices; ``"row"`` lines them up
+            and wraps them onto new lines.
+        size: The size of every radio inside: ``xs``, ``sm``, ``md``,
+            ``lg``, ``xl``; a radio's own ``size=`` wins.
+        disabled: Greys out every radio of the group; none takes input
+            until it is enabled again.
+        required: Announces the group as required to screen readers only;
+            the form is still sent with no choice ticked.
+    """
 
     THEME: ClassVar[dict[str, Any]] = RADIO_GROUP_THEME
     THEME_KEY: ClassVar[str] = "radio_group"
@@ -71,7 +91,7 @@ class RadioGroup(ValueCommands, FocusCommands, Component):
         size: str | None = None,
         disabled: bool | None = None,
         required: bool | None = None,
-        on_change: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Direct forward: the base layer drops reactive None kwargs (keeps the default).
@@ -178,7 +198,7 @@ class RadioGroup(ValueCommands, FocusCommands, Component):
             carrier: dict[str, Any] = {
                 "type": "hidden",
                 "name": field_name,
-                "value": "" if initial is None else str(initial),
+                "value": wire_text(initial),
                 _CARRIER: "",
             }
             binding = self._binding_metadata.get("value")
@@ -197,10 +217,24 @@ class RadioGroup(ValueCommands, FocusCommands, Component):
 
 
 class Radio(Component):
-    """One choice inside a :class:`RadioGroup`. Inherits ``name``,
-    ``value`` (binding), ``color``, ``size`` from the group's
-    reactive props at render time — explicit kwargs on the radio
-    override per-item if needed."""
+    """One choice of a ``ui.radio_group``: a round button and its label.
+
+    It takes its field name, its picked value, its colour, its size and
+    its lock from the group around it; its own ``size=`` wins.
+
+    Args:
+        value: The value this choice gives the group's field when it is
+            ticked.
+        label: The text beside the circle; a component works too.
+        name: For a radio outside a ``ui.radio_group``: the field name it
+            is sent under, shared by the radios that exclude each other.
+            Inside a group, leave it out.
+        size: The size: ``xs``, ``sm``, ``md``, ``lg``, ``xl``; without
+            it, the group's size.
+        required: Marks the choice as required for screen readers; a
+            ``ui.form`` still sends it unticked unless given
+            ``attrs={"novalidate": False}``.
+    """
 
     #: The element is not the caller's to choose (``tag=`` refused).
     REFUSED_PROPS: ClassVar[dict[str, str]] = {
@@ -257,9 +291,9 @@ class Radio(Component):
         size: str | None = None,
         disabled: bool | None = None,
         required: bool | None = None,
-        on_change: Callable[..., Any] | str | None = None,
-        on_focus: Callable[..., Any] | str | None = None,
-        on_blur: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_focus: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_blur: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         reject_sealed(kwargs, type(self))
@@ -335,14 +369,14 @@ class Radio(Component):
         # ``disabled`` from the group propagates to every radio (native
         # HTML has no "disable a radio group" — the only way to lock
         # the cluster is to stamp ``disabled`` on each ``<input>``).
-        # Two paths :
-        # - Group has a ClientBinding → adopt it as this radio's own
-        #   ``disabled`` binding so emit_attrs stamps the reactive
-        #   ``bz-attr:disabled`` directive on the input. Only when
-        #   the radio doesn't already have its own per-item binding.
-        # - Group has a literal truthy ``disabled`` → force-lock this
-        #   radio (static, no reactivity). Wins over per-item state.
-        if group is not None:
+        # A literal lock, the group's or the radio's own, wins: nothing on
+        # the client lifts it. Otherwise the radio follows its own
+        # binding, else the group's (reactive ``bz-attr:disabled``).
+        own_lock = (
+            self._reactive_values.get("disabled")
+            and "disabled" not in self._binding_metadata
+        )
+        if group is not None and not own_lock:
             group_disabled_binding = group._binding_metadata.get("disabled")
             if (
                 group_disabled_binding is not None
@@ -358,8 +392,9 @@ class Radio(Component):
                 self._reactive_values["disabled"] = bool(
                     getattr(group_disabled_binding, "value", False)
                 )
-            elif group._reactive_values.get("disabled"):
+            elif group_disabled_binding is None and group._reactive_values.get("disabled"):
                 self._reactive_values["disabled"] = True
+                self._binding_metadata.pop("disabled", None)
         # Two streams from the group : the binding (for ``bz-model``)
         # and the underlying SSR value (for the static ``checked``
         # match below). The binding lives in ``_binding_metadata`` ;
@@ -372,13 +407,13 @@ class Radio(Component):
             group._reactive_values.get("value") if group else None
         )
 
-        opt_value = self._reactive_values.get("option_value") or ""
+        opt_value = wire_text(self._reactive_values.get("option_value"))
 
         # The real <input>. Sr-only ; carries name + value + framework
         # attrs ; bz-model when the group has a binding.
         input_attrs: dict[str, Any] = {
             "type": "radio",
-            "value": str(opt_value),
+            "value": opt_value,
             "class": self.compose_class("input"),
         }
         input_attrs.update(self.emit_attrs())
@@ -405,7 +440,7 @@ class Radio(Component):
             )
             is None
             and bound_value is not None
-            and str(bound_value) == str(opt_value)
+            and wire_text(bound_value) == opt_value
         ):
             input_attrs["checked"] = True
 

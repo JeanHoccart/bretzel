@@ -9,6 +9,7 @@ change. And the numbers in the page's language.
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 
 import pytest
 
@@ -141,6 +142,11 @@ class TestTheNumbers:
         out = html("Average", None, max=20)
         assert words(out) == ["Average", "—"] and meter(out) is None
 
+    def test_a_decimal_is_a_number(self) -> None:
+        out = html("Average", Decimal("12.5"), max=Decimal("20"))
+        assert words(out)[1] == "12.5"
+        assert 'aria-valuenow="12.5"' in out and 'aria-valuemax="20"' in out
+
     def test_number_groups_and_drops_trailing_zeros(self) -> None:
         assert number(1234567.891) == "1,234,567.89"
         assert number(12.0) == "12"
@@ -155,6 +161,7 @@ class TestRefusals:
         {"value": 4, "good": "better"},
         {"value": 4, "max": 0},
         {"value": 4, "max": "20"},
+        {"value": 4, "max": float("nan")},
         {"value": True},
         {"value": 4, "delta": [1]},
     ])

@@ -42,7 +42,13 @@ from bretzel.core.tree import Element
 
 
 class Popover(AnchoredOverlay):
-    """Anchored floating panel toggled by a trigger element."""
+    """A small panel that opens beside a button, for details or a few
+    controls.
+
+    Args:
+        align: How it lines up with the trigger along its side: ``center``
+            (the default), ``start`` or ``end``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = POPOVER_THEME
     THEME_KEY: ClassVar[str] = "popover"

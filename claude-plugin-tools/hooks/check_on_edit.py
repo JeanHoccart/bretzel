@@ -13,15 +13,19 @@ in ``.bretzel/sessions/<session>.files``:
   that mark — what the command wrote. An agent writes files from the
   shell as often as with Write — a here-string, a heredoc — and a hook
   that only listened to Write saw almost none of them;
-- ``Stop``: every file the session wrote, once, before the agent hands
-  back. Claude Code sets ``stop_hook_active`` when the agent is already
+- ``Stop``: every file the session wrote since its last ``Stop``, before
+  the agent hands back. Told once: a finding left as it is (another
+  session's file, a choice of the user's) does not hold up every answer
+  that follows, and the file is judged again when the session writes it
+  again. Claude Code sets ``stop_hook_active`` when the agent is already
   answering this hook: the second time, it is let through.
 
 Its limits: a command without a mark judges nothing (no guess at when it
 began); a file a background command writes after it returned is not
 seen; a file another session writes while a command of this one runs —
-or waits for permission, the mark being set before the prompt — is taken
-for this command's: seconds, where judging by date took the whole session.
+or waits for permission, the mark being set before the prompt — is left
+to that session when it already has it on its list, and taken for this
+command's otherwise: told at most twice, after the command and at the end.
 
 A file Git sees as unchanged since the last commit is not judged: put
 back as it was, it leaves nothing of the session's own.
@@ -120,9 +124,13 @@ def record(project: Path, call: dict, files: list[Path]) -> None:
 
 
 def recorded(project: Path, call: dict) -> list[Path]:
-    """What the session wrote that still exists and uses Bretzel."""
+    """What the session wrote since it last ended a turn, that still exists
+    and uses Bretzel. The list is then set aside (``.told``): still its
+    own for the other sessions, no longer judged."""
+    record = session_path(project, call, ".files")
     try:
-        lines = session_path(project, call, ".files").read_text(encoding="utf-8").splitlines()
+        lines = record.read_text(encoding="utf-8").splitlines()
+        os.replace(record, record.with_suffix(".told"))
     except OSError:
         return []
     paths = (Path(line) for line in dict.fromkeys(lines) if line)
@@ -151,14 +159,28 @@ def start_command(project: Path, call: dict) -> None:
         mark.touch()
 
 
+def others_files(project: Path, call: dict, since: float) -> set[Path]:
+    """What the other sessions wrote, for those that wrote since ``since``."""
+    own = session_path(project, call, "").name
+    found: set[Path] = set()
+    with contextlib.suppress(OSError):
+        for entry in (project / SESSIONS).iterdir():
+            if (entry.suffix in (".files", ".told") and entry.stem != own
+                    and entry.stat().st_mtime >= since):
+                found.update(map(Path, entry.read_text(encoding="utf-8").splitlines()))
+    return found
+
+
 def written_by_command(project: Path, call: dict) -> list[Path]:
-    """The files changed since the command's mark; none without a mark."""
+    """The files changed since the command's mark, less those another session
+    wrote meanwhile; none without a mark."""
     mark = command_mark(project, call)
     try:
         since = mark.stat().st_mtime
     except OSError:
         return []
-    files = project_files(project, newer_than=since)
+    theirs = others_files(project, call, since)
+    files = [f for f in project_files(project, newer_than=since) if f not in theirs]
     with contextlib.suppress(OSError):
         mark.unlink()
     return files

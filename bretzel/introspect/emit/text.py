@@ -24,6 +24,7 @@ from bretzel.introspect.components import (
     FOCUS_BOUND_KWARGS,
     RESERVED_KWARGS,
     describe_components,
+    universal_arguments,
 )
 from bretzel.introspect.model import (
     SOURCE_REACTIVE_PROP,
@@ -36,8 +37,11 @@ from bretzel.introspect.model import (
     StateInfo,
     SymbolDetail,
 )
+from bretzel.introspect.package_tree import first_paragraph
 
 _INDENT = " " * 4
+#: Where a parameter's sentence wraps, under its name.
+_DOC_WIDTH = 96
 
 #: Beyond that, a doc line stops fitting on an index line.
 _DOC_CLIP = 62
@@ -91,7 +95,8 @@ def render_index(*, full: bool = True) -> str:
     components = [i for i in catalogue if isinstance(i, ComponentInfo)]
     helpers = [i for i in catalogue if isinstance(i, HelperInfo)]
 
-    width = max((len(i.ui_name) for i in catalogue), default=0) + 3
+    # ``ui.`` and two spaces: the longest name must not touch its family.
+    width = max((len(f"ui.{i.ui_name}") for i in catalogue), default=0) + 2
 
     out: list[str] = [
         f"# ui.* API — {len(components)} components, {len(helpers)} helpers",
@@ -109,6 +114,8 @@ def render_index(*, full: bool = True) -> str:
         "A state field is `name: type = field(default=…)` — a bare value is refused.",
         *textwrap.wrap(SERVER_HANDLER_RULE, 76, break_on_hyphens=False),
         "Full details: `describe <name> [<name> …]` — every card you need, one call.",
+        "No component for the job? The app writes its own: `describe Component`",
+        "(Python, themed), or `describe AnyWidget` when it needs JavaScript.",
         "",
     ]
 
@@ -220,12 +227,9 @@ def _render_component(info: ComponentInfo) -> str:
     out.extend(_theme_lines(info))
     # The universal kwargs this component refuses: off the list below,
     # with what to write instead. (Its own refused names are no parameter.)
-    refused = {name: why for name, why in info.refused if name in RESERVED_KWARGS}
+    universal, refused = universal_arguments(info)
     out.extend(f"{'Refused' if i == 0 else '':<12}{name}= — {why}"
                for i, (name, why) in enumerate(refused.items()))
-
-    universal = [k for k in RESERVED_KWARGS if k not in refused
-                 and (k not in FOCUS_BOUND_KWARGS or info.focus_target is not None)]
     out.extend(["", f"Accepted universal keyword arguments: {', '.join(universal)}"])
     return "\n".join(out)
 
@@ -389,7 +393,7 @@ def _method_lines(methods: tuple[MethodInfo, ...]) -> list[str]:
         call = f"{'async ' if method.is_async else ''}{method.name}({call_shape(method.params)})"
         out.append(f"{_INDENT}{call}  -> {method.returns_label}")
         if method.doc:
-            out.append(f"{_INDENT}{_INDENT}{method.doc.splitlines()[0]}")
+            out.append(f"{_INDENT}{_INDENT}{first_paragraph(method.doc)}")
     return out
 
 
@@ -474,15 +478,20 @@ def _param_lines(
             said.append("bindable")
         return f"   ({', '.join(said)})" if said else ""
 
-    lines = [
-        f"{_INDENT}{p.name:<{name_w}}{p.type_label:<{type_w}}"
-        f"{f'= {p.default_label}' if p.default_label else ''}"
-        f"{marks(p)}"
-        for p in params
-    ]
+    under = _INDENT + " " * name_w
+    lines: list[str] = []
     star = _keyword_only_from(params) if call else None
-    if star is not None:
-        lines.insert(star, f"{_INDENT}{'*':<{name_w}}(the parameters below are named, never positional)")
+    for index, p in enumerate(params):
+        if index == star:
+            lines.append(f"{_INDENT}{'*':<{name_w}}(the parameters below are named, never positional)")
+        lines.append(
+            f"{_INDENT}{p.name:<{name_w}}{p.type_label:<{type_w}}"
+            f"{f'= {p.default_label}' if p.default_label else ''}"
+            f"{marks(p)}"
+        )
+        if p.doc:
+            lines.extend(textwrap.wrap(p.doc, width=_DOC_WIDTH,
+                                       initial_indent=under, subsequent_indent=under))
     return lines
 
 

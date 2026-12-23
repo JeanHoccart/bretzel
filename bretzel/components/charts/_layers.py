@@ -15,7 +15,6 @@ Three layers, shared by the charts:
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from datetime import datetime
 from typing import Any
 
 from bretzel.components.base import reject_component
@@ -26,9 +25,10 @@ from bretzel.components.charts._svg import (
     _pct,
     compute_ticks,
     compute_time_ticks,
-    format_value,
     is_month_ticks,
     localized_attr,
+    tick_labels,
+    x_to_moment,
 )
 from bretzel.components.charts.series import Series, month_label
 from bretzel.core.tree import Element
@@ -163,7 +163,7 @@ def render_axis_layer(
             "y1": _fmt(y_scale(ticks[0])),
             "y2": _fmt(y_scale(ticks[-1])),
         }, children=()))
-    for tick in ticks:
+    for tick, label in zip(ticks, tick_labels(ticks, y_format, y_unit), strict=True):
         ty = y_scale(tick)
         if show_gridlines:
             children.append(Element(tag="line", attrs={
@@ -178,7 +178,7 @@ def render_axis_layer(
                 "font-size": str(axis_font),
                 "text-anchor": "end",
                 "dominant-baseline": "middle",
-            }, children=(TextNode(format_value(tick, y_format, y_unit)),)))
+            }, children=(TextNode(label),)))
     return Element(tag="g", attrs={"class": group_class},
                    children=tuple(children))
 
@@ -391,9 +391,9 @@ def render_x_axis_labels(
     by_month = (timed is not None and getattr(x_format, "automatic", False)
                 and is_month_ticks(ticks))
     children: list[Element] = []
-    for tick in ticks:
-        label = (month_label(datetime.fromtimestamp(tick)) if by_month
-                 else format_value(tick, x_format, x_unit))
+    labels = ([month_label(x_to_moment(t)) for t in ticks] if by_month
+              else tick_labels(ticks, x_format, x_unit))
+    for tick, label in zip(ticks, labels, strict=True):
         children.append(Element(tag="text", attrs={
             "class": label_cls,
             "x": _pct(x_scale(tick)),

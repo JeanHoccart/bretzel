@@ -225,8 +225,8 @@ def serialize_attrs(attrs: Mapping[str, Any]) -> str:
         # Judged as written: a URL object (pydantic ``AnyUrl``,
         # ``httpx.URL``) is the same ``javascript:`` once in the page.
         text = str(value)
-        if base and name in _base_path.BASED_ATTRS:
-            text = _base_path.with_base(text, base)
+        if base:
+            text = _base_path.attr_with_base(name, text, base)
         if text == "" and name in _EMPTY_IS_A_BUG:
             continue
         if name in URL_ATTRS and is_script_url(text):

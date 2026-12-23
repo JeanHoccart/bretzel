@@ -43,7 +43,13 @@ from bretzel.render.context import maybe_current_context
 
 
 class Title(Component):
-    """Page-level ``<title>`` override (side-effect component)."""
+    """Sets the page's title, the text of the browser tab, from inside the
+    page; it draws nothing.
+
+    Args:
+        text: The title, in place of ``@page(title=…)``. Called twice, the
+            last call wins.
+    """
 
     IS_CONTAINER: ClassVar[bool] = False
     # No reactive surface — ``<head>`` is SSR-only ; live-update is a

@@ -80,7 +80,9 @@ SCHEDULER_THEME: dict[str, Any] = {
         "all_day": "relative flex-1 min-w-0",
         "all_day_bar": (
             "absolute flex items-center rounded-field px-3 "
-            "bg-(--bz-bg) text-(--bz-text) text-sm font-medium"
+            "bg-(--bz-bg) text-(--bz-text) text-sm font-medium outline-none "
+            "focus-visible:ring-2 focus-visible:ring-(--bz-focus) "
+            "[&[role=button]]:cursor-pointer [&[role=button]]:hover:bg-(--bz-bg-hover)"
         ),
         "all_day_title": "truncate",
         "body": "flex items-start pt-3",
@@ -105,10 +107,12 @@ SCHEDULER_THEME: dict[str, Any] = {
         ),
         "event_row": "flex flex-wrap items-baseline justify-between gap-x-2 min-w-0",
         "event_title": "min-w-0 truncate text-sm font-medium",
-        "event_subtitle": "min-w-0 truncate text-sm opacity-70",
+        # The second text stands back by its weight, never by an ``opacity``:
+        # the ink on its own wash has nothing to give (2.7:1 at 70 %).
+        "event_subtitle": "min-w-0 truncate text-sm",
         "event_line": "flex min-w-0 items-baseline gap-1.5 text-xs leading-tight",
         "event_line_title": "min-w-0 truncate font-medium",
-        "event_line_time": "shrink-0 tabular-nums opacity-70",
+        "event_line_time": "shrink-0 tabular-nums",
         "month_head": "flex",
         "month_head_cell": "flex flex-1 min-w-0 justify-center pb-2",
         "month": (
@@ -138,7 +142,7 @@ SCHEDULER_THEME: dict[str, Any] = {
             "data-[bz-dragging]:opacity-40 data-[bz-ghost]:pointer-events-none "
             "data-[bz-ghost]:shadow-lg"
         ),
-        "chip_time": "shrink-0 tabular-nums opacity-70",
+        "chip_time": "shrink-0 tabular-nums",
         "chip_title": "min-w-0 truncate font-medium",
         "resize": "absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize",
         "tag": (

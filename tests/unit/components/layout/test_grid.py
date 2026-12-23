@@ -155,3 +155,10 @@ class TestGapResponsive:
             g = Grid(cols={"base": 1, "phone": 2})
             with pytest.raises(ComponentUsageError, match="unknown breakpoint"):
                 g.render()
+
+
+@pytest.mark.parametrize("cols", [3.0, True, {"base": 1, "md": 12 / 4}])
+def test_a_count_that_is_not_an_int_is_refused(cols) -> None:
+    """``12 / 4`` rendait une seule colonne, sans un mot."""
+    with render_isolated(), pytest.raises(ComponentUsageError, match="is an int"):
+        Grid(cols=cols)

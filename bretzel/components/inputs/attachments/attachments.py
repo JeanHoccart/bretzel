@@ -85,10 +85,12 @@ from bretzel.components.base.dismiss import dismiss_button
 from bretzel.components.base.events import item_action_attrs, posts_its_files
 from bretzel.components.base.field_wiring import relocate_handlers, trigger_event
 from bretzel.components.inputs.attachments.theme import ATTACHMENTS_THEME
+from bretzel.core.base_path import with_base
 from bretzel.core.tree import Element, Node
 from bretzel.core.tree import TextNode as _TextNode
 from bretzel.render import template, text
 from bretzel.render.context import maybe_current_context
+from bretzel.state.scopes.client import ClientAction
 
 # Python event names use underscores ; the slab dispatches kebab-case
 # DOM events. ``change`` is already kebab-safe ; only the ``upload_*``
@@ -175,7 +177,54 @@ def server_files(files: Iterable[Any] | None) -> tuple[dict[str, Any], ...]:
 
 
 class Attachments(Component):
-    """The list of files joined to something; any button adds to it with ``.pick()``."""
+    """The list of files joined to something; any button adds to it with ``.pick()``.
+
+    Args:
+        display: How the files are listed: ``"chips"`` (one chip per file,
+            wrapping), ``"strip"`` (tiles on one scrolling row) or
+            ``"grid"`` (large tiles that wrap).
+        files: The files the server already holds, shown in the list. Each
+            is a name, or a dict with ``name`` and optionally ``size`` (in
+            bytes), ``type``, ``href`` (a link) and ``key``.
+        multiple: Lets the user join several files; without it, a new file
+            replaces the previous one.
+        accept: The file types taken, as in HTML: ``"image/*,.pdf"`` or
+            ``["image/*", ".pdf"]``. Checked in the browser and again on
+            the server.
+        max_size_mb: The largest file taken, in megabytes; a bigger one is
+            refused with a message, and again on the server.
+        max_files: With ``multiple=True``, the most files the list holds;
+            the extra ones are refused with a message.
+        required: Has the browser refuse a form sent with no file picked,
+            but only in a ``ui.form`` given ``attrs={"novalidate": False}``;
+            files from ``files=`` do not count.
+        upload_url: Sends each file as soon as it is picked, by a POST to
+            this URL (form field ``file``), with a progress bar. Without
+            it, files leave with the form or a server ``on_change``.
+        show_previews: Shows a thumbnail for each image in the ``"strip"``
+            and ``"grid"`` displays; turned off, an icon instead.
+        paste: Joins the files of a paste (Ctrl+V) anywhere in the
+            enclosing form, or on the list outside a form; one such list
+            per form.
+        drop: Where files can be dropped to join the list: ``"form"``
+            (anywhere on the enclosing form) or ``"self"`` (on the list).
+            Without it, a drop adds nothing.
+        name: The field name the files are sent under, in the form and to
+            a server ``on_change``; ``"files"`` without it.
+        on_change: What runs when files are added or removed: a server
+            function receives them under ``name=`` (an ``UploadFile``, or a
+            list), and outside a form the list then empties. Or a client
+            action.
+        on_upload_start: With ``upload_url=``, what runs when a file starts
+            its upload: a server function or a client action.
+        on_upload_complete: With ``upload_url=``, what runs when the URL
+            accepts a file (a 2xx answer).
+        on_upload_error: With ``upload_url=``, what runs when a file's
+            upload fails: an error answer or a network error.
+        on_remove: What runs on the × of a file from ``files=``: a server
+            function receives that file's ``key`` (its name, without one).
+            Without it, those files have no ×.
+    """
 
     THEME: ClassVar[dict[str, Any]] = ATTACHMENTS_THEME
     THEME_KEY: ClassVar[str] = "attachments"
@@ -228,11 +277,11 @@ class Attachments(Component):
         paste: bool = False,
         drop: str | None = None,
         name: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
-        on_upload_start: Callable[..., Any] | str | None = None,
-        on_upload_complete: Callable[..., Any] | str | None = None,
-        on_upload_error: Callable[..., Any] | str | None = None,
-        on_remove: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_upload_start: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_upload_complete: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_upload_error: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_remove: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         owner = f"ui.{type(self).THEME_KEY}"
@@ -326,7 +375,7 @@ class Attachments(Component):
         if self._max_files is not None:
             opts["maxFiles"] = self._max_files
         if self._upload_url:
-            opts["uploadUrl"] = self._upload_url
+            opts["uploadUrl"] = with_base(self._upload_url)
         # The refusal messages, in the app's language: templates the
         # runtime fills (``{name}``, ``{size}``…), as the calendar does.
         opts["texts"] = {key: template(f"attachments.{key}") for key in _RUNTIME_TEXTS}

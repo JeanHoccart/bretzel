@@ -59,7 +59,24 @@ from bretzel.core.tree import Element
 
 
 class Video(Component):
-    """Render a native video player with reserved layout space."""
+    """A video player, drawn by the browser, that keeps its space while the video loads.
+
+    Args:
+        src: The address of the video file.
+        poster: An image shown before the video plays.
+        ratio: Reserves the space before the video loads: ``video`` (16:9),
+            ``square``, ``portrait`` (3:4) or ``wide`` (21:9). Without it,
+            the page shifts once the video arrives.
+        fit: How the picture fills the ``ratio``: ``contain`` (the default,
+            the whole picture) or ``cover`` (cropped to fill).
+        controls: Shows the browser's play bar; on by default.
+        autoplay: Starts playing on load, with the sound off, as browsers
+            require.
+        loop: Starts again from the beginning when it ends.
+        muted: Starts with the sound off.
+        tracks: Subtitle, caption or chapter files, each made with
+            ``ui.track``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = VIDEO_THEME
     THEME_KEY: ClassVar[str] = "video"

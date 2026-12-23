@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import base64
 import functools
+import inspect
 import json
 import sys
 from collections.abc import Callable, Iterable, Mapping
@@ -83,6 +84,12 @@ def encode_action_id(handler: Callable[..., Any]) -> str:
         raise HandlerResolutionError(
             f"Closure handler {qualname!r} can't be addressed via "
             "sys.modules. Move the function to module level."
+        )
+    if inspect.ismethod(handler) and not isinstance(handler.__self__, type):
+        raise HandlerResolutionError(
+            f"Handler {qualname!r} is a method of an object, which the request "
+            "comes back without. Use a function at module level, a "
+            "@staticmethod or a @classmethod."
         )
     if not module or not qualname:
         raise HandlerResolutionError(

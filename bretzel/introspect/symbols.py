@@ -23,6 +23,7 @@ from functools import cache
 from types import MappingProxyType
 
 from bretzel.components.base import Component
+from bretzel.introspect._param_docs import split_args
 from bretzel.introspect._signature import describe_callable
 from bretzel.introspect.algebra import describe_client_algebra
 from bretzel.introspect.methods import describe_method_surface, describe_namespace_surface
@@ -138,8 +139,9 @@ def _split(name: str) -> tuple[str, str | None]:
 
 
 def _docstring(value: object) -> str | None:
-    """The WHOLE docstring — that is the difference from the index."""
-    doc = inspect.getdoc(value)
+    """The WHOLE docstring — that is the difference from the index — but
+    its ``Args:``: each sentence is printed under its parameter."""
+    doc = split_args(inspect.getdoc(value))[0]
     return doc.strip() if doc else None
 
 

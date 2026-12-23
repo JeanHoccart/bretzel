@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
+import re
 from collections.abc import Callable
 from typing import Any, ClassVar
 
@@ -76,18 +77,22 @@ from bretzel.components.inputs.time_picker.theme import TIME_PICKER_THEME
 from bretzel.core.tree import Element, Node
 from bretzel.core.tree import TextNode as TextNode
 from bretzel.render import text
+from bretzel.state.scopes.client import ClientAction
 
 #: The two parts, in the order you read them. The indices are those of
 #: the tuple returned by ``_parts()`` in ``$bz.time.scope`` — a single
 #: place names them on each side.
 HOUR, MINUTE = 0, 1
 
+_HOUR_TEXT = re.compile(r"(\d{1,2}):(\d{2})(?::[\d.]+)?")
+
 
 def time_to_hhmm(value: Any, *, owner: str = "TimePicker") -> str:
     """Coerce a time value to ``"HH:MM"``.
 
     ``None`` → ``""`` (empty field); a ``datetime.time`` → its ``HH:MM``
-    form; a string passes (already normalised, or the caller's SSR seed).
+    form; a string that reads as an hour too (``"9:00"``, ``"09:00:00"``),
+    since the bounds compare as text; any other string passes.
     Everything else is a usage error, raised with ``owner`` in the
     message so the author sees WHO refused.
 
@@ -101,7 +106,8 @@ def time_to_hhmm(value: Any, *, owner: str = "TimePicker") -> str:
     if isinstance(value, _dt.time):
         return f"{value.hour:02d}:{value.minute:02d}"
     if isinstance(value, str):
-        return value
+        read = _HOUR_TEXT.fullmatch(value.strip())
+        return f"{int(read[1]):02d}:{read[2]}" if read else value
     raise ComponentUsageError(
         f"{owner} value must be time / None / str, "
         f"got {type(value).__name__}: {value!r}"
@@ -134,7 +140,35 @@ def _in_bounds(candidate: str, low: str, high: str) -> bool:
 
 
 class TimePicker(ValueCommands, FocusCommands, Component):
-    """Render a time field with hour and minute panels."""
+    """A time field: type the time, or pick the hour and the minutes from two columns.
+
+    Args:
+        value: The picked time, an ``"HH:MM"`` string such as ``"09:30"`` (a
+            ``datetime.time`` is accepted too); bind it to a state field to
+            read it back.
+        placeholder: The hint shown in the empty field. Without it, the
+            browser's own time pattern for the page's language.
+        step: The minutes between two choices of the minute column, from 1 to
+            60; the default 15 offers :00, :15, :30 and :45.
+        min: The earliest time offered, an ``"HH:MM"`` string or a ``time``;
+            the hours with no allowed minute are greyed out.
+        max: The latest time offered, an ``"HH:MM"`` string or a ``time``; the
+            hours with no allowed minute are greyed out.
+        required: Marks the field as one that must be filled; screen readers
+            announce it, and checking it is left to your server code.
+        clearable: Shows a button that empties the field while it holds a
+            time; on by default.
+        close_on_pick: Closes the panel once a minute is picked (picking the
+            hour leaves it open); on by default.
+        hour_label: The short heading of the hours column, such as ``"H"``,
+            which also names the column for screen readers. Without it, the
+            word for hours in the app's language.
+        minute_label: The short heading of the minutes column, such as
+            ``"Min"``, which also names the column for screen readers. Without
+            it, the word for minutes in the app's language.
+        name: The field name the time is sent under in a form. Without it, the
+            name of the state field bound to ``value``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = TIME_PICKER_THEME
     THEME_KEY: ClassVar[str] = "time_picker"
@@ -189,9 +223,9 @@ class TimePicker(ValueCommands, FocusCommands, Component):
         hour_label: str | None = None,
         minute_label: str | None = None,
         name: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
-        on_focus: Callable[..., Any] | str | None = None,
-        on_blur: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_focus: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_blur: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         reject_attribute_component(placeholder, owner="TimePicker", prop="placeholder")
@@ -438,8 +472,11 @@ class TimePicker(ValueCommands, FocusCommands, Component):
                         # The half day's column, built by the runtime
                         # when the page counts its hours by twelve.
                         "data-bz-period-label": text("time_picker.period"),
+                        # Bound, the locked field cannot open the panel, and
+                        # its cells must work once it is unlocked.
                         **({"data-bz-cells-disabled": "true"}
-                           if disabled else {}),
+                           if disabled and "disabled" not in self._binding_metadata
+                           else {}),
                     },
                     children=(
                         self._column(

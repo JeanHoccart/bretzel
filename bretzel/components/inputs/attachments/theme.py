@@ -44,7 +44,7 @@ ATTACHMENTS_THEME: dict[str, Any] = {
             "bg-error-wash border-(length:--bz-stroke) border-error-edge"
         ),
         "error_text": (
-            "text-xs font-medium text-error"
+            "bz-c-error text-xs font-medium text-(--bz-text)"
         ),
         # ── The "strip" presentation (``display="strip"``) ─────────
         #
@@ -130,12 +130,13 @@ ATTACHMENTS_THEME: dict[str, Any] = {
         # No dimension here: the box comes from ``sizes["remove_btn"]``
         # and the glyph from ``sizes["remove_btn_icon_size"]``.
         # ``z-10``: above the link that covers the card (``file_link``).
+        # Its own bridge: the × turns the error's ink, not the list's.
         "remove_btn": (
-            "absolute z-10 -top-2 -right-2 inline-flex items-center "
+            "bz-c-error absolute z-10 -top-2 -right-2 inline-flex items-center "
             "justify-center rounded-full bg-surface text-muted "
             "border-(length:--bz-stroke) border-line shadow-sm "
-            "hover:bg-error-wash hover:text-error "
-            "active:scale-90 active:bg-error-wash active:text-error "
+            "hover:bg-error-wash hover:text-(--bz-text) "
+            "active:scale-90 active:bg-error-wash active:text-(--bz-text) "
             "focus-visible:outline-none "
             "focus-visible:ring-2 focus-visible:ring-error-ring "
             "transition"
@@ -203,9 +204,9 @@ ATTACHMENTS_THEME: dict[str, Any] = {
         ),
         # An INLINE ×, in the chip's flow.
         "chip_remove_btn": (
-            "relative z-10 shrink-0 inline-flex items-center justify-center "
-            "rounded-full text-muted hover:bg-error-wash hover:text-error "
-            "active:scale-90 active:bg-error-wash active:text-error "
+            "bz-c-error relative z-10 shrink-0 inline-flex items-center justify-center "
+            "rounded-full text-muted hover:bg-error-wash hover:text-(--bz-text) "
+            "active:scale-90 active:bg-error-wash active:text-(--bz-text) "
             "transition-colors"
         ),
         # A file the server holds, with a link (``files=[{"href": …}]``):

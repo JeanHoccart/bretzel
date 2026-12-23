@@ -56,16 +56,18 @@ BANNER_THEME: dict[str, Any] = {
     },
     # Color-flavoured backgrounds — softer than Alert's so the banner
     # doesn't overwhelm the page chrome above it. A ``/8`` wash for
-    # the wash and a hairline of the colour along its foot.
+    # the wash and a hairline of the colour along its foot. The words take
+    # the colour's TEXT step (the root carries the bridge of ``color=``):
+    # the fill colour does not read on its own wash (1.8 for ``warning``).
     "variants": {
-        "info":    {"root": "bg-info-wash border-info-edge text-info"},
-        "success": {"root": "bg-success-wash border-success-edge text-success"},
-        "warning": {"root": "bg-warning-wash border-warning-edge text-warning"},
-        "error":   {"root": "bg-error-wash border-error-edge text-error"},
+        "info":    {"root": "bg-info-wash border-info-edge text-(--bz-text)"},
+        "success": {"root": "bg-success-wash border-success-edge text-(--bz-text)"},
+        "warning": {"root": "bg-warning-wash border-warning-edge text-(--bz-text)"},
+        "error":   {"root": "bg-error-wash border-error-edge text-(--bz-text)"},
         # Neutral / muted variants for generic info that doesn't need
         # a semantic flag.
         "muted":   {"root": "bg-tint border-line-strong text-text"},
-        "primary": {"root": "bg-primary-wash border-primary-edge text-primary"},
+        "primary": {"root": "bg-primary-wash border-primary-edge text-(--bz-text)"},
     },
     "sizes": {
         # ``close``: an ``xs`` / ``sm`` / ``md`` control's height.

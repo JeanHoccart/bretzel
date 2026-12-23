@@ -393,16 +393,9 @@ def anchored_panel_effect(
     BEFORE floating measures (so ``offsetWidth`` is correct in the
     same synchronous run — no flash, no zero-size measure).
 
-    Anchor resolution adapts to the trigger shape. Popover / Dropdown /
-    Tooltip wrap their trigger in a ``display:contents`` span (no box of
-    its own) so we anchor on its ``firstElementChild`` — the real
-    trigger box. Select / Combobox put ``bz-ref="bztrigger"`` directly
-    on the trigger ``<button>`` / ``<div>`` (a real box), so we anchor
-    on the ref itself ; using ``firstElementChild`` there would anchor
-    on an inner label span / pills row and mis-align the panel. The
-    ``display:contents`` probe picks the right one at runtime without a
-    per-component flag. Falls back to the panel's previous sibling if
-    the ref is missing.
+    The anchor is the ref, or the panel's previous sibling if it is
+    missing; ``floating`` goes down to the first element that has a box
+    (``$bz.helpers.boxOf``), so the trigger's shape does not matter.
 
     ``match_width=True`` pins the panel's width to the trigger's — min
     AND max, so a long option wraps inside the trigger's box instead of
@@ -457,11 +450,7 @@ def anchored_panel_effect(
         f"($el._bzFloatP !== __p || $el.style.position !== 'fixed')) {{ "
         f"$el._bzFloat(); $el._bzFloat = null; }} "
         f"if (!$el._bzFloat) {{ "
-        f"const __t = $refs.{trigger_ref}; "
-        f"const __a = __t "
-        f"? (getComputedStyle(__t).display === 'contents' "
-        f"? (__t.firstElementChild || __t) : __t) "
-        f": $el.previousElementSibling; "
+        f"const __a = $refs.{trigger_ref} || $el.previousElementSibling; "
         f"$el._bzFloat = $bz.helpers.floating(__a, $el, {opts}); "
         f"$el._bzFloatP = __p; }} "
         # OPENING (not a re-attach while open): the field marked
@@ -484,12 +473,10 @@ def anchored_trigger_wrapper(
 ) -> Element:
     """Wrap a caller-supplied trigger for an anchored overlay.
 
-    The ``display:contents`` box is not cosmetic and not optional :
-    :func:`anchored_panel_effect` probes ``getComputedStyle(ref).display
-    === 'contents'`` to decide whether to anchor on the ref or on its
-    ``firstElementChild``. A wrapper that loses ``class="contents"`` or
-    ``bz-ref="bztrigger"`` makes the panel anchor on a zero-size box —
-    off-screen, silently.
+    ``class="contents"`` keeps the wrapper out of the layout: the trigger
+    is placed as if it were alone. ``bz-ref="bztrigger"`` is what
+    :func:`anchored_panel_effect` anchors on; without it, the panel falls
+    back to its previous sibling.
 
     Popover, Dropdown and Combobox each wrote this by hand, differing
     only in ``aria-haspopup`` (``dialog`` / ``menu`` / ``listbox``) and,

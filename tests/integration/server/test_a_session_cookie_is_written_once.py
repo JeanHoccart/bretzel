@@ -140,3 +140,18 @@ def test_a_login_rotates_an_existing_session() -> None:
     assert len(posed) == 1, posed
     assert posed[0] != before, "la session n'a pas tourné à la connexion"
     assert posed[0] == response.text
+
+
+def test_a_neighbours_cookie_does_not_hide_ours() -> None:
+    """A script on the same host writes ``theme={"a":1}``: the RFC refuses
+    that cookie, browsers send it, and the session next to it still counts."""
+    with TestClient(build_app(), follow_redirects=False) as client:
+        client.get("/entrer")
+        jar = "; ".join(f"{name}={value}" for name, value in client.cookies.items())
+        mine = client.get("/rien").text
+        client.cookies.clear()
+        for theirs in ('theme={"a":1}', "gdpr", "nom=Zoé", 'x="a b'):
+            response = client.get(
+                "/rien", headers={"Cookie": f"{theirs}; {jar}".encode()})
+            assert response.text == mine, theirs
+            assert session_cookies(response) == [], theirs

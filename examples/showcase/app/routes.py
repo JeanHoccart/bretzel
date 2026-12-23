@@ -10,7 +10,7 @@ import importlib
 from bretzel import layout, page
 from examples.showcase.app.catalog import CATALOG, module_name
 from examples.showcase.app.layout import shell as shell_fn
-from examples.showcase.features import home, studio, testing
+from examples.showcase.features import home, studio
 
 shell = layout(shell_fn)
 
@@ -19,8 +19,6 @@ PAGES = [
          description=home.SUMMARY)(home.page),
     page("/studio", layout=shell, title="Theme studio — Bretzel UI",
          description=studio.SUMMARY)(studio.page),
-    page("/testing", layout=shell, title="Testing without a browser — Bretzel UI",
-         description=testing.SUMMARY)(testing.page),
 ]
 
 for _group, entries in CATALOG:

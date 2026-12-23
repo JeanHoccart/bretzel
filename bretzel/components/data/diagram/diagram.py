@@ -92,6 +92,7 @@ from bretzel.components.data.diagram.theme import DIAGRAM_THEME
 from bretzel.core.tree import Element, Node, TextNode
 from bretzel.render import text
 from bretzel.render.context import current_context
+from bretzel.state.types import wire_text
 from bretzel.theme.bridges import bridge_class
 
 #: A click on an interactive child of a node (a button placed by a
@@ -173,7 +174,23 @@ def node(
     group: str | None = None,
     width: float | None = None,
 ) -> GraphNode:
-    """Describe a graph node for ``ui.diagram``."""
+    """One node of a ``ui.diagram``: its key, and what its box shows.
+
+    Args:
+        key: The node's unique key, the one the edges, ``focus`` and
+            ``value`` name.
+        label: The text shown in the box, or a component. Without it, the
+            key.
+        icon: An icon name shown before the label.
+        color: The color of the node's icon, a color of the theme such as
+            ``primary`` or ``warning``.
+        badge: A short text shown in a small grey badge after the label.
+        group: A group name, written on the node's element as
+            ``data-bz-group`` and passed to ``render=``; the layout does
+            not use it.
+        width: The box's width in px. Without it, the width of the
+            diagram's ``size`` (160 at ``md``).
+    """
     return GraphNode(
         key=key, label=label, icon=icon, color=color,
         badge=badge, group=group, width=width,
@@ -188,7 +205,17 @@ def edge(
     style: str = "solid",
     color: str | None = None,
 ) -> GraphEdge:
-    """Describe a graph edge for ``ui.diagram``."""
+    """One arrow of a ``ui.diagram``, from ``source`` to ``target``.
+
+    Args:
+        source: The key of the node the arrow leaves.
+        target: The key of the node the arrow points to.
+        label: A name for the relation, such as ``"uses"``, written as the
+            arrow's SVG ``<title>``.
+        style: ``solid`` or ``dashed``.
+        color: The arrow's color, a color of the theme such as
+            ``primary`` or ``warning``.
+    """
     return GraphEdge(
         source=source, target=target, label=label, style=style, color=color
     )
@@ -213,7 +240,41 @@ def _as_node(item: Any) -> GraphNode:
 
 
 class Diagram(Component):
-    """Render a server-laid-out directed graph in layers."""
+    """A diagram of boxes linked by arrows, laid out in layers, where a
+    click on a node lights up what touches it.
+
+    Args:
+        value: The key of the selected node: it and its neighbours stay
+            lit, the rest dims. A click selects, a second click or a click
+            outside clears it.
+        edges: The arrows: ``(source, target)`` pairs of node keys, or
+            ``ui.edge(...)``. Without ``nodes=``, the nodes are the ones
+            the edges name.
+        nodes: The nodes: keys, or ``ui.node(...)`` for a label, an icon
+            or a badge. Every edge must then name nodes listed here.
+        focus: The key of a node to centre on: only the nodes within
+            ``depth`` steps of it are drawn. Without it, the whole graph.
+        depth: How many arrows away from ``focus`` a node can be and
+            still be drawn.
+        direction: ``right`` lays the layers out from left to right,
+            ``down`` from top to bottom.
+        render: A function receiving each node (``key``, ``label``,
+            ``icon``, ``color``, ``badge``, ``group``) and returning what
+            its box shows. Without it, the icon, label and badge.
+        on_item_click: What runs when a node is clicked outside its
+            buttons and links: a Python function on the server receives
+            the node's key, a client action reads it as
+            ``$event.detail.key``.
+        color: The color of the nodes' outlines and of the arrows, a
+            color of the theme; grey (``muted``) by default.
+        empty_text: The title shown when there is no node to draw.
+            Without it, "No graph." in the page's language.
+        empty_icon: The icon shown when there is no node to draw, an icon
+            name or a component.
+        empty_description: A line of text under the empty title.
+        empty: A function with no argument whose result replaces the
+            whole empty state.
+    """
 
     THEME: ClassVar[dict[str, Any]] = DIAGRAM_THEME
     THEME_KEY: ClassVar[str] = "diagram"
@@ -493,10 +554,11 @@ class Diagram(Component):
             list(self._click) if isinstance(self._click, (list, tuple))
             else [self._click]
         )
-        # A node on which there is something to do announces itself as
-        # such. The highlight alone is not enough to make it a button —
-        # it fires on the click, not on the keyboard.
-        if any(callable(h) for h in handlers if h is not None):
+        # A node on which there is something to do — an action, a pick the
+        # app holds — announces itself as such. The highlight alone is not
+        # enough to make it a button.
+        held = ("value" in self._binding_metadata or self._value_server_backed("value"))
+        if held or any(h is not None for h in handlers):
             attrs["role"] = "button"
             attrs["tabindex"] = "0"
             attrs["bz-on:keydown"] = _NODE_CLICK_KEYDOWN
@@ -558,11 +620,9 @@ class Diagram(Component):
         # second would reuse the first's arrow — same shape here, but a
         # different ``color=`` would make it diverge.
         marker = f"{self.id or 'bz-diagram'}__arrow"
-        by_pair = {(e.source, e.target): e for e in edges}
         paths: list[Node] = []
-        for route in placed.routes:
-            spec = by_pair.get((route.source, route.target))
-            slot = _EDGE_STYLES[spec.style if spec else "solid"]
+        for spec, route in zip(edges, placed.routes, strict=True):
+            slot = _EDGE_STYLES[spec.style]
             attrs: dict[str, Any] = {
                 "d": route.path,
                 "class": theme.get(slot, theme.get("edge", "")),
@@ -579,10 +639,10 @@ class Diagram(Component):
             }
             # The stroke reads ``--bz-border``: the edge's own bridge says
             # of which colour, as a series does on a chart.
-            if spec is not None and spec.color:
+            if spec.color:
                 refuse_unknown_color(self, spec.color)
                 attrs["class"] = f"{attrs['class']} {bridge_class(spec.color)}"
-            if spec is not None and spec.label:
+            if spec.label:
                 paths.append(
                     Element(
                         tag="path",
@@ -731,7 +791,7 @@ class Diagram(Component):
     ) -> tuple[dict[str, Any], Element | None]:
         """The root's attributes, and the hidden input if one is needed."""
         binding = self._binding_metadata.get("value")
-        initial = str(self._reactive_values.get("value") or "")
+        initial = wire_text(self._reactive_values.get("value"))
         (scope_key,) = self._scope_keys("value")
         # Bound: the store cell IS the truth, it is not duplicated
         # locally (that would race the framework's application of the

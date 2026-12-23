@@ -59,7 +59,18 @@ def _cols_class(cols: Any) -> str:
 
 
 class Grid(Component):
-    """Two-dimensional layout container."""
+    """A grid that lines its children up in rows and columns.
+
+    Args:
+        cols: The number of columns, 1 to 12, a dict by screen width such as
+            ``{"base": 1, "md": 3}``, or a Tailwind class. Without it, one
+            column.
+        min_col: The narrowest a column may be: ``12rem``, ``16rem``,
+            ``20rem`` or ``24rem``; the grid fits as many columns as the
+            room allows. Not with ``cols``.
+        gap: The space between cells: ``none``, ``xs``, ``sm``, ``md`` (the
+            default), ``lg`` or ``xl``, or a dict by screen width.
+    """
 
     THEME: ClassVar[dict[str, Any]] = GRID_THEME
     THEME_KEY: ClassVar[str] = "grid"
@@ -131,9 +142,13 @@ class Grid(Component):
         """
         values = cols.items() if isinstance(cols, dict) else (("", cols),)
         for breakpoint, n in values:
-            if isinstance(n, bool) or not isinstance(n, int) or n in GRID_COLS:
+            if n is None or isinstance(n, str) or (type(n) is int and n in GRID_COLS):
                 continue
             where = f"cols[{breakpoint!r}]" if breakpoint else "cols"
+            if type(n) is not int:
+                raise ComponentUsageError(
+                    f"ui.grid({where}={n!r}): a column count is an int — "
+                    f"``12 / 4`` is a float, ``12 // 4`` is not.")
             raise ComponentUsageError(
                 f"ui.grid({where}={n}): an int column count goes from "
                 f"{GRID_COLS.start} to {GRID_COLS.stop - 1}. Its class is "

@@ -33,6 +33,7 @@ from fastapi.openapi.docs import get_swagger_ui_html
 from starlette.responses import HTMLResponse
 from starlette.routing import Match
 
+from bretzel.core.base_path import with_base
 from bretzel.render.shell import favicon_href
 from bretzel.server.security import CSP_HEADER, build_policy
 
@@ -71,16 +72,20 @@ def register_api_docs(fastapi: FastAPI, bretzel_app: BretzelApp) -> None:
         schemes = schema.setdefault("components", {}).setdefault("securitySchemes", {})
         schemes.setdefault("bearer", {"type": "http", "scheme": "bearer"})
         schema.setdefault("security", [{"bearer": []}])
+        if config.base_path:
+            # Where « Try it out » and a generated client send the calls.
+            schema.setdefault("servers", [{"url": config.base_path}])
         return schema
 
     fastapi.openapi = openapi_with_bearer  # type: ignore[method-assign]
 
+    favicon = favicon_href(config.favicon, getattr(bretzel_app, "_cache_bust", None))
     html = get_swagger_ui_html(
-        openapi_url=OPENAPI_ROUTE,
+        openapi_url=with_base(OPENAPI_ROUTE, config.base_path),
         title=f"{config.title} — API",
         swagger_js_url=_SWAGGER_JS,
         swagger_css_url=_SWAGGER_CSS,
-        swagger_favicon_url=favicon_href(config.favicon, getattr(bretzel_app, "_cache_bust", None)),
+        swagger_favicon_url=with_base(favicon, config.base_path),
     ).body
     headers: dict[str, str] = {}
     if config.csp is not False:

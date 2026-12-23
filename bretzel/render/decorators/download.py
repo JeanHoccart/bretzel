@@ -135,7 +135,7 @@ def download(
     filename: str | None = None,
     media_type: str | None = None,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-    """Mark a function as the producer for a file served at ``GET path``."""
+    """Give a function an address that returns a file instead of a page."""
     if not path.startswith("/"):
         raise ValueError(
             f"@download({path!r}): a route path starts with '/'. Without "

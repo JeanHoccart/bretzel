@@ -46,7 +46,17 @@ from bretzel.core.tree import Element
 
 
 class Audio(Component):
-    """Render a native audio player with visible controls by default."""
+    """A sound player, drawn by the browser, with its controls shown.
+
+    Args:
+        src: The address of the sound file.
+        controls: Shows the browser's play bar; on by default, since an
+            audio player without it is invisible.
+        autoplay: Starts playing on load; browsers block it until the user
+            has interacted with the page.
+        loop: Starts again from the beginning when it ends.
+        muted: Starts with the sound off.
+    """
 
     THEME: ClassVar[dict[str, Any]] = AUDIO_THEME
     THEME_KEY: ClassVar[str] = "audio"

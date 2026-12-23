@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 import re
+from datetime import date
+from decimal import Decimal
 
+import pytest
+
+from bretzel.components.base.attrs import ComponentUsageError
 from bretzel.components.base.testing import render_isolated
 from bretzel.components.charts.line_chart.line_chart import LineChart
 from bretzel.components.charts.series import Series
@@ -395,3 +400,22 @@ class TestLineChart:
         rendered = _ser(ticks_html_in)
         assert ">15<" not in rendered
         assert ">10<" in rendered
+
+
+def test_dates_before_1970_are_drawn() -> None:
+    with render_isolated():
+        out = serialize(LineChart([(date(1968, 5, 1), 1), (date(1969, 7, 20), 2)]).render())
+    assert "1969" in out or "1968" in out
+
+
+@pytest.mark.parametrize("bound", [float("nan"), "10", True])
+def test_a_bound_that_is_not_a_number_is_refused(bound: object) -> None:
+    with render_isolated(), pytest.raises(ComponentUsageError, match="y_max"):
+        LineChart([(1, 1), (2, 2)], y_max=bound).render()
+
+
+def test_a_decimal_is_a_number_everywhere() -> None:
+    with render_isolated():
+        out = serialize(LineChart([(1, Decimal("1.5")), (2, Decimal("2.5"))],
+                                  y_max=Decimal("10"), y_reference_lines=[Decimal("2")]).render())
+    assert "<path" in out

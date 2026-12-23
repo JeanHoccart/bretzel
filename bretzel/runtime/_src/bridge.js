@@ -268,9 +268,31 @@
 
   /* The address bar's path as the app knows it: what ``current_path`` holds
    * and what the menu entries are compared with. */
-  $bz._localPath = function () {
-    const p = window.location.pathname;
-    return BASE && (p === BASE || p.startsWith(BASE + "/")) ? p.slice(BASE.length) || "/" : p;
+  $bz._localPath = function () { return $bz._withoutBase(window.location.pathname); };
+
+  /* An address the page shows, as the app writes it: ``without_base``. */
+  $bz._withoutBase = function (url) {
+    return BASE && (url === BASE || url.startsWith(BASE + "/")) ? url.slice(BASE.length) || "/" : url;
+  };
+
+  /* The way back: an address written from the app's own root, as the
+   * browser must ask for it. The mirror of ``with_base``
+   * (core/base_path.py), for one only the client knows: the server
+   * prefixes what it writes itself. */
+  $bz._withBase = function (url) {
+    return BASE && /^\/(?!\/)/.test(url) ? BASE + url : url;
+  };
+
+  /* The same for a bound attribute, ``bz-attr:``: the mirror of
+   * ``attr_with_base``, whose list and pattern are substituted at build
+   * time. No component binds a ``srcset``. */
+  const BASED_ATTRS = new Set("__BASED_ATTRS__".split(" "));
+  const CSS_URL = /__CSS_URL__/gi;
+  $bz._attrWithBase = function (name, value) {
+    if (!BASE) return value;
+    if (BASED_ATTRS.has(name)) return $bz._withBase(value);
+    if (name !== "style") return value;
+    return value.replace(CSS_URL, function (_, head, url) { return head + $bz._withBase(url); });
   };
 
   /* The THIRD key, reserved: "a navigation is in flight". The shell's
@@ -477,7 +499,9 @@
    * ``render/shell.py``), its ``<script>`` tags included: htmx and this
    * runtime would boot a SECOND time in the same window at each Back,
    * every listener doubled. A page with no outlet is reloaded: one boot,
-   * always.
+   * always. Between two entries of the SAME page that differ by their
+   * ``#anchor``, nothing is fetched: what was typed there stays, as in
+   * any page.
    *
    * ``scrollIntoViewOnBoost`` is turned off: htmx scrolls a boosted
    * link's target into view — the outlet's top, under the pane's
@@ -488,6 +512,8 @@
   const SCROLL_KEPT = 50;
   const scrollPositions = new Map();
   let scrollEntry = null;
+  //: The address of the entry shown, to tell where a Back came from.
+  let shownAddress = "";
   //: The navigation swap awaited: its target, and the positions to set
   //: back (``null``: the top, or the anchor).
   let scrollPending = null;
@@ -498,6 +524,7 @@
 
   function stampScrollEntry(key) {
     scrollEntry = key;
+    shownAddress = window.location.href;
     const state = Object.assign({}, window.history.state);
     state[SCROLL_KEY] = key;
     try {
@@ -638,11 +665,20 @@
     }
     function onPopstate(e) {
       rememberScroll();
+      const from = new URL(shownAddress);
+      const to = window.location;
       const key = e.state && e.state[SCROLL_KEY];
       if (key) scrollEntry = key;
       else stampScrollEntry(newScrollKey());
+      shownAddress = to.href;
       if (!(e.state && e.state.htmx)) {
         if (htmxPopstate) htmxPopstate.call(window, e);
+        return;
+      }
+      if (from.hash !== to.hash && from.pathname === to.pathname
+          && from.search === to.search) {
+        const pos = scrollPositions.get(scrollEntry);
+        if (pos) setScrollBack(pos);
         return;
       }
       const outlet = pageOutlet();
@@ -1290,6 +1326,29 @@
         e.stopPropagation();
       }
     }, true);
+
+    /* htmx tells a request's end on the element that sent it: one taken out
+     * of the page meanwhile — a toast that left with its action, a row a
+     * live refresh removed — tells nobody, and a failure stays silent, a
+     * spinner on. Its events are said on ``<body>`` instead. One removed by
+     * its OWN answer is htmx's: it tells a surviving ancestor. Gate:
+     * ``tests/runtime_js/test_the_page_outlives_its_accidents.py``. */
+    const ENDINGS = ["htmx:beforeOnLoad", "htmx:afterRequest", "htmx:responseError",
+      "htmx:sendError", "htmx:timeout"];
+    const inPageAtAnswer = new WeakSet();
+    function tellThePage(e) {
+      const xhr = e.detail && e.detail.xhr;
+      if (e.target !== e.currentTarget || !xhr) return;
+      if (e.target.isConnected) {
+        if (e.type === "htmx:beforeOnLoad") inPageAtAnswer.add(xhr);
+        return;
+      }
+      if (inPageAtAnswer.has(xhr)) return;
+      document.body.dispatchEvent(new CustomEvent(e.type, { detail: e.detail, bubbles: true }));
+    }
+    document.body.addEventListener("htmx:beforeRequest", function (e) {
+      for (const name of ENDINGS) e.detail.elt.addEventListener(name, tellThePage);
+    });
 
     /* What a choice sent (``scope.js``, ``choiceSent``), per request:
      * confirmed when the server answers it, put back when it fails. */

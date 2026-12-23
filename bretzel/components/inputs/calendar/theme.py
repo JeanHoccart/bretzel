@@ -112,9 +112,10 @@ CALENDAR_THEME: dict[str, Any] = {
             "inline-flex items-center justify-center px-1.5 rounded-selector "
             "text-text not-disabled:hover:bg-hover "
             # No fade: a cell lights at once.
+            # No focus ring of its own, as the days: the arrows walk over
+            # the picked cell, and a ring in the accent would vanish on it.
+            # The browser's outline shows on both.
             "cursor-pointer "
-            "focus-visible:outline-none focus-visible:ring-2 "
-            "focus-visible:ring-inset focus-visible:ring-(--bz-focus) "
             "data-[selected=true]:bg-(--bz-solid) "
             "data-[selected=true]:text-(--bz-on-solid) "
             "data-[selected=true]:font-semibold "

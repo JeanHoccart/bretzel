@@ -47,9 +47,11 @@ DATE_RANGE_PICKER_THEME: dict[str, Any] = {
         "input_field_start": (
             "rounded-l-field"
         ),
-        # Separator chip between the two inputs.
+        # Separator chip between the two inputs. One line: the frame has a
+        # fixed height, and a separator of two words (« to the ») squeezed
+        # by the inputs would otherwise break out of it.
         "separator": (
-            "inline-flex items-center text-faint px-1 "
+            "inline-flex items-center whitespace-nowrap text-faint px-1 "
             "select-none"
         ),
         "clear_button": (

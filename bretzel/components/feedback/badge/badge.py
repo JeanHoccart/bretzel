@@ -39,11 +39,23 @@ from bretzel.components.base.dismiss import close_handler_wired, dismiss_button,
 from bretzel.components.feedback.badge.theme import BADGE_THEME
 from bretzel.core.tree import Element, Node
 from bretzel.render import text
-from bretzel.state.scopes.client import ClientBinding
+from bretzel.state.scopes.client import ClientAction, ClientBinding
 
 
 class Badge(Component):
-    """Inline pill — count / status / tag / filter chip."""
+    """A short label for a count, a status or a removable tag.
+
+    Args:
+        label: The text of the badge, such as a status or a count.
+        icon_left: An icon before the text: an icon name or a ``ui.icon``,
+            sized with the badge.
+        icon_right: An icon after the text; on a dismissible badge the ×
+            takes its place.
+        dismissible: Adds a × that hides the badge, as on a filter chip.
+        on_close: What runs after the × hides the badge: a Python function
+            on the server, a client action, or a list of them. Giving one
+            shows the × even without ``dismissible``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = BADGE_THEME
     THEME_KEY: ClassVar[str] = "badge"
@@ -69,7 +81,7 @@ class Badge(Component):
         icon_left: str | Component | ClientBinding | None = None,
         icon_right: str | Component | ClientBinding | None = None,
         dismissible: bool | None = None,
-        on_close: Callable[..., Any] | str | None = None,
+        on_close: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Direct forward: the base layer drops reactive None kwargs (keeps the default).

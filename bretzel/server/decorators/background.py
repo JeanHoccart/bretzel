@@ -186,7 +186,8 @@ def _ring_now(registry: StateRegistry, audience: _Audience, loop: asyncio.Abstra
 
 
 def background(fn: Callable[..., Any]) -> BackgroundHandle:
-    """Mark ``fn`` as an after-response background task.
+    """Run slow work after the answer is sent, so that nobody waits for
+    it.
 
     Usage ::
 

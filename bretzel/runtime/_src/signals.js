@@ -16,7 +16,9 @@
  *   effect(fn) → { dispose }
  *     runs now, re-runs whenever any signal it read changes. A per-tick
  *     dirty queue + microtask flush coalesce multiple writes into one
- *     re-run. Re-entering a running effect throws (cycle detection).
+ *     re-run. Re-entering a running effect throws (cycle detection); one
+ *     that keeps waking itself, or another that wakes it back, is stopped
+ *     after ``MAX_RERUNS`` and reported: the page stays usable.
  *
  *   computed(fn) → { get, peek, dispose }
  *     memoized derivation, recomputed when a dependency changes.
@@ -31,6 +33,12 @@
   const pending = new Set();
   let flushScheduled = false;
 
+  // Runs of each effect in one chain of flushes — a flush that schedules
+  // the next, with nothing in between. A chain that settles takes a
+  // handful; one that does not would never give the page back.
+  const MAX_RERUNS = 100;
+  const reruns = new Map();
+
   function scheduleFlush() {
     if (flushScheduled) return;
     flushScheduled = true;
@@ -42,13 +50,21 @@
       // the batch: without this, a typo in one expression stops every
       // effect waiting in the same flush.
       for (const eff of batch) {
+        const runs = (reruns.get(eff) || 0) + 1;
+        reruns.set(eff, runs);
         try {
+          if (runs > MAX_RERUNS) {
+            throw new Error("bz: an effect rewrites what it reads and never settles");
+          }
           eff._run();
         } catch (err) {
           $bz.reportError("an effect", err);
         }
       }
-      if (!flushScheduled) $bz._serverWriting = false;
+      if (!flushScheduled) {
+        reruns.clear();
+        $bz._serverWriting = false;
+      }
     });
   }
 

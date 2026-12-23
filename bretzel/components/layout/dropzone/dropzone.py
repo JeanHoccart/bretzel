@@ -71,10 +71,29 @@ from bretzel.components.base.field_wiring import relocate_handlers
 from bretzel.components.layout.dropzone.move import MOVE_WIRE_FIELD
 from bretzel.components.layout.dropzone.theme import DROPZONE_THEME
 from bretzel.core.tree import Element
+from bretzel.state.scopes.client import ClientAction
 
 
 class Dropzone(Component):
-    """Render a drop target whose ``on_move`` handler receives a typed ``Move``."""
+    """An area that receives dragged items and reports each move to the app.
+
+    Args:
+        name: The zone's name, given as ``from_zone`` and ``to_zone`` in the
+            ``Move``; without it, the component's id.
+        accepts: The ``group`` names of the items it takes from other zones;
+            without it, the zone only reorders its own items.
+        holds: ``many`` (the default) inserts a dropped item among the
+            others; ``one`` holds a single item, and ``on_move`` swaps or
+            refuses.
+        locked: Lets nothing be dragged out of this zone.
+        terminal: Makes the zone a target for an action such as Archive or
+            Delete: an item over it is not inserted.
+        color: The color of the outline that lights up when an item can be
+            dropped.
+        on_move: What runs after a drop: a server function that receives a
+            ``Move`` (item key, zones, indexes), or a client action. A
+            function that changes nothing puts the item back.
+    """
 
     THEME: ClassVar[dict[str, Any]] = DROPZONE_THEME
     THEME_KEY: ClassVar[str] = "dropzone"
@@ -97,7 +116,7 @@ class Dropzone(Component):
         locked: bool | None = None,
         terminal: bool | None = None,
         color: str | None = None,
-        on_move: Callable[..., Any] | str | None = None,
+        on_move: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(color=color, holds=holds, locked=locked, terminal=terminal,
@@ -105,7 +124,10 @@ class Dropzone(Component):
         self._name = name
         # Materialised at construction : ``accepts`` may legitimately be a
         # generator from a comprehension, and ``render()`` must stay
-        # re-runnable (a refresh re-renders the same instance).
+        # re-runnable (a refresh re-renders the same instance). One name
+        # written bare is one name, not its letters.
+        if isinstance(accepts, str):
+            accepts = (accepts,)
         self._accepts = tuple(accepts) if accepts is not None else None
 
     def _needs_identity(self) -> bool:

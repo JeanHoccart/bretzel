@@ -28,6 +28,7 @@ import json
 from typing import Any, ClassVar
 
 from bretzel.components.base import Component, reactive_prop
+from bretzel.components.base.attrs import number_attr
 from bretzel.components.feedback.progress.theme import PROGRESS_THEME
 from bretzel.core.tree import Element
 from bretzel.core.tree import TextNode as TextNode
@@ -45,7 +46,17 @@ def percent_js(number_js: str) -> str:
     return f"{json.dumps(template('number.percent'))}.replace('{{value}}', {number_js})"
 
 class Progress(Component):
-    """Horizontal progress bar."""
+    """A horizontal bar showing how far a task has gone.
+
+    Args:
+        value: How far along it is, from 0 to ``max``; a ``ClientState``
+            field moves the bar live.
+        max: The value that fills the bar; 100 by default.
+        indeterminate: Replaces the fill with a moving stripe, for work
+            whose progress is unknown.
+        show_label: Shows the percentage beside the bar.
+        label: A text beside the bar, shown in place of the percentage.
+    """
 
     THEME: ClassVar[dict[str, Any]] = PROGRESS_THEME
     THEME_KEY: ClassVar[str] = "progress"
@@ -87,7 +98,8 @@ class Progress(Component):
 
     def render(self) -> Element:
         indeterminate = bool(self._reactive_values.get("indeterminate"))
-        max_val = float(self._reactive_values.get("max") or 100)
+        max_raw = self._reactive_values.get("max")
+        max_val = 100.0 if max_raw is None else float(max_raw)
         # Binding drives live width/label ; the resolved SSR value (in
         # ``_reactive_values["value"]``) drives initial width + aria-valuenow.
         value_binding = self._binding_metadata.get("value")
@@ -98,7 +110,20 @@ class Progress(Component):
         # SSR percentage of the resolved value, clamped to [0, 100] —
         # shared by the fill width, the percentage labels and the
         # FOUC snapshots below.
-        ssr_pct = max(0.0, min(100.0, (float(value_raw or 0) / max_val) * 100))
+        # Nothing to do (``max=0``) fills nothing.
+        value_now = max(0.0, min(max_val, float(value_raw or 0)))
+        ssr_pct = value_now / max_val * 100 if max_val > 0 else 0.0
+        # The same in the browser, for a bound value. ⚠️ Parenthesising
+        # ``path_of`` is NOT cosmetic: a ClientExpression is raw JS, a
+        # comparison does not parenthesise itself. Without the parens
+        # ``n > 0 / 100 * 100`` evaluates to 100 instead of 1 — wrong,
+        # silently.
+        now_js = pct_js = ""
+        if value_binding is not None:
+            top = number_attr(max_val)
+            now_js = (f"Math.max(0, Math.min({top}, "
+                      f"Number({self.path_of(value_binding)}) || 0))")
+            pct_js = f"({now_js} / {top} * 100)" if max_val > 0 else "0"
 
         # ── Track + fill ─────────────────────────────────────────────
         track_class = self.compose_class("track")
@@ -112,17 +137,8 @@ class Progress(Component):
             fill_attrs = {"class": fill_class}
             if value_binding is not None:
                 # Live binding : ``bz-attr:style`` is the single writer
-                # rewriting the width ; the clamp bounds over/under values.
-                # ⚠️ Parenthesising ``path_of`` is NOT cosmetic: a
-                # ClientExpression is raw JS, a comparison does not
-                # parenthesise itself. Without the parens ``n > 0 / 100 *
-                # 100`` evaluates to 100 instead of 1 — wrong, silently.
-                expr = (
-                    f"`width: ${{Math.max(0, Math.min(100, "
-                    f"(({self.path_of(value_binding)}) / {max_val}) * 100"
-                    f"))}}%`"
-                )
-                fill_attrs["bz-attr:style"] = expr
+                # rewriting the width.
+                fill_attrs["bz-attr:style"] = f"`width: ${{{pct_js}}}%`"
             # SSR snapshot of the resolved value (binding or literal)
             # so the bar paints at the right width before the runtime
             # boots (FOUC discipline).
@@ -152,10 +168,8 @@ class Progress(Component):
             if show_label and value_binding is not None:
                 # Fallback to live percentage when the bound label is
                 # empty. Both reactive ; the OR picks the truthy one.
-                value_path = self.path_of(value_binding)
                 text_expr = (
-                    f"({label_path}) || "
-                    f"({percent_js(f'Math.round((({value_path}) / {max_val}) * 100)')})"
+                    f"({label_path}) || ({percent_js(f'Math.round({pct_js})')})"
                 )
             elif show_label:
                 # Static percentage as fallback.
@@ -203,10 +217,7 @@ class Progress(Component):
                 # percentage before the runtime boots.
                 label_attrs = {
                     "class": label_class,
-                    "bz-text": percent_js(
-                        f"Math.round((({self.path_of(value_binding)})"
-                        f" / {max_val}) * 100)"
-                    ),
+                    "bz-text": percent_js(f"Math.round({pct_js})"),
                 }
                 children.append(
                     Element(
@@ -231,15 +242,13 @@ class Progress(Component):
         )
         attrs.setdefault("role", "progressbar")
         attrs.setdefault("aria-valuemin", "0")
-        attrs.setdefault("aria-valuemax", str(int(max_val)))
+        attrs.setdefault("aria-valuemax", number_attr(max_val))
         if not indeterminate:
             # SSR snapshot (setdefault) + reactive ``bz-attr:`` half so
             # screen readers see the value pre-boot AND track mutations —
             # otherwise a11y freezes at the SSR value while the visual
             # fill (bound via ``bz-attr:style``) moves on.
-            attrs.setdefault("aria-valuenow", str(int(float(value_raw or 0))))
+            attrs.setdefault("aria-valuenow", number_attr(value_now))
             if value_binding is not None:
-                attrs["bz-attr:aria-valuenow"] = (
-                    f"Math.round(Number({self.path_of(value_binding)}) || 0)"
-                )
+                attrs["bz-attr:aria-valuenow"] = now_js
         return Element(tag=self._tag, attrs=attrs, children=tuple(children))

@@ -100,7 +100,7 @@ def copy(value: Any) -> ClientAction:
 
     The TEXT as is — « /etc/hosts » stays « /etc/hosts ». For a link to a
     page of the app, use :func:`share`: it resolves a relative address
-    against the page, and copies it where no native share sheet exists.
+    against the app, and copies it where no native share sheet exists.
     """
     return ClientAction(f"$bz.verbs.copy({_as_client_source(value)})")
 
@@ -138,8 +138,8 @@ def share(
 ) -> ClientAction:
     """Open the native share sheet, or copy the URL when sharing is unavailable.
 
-    A relative ``url`` (``"/partage/x"``) is resolved against the page in
-    the browser: what is shared or copied is a full address.
+    A relative ``url`` (``"/partage/x"``) is read from the app's root: what
+    is shared or copied is a full address.
     """
     charge: dict[str, Any] = {}
     for key, value in (("url", url), ("title", title), ("text", text)):

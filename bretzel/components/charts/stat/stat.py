@@ -49,11 +49,13 @@ with its value, its bounds and its text for a screen reader.
 from __future__ import annotations
 
 import math
+from decimal import Decimal
 from typing import Any, ClassVar
 
 from bretzel.components.base import Component
-from bretzel.components.base.attrs import ComponentUsageError
+from bretzel.components.base.attrs import ComponentUsageError, number_attr
 from bretzel.components.charts._svg import number
+from bretzel.components.charts.series import number_given
 from bretzel.components.charts.stat.theme import STAT_THEME
 from bretzel.components.feedback.badge import Badge
 from bretzel.core.tree import Element, Node, TextNode
@@ -70,26 +72,34 @@ _UP, _DOWN = "+", "-−"
 NO_VALUE = "—"
 
 
-def _amount(name: str, value: Any) -> float | None:
-    """A number given to ``name=``, or ``None`` when not given."""
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ComponentUsageError(
-            f"Stat: {name}={value!r} — expected a number.")
-    if not math.isfinite(value):
-        raise ComponentUsageError(
-            f"Stat: {name}={value!r} — expected a finite number.")
-    return float(value)
-
-
 def reached(value: float, target: float, good: str) -> bool:
     """Whether ``value`` meets ``target`` the good way."""
     return value >= target if good == "up" else value <= target
 
 
 class Stat(Component):
-    """A key figure: its label, its value, and what the app says it means."""
+    """A key figure with its label, and optionally its change, a gauge and an objective.
+
+    Args:
+        label: What the number is, written above it.
+        value: The number, written with the page's thousands separator and
+            decimal mark; a text is shown as is, and ``None`` shows a dash.
+        unit: What the number counts, written after it, such as ``"€"``;
+            ``"%"`` writes a percentage the page's way.
+        max: The top of the value's range, which starts at 0: a gauge
+            appears under the number, with its scale.
+        target: An objective: a mark on the gauge, or a line saying
+            whether it is reached. The gauge turns ``success`` when it is,
+            ``warning`` when it is not.
+        good: Which way is better: ``"up"`` (the default) or ``"down"``
+            (a cost, an absence). It decides whether the objective is
+            reached and colors the change.
+        delta: The change since a reference, in a badge beside the value:
+            a number (its sign is added) or a text already written. Green
+            the good way, red the other.
+        description: A line under everything else, such as the period the
+            change compares with.
+    """
 
     THEME: ClassVar[dict[str, Any]] = STAT_THEME
     THEME_KEY: ClassVar[str] = "stat"
@@ -113,6 +123,8 @@ class Stat(Component):
             raise ComponentUsageError(
                 f"Stat: good={good!r} — expected \"up\" (the default: more "
                 "is better) or \"down\" (less is better: a cost, an absence).")
+        value, delta = (
+            float(v) if isinstance(v, Decimal) else v for v in (value, delta))
         if isinstance(value, bool) or not isinstance(value, int | float | str | None):
             raise ComponentUsageError(
                 f"Stat: value={value!r} — expected a number (the page writes "
@@ -122,8 +134,8 @@ class Stat(Component):
         elif isinstance(value, float) and math.isinf(value):
             raise ComponentUsageError(
                 f"Stat: value={value!r} — expected a finite number, or None.")
-        self._max = _amount("max", max)
-        self._target = _amount("target", target)
+        self._max = number_given("Stat", "max", max)
+        self._target = number_given("Stat", "target", target)
         if isinstance(value, str) and (self._max is not None or self._target is not None):
             raise ComponentUsageError(
                 f"Stat: value={value!r} is a text — a gauge and an objective "
@@ -210,8 +222,8 @@ class Stat(Component):
             "class": f"{self.compose_class('meter')} {bridge_class(tone or 'primary')}",
             "role": "meter",
             "aria-valuemin": "0",
-            "aria-valuemax": f"{top:g}",
-            "aria-valuenow": f"{value:g}",
+            "aria-valuemax": number_attr(top),
+            "aria-valuenow": number_attr(value),
             "aria-valuetext": written,
         }
         if isinstance(self._label, str) and self._label:

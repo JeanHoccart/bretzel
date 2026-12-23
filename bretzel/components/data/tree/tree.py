@@ -62,6 +62,7 @@ from bretzel.components.primitives.icon import Icon
 from bretzel.core.tree import Element, Node
 from bretzel.core.tree import TextNode as TextNode
 from bretzel.state.scopes.client import ClientAction, ClientBinding
+from bretzel.state.types import wire_text
 
 # ───────────────────────────────────────────────────────────────────────────
 # Tree — root container
@@ -69,7 +70,23 @@ from bretzel.state.scopes.client import ClientAction, ClientBinding
 
 
 class Tree(Component):
-    """Root of a collapsible hierarchy of :class:`TreeNode`\\s."""
+    """A hierarchy of nodes, like folders and files, whose branches open
+    and close in the browser.
+
+    Args:
+        value: The id of the selected node. Bound to a state field, it
+            follows the clicks.
+        expanded: The ids of the branches open at first display; the
+            reader opens and closes them afterwards, without a request.
+        selectable: Lets a click select a node. ``False`` leaves the
+            clicks to opening and closing branches, and ``value`` unused.
+        name: The form field that sends the selected id to the server.
+            Without it, a ``value=`` bound to a state field gives the
+            name.
+        on_change: What runs when the selected node changes: a Python
+            function on the server, a client action in the browser, or a
+            list of them.
+    """
 
     THEME: ClassVar[dict[str, Any]] = TREE_THEME
     THEME_KEY: ClassVar[str] = "tree"
@@ -101,7 +118,7 @@ class Tree(Component):
         size: str | None = None,
         color: str | None = None,
         name: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Direct forward: the base layer drops reactive None kwargs (keeps the default).
@@ -116,7 +133,7 @@ class Tree(Component):
         )
         # Initially-open branch ids — client-managed after mount, so a
         # plain instance attr (not a reactive_prop / binding).
-        self._expanded: list[str] = [str(v) for v in (expanded or ())]
+        self._expanded: list[str] = [wire_text(v) for v in (expanded or ())]
 
     # ── Render ─────────────────────────────────────────────────────────
 
@@ -137,7 +154,7 @@ class Tree(Component):
         #   a literal stays client-owned (same gate as Tabs).
         (sel_key,) = self._scope_keys("value")
         value_binding = self._binding_metadata.get("value")
-        initial_sel = str(self._reactive_values.get("value") or "")
+        initial_sel = wire_text(self._reactive_values.get("value"))
         bound_path = (
             self.path_of(value_binding) if value_binding is not None else None
         )
@@ -247,7 +264,7 @@ class Tree(Component):
         return pairs
 
     def _render_node(self, node: TreeNode, depth: int, ctx: _RenderCtx) -> Element:
-        node_id = str(node._reactive_values.get("value") or "")
+        node_id = wire_text(node._reactive_values.get("value"))
         id_js = json.dumps(node_id)
         disabled = bool(node._reactive_values.get("disabled"))
         # A node's children unwrap like the root's: a refreshable
@@ -398,9 +415,7 @@ class Tree(Component):
         # Empty / omitted label → fall back to the node id (a labelless
         # node still needs something to read). ``label`` defaults to ""
         # (a reactive_prop), never None, so the guard is truthiness.
-        text = str(label) if label else str(
-            node._reactive_values.get("value") or ""
-        )
+        text = str(label) if label else wire_text(node._reactive_values.get("value"))
         return Element(tag="span", attrs=attrs, children=(TextNode(text),))
 
 
@@ -438,7 +453,8 @@ class _RenderCtx:
 
 
 class TreeNode(Component):
-    """One node inside a :class:`Tree`.
+    """One row of a ``ui.tree``; nodes nested in its ``with`` block make it
+    a branch that opens and closes.
 
     Carries its ``value`` (node id), ``label``, optional ``icon`` and
     ``disabled`` flag. A ``with`` block of nested ``tree_node``\\s makes
@@ -446,6 +462,16 @@ class TreeNode(Component):
     renders each row + collapsible group — an isolated ``tree_node`` at
     page scope falls back to a plain ``<div>`` with its children so a
     stray one never blows up the renderer.
+
+    Args:
+        value: The node's id, a string: what the tree's ``value`` and
+            ``expanded`` name.
+        label: The row's text, or a component. Without it, the id is
+            shown.
+        icon: An icon shown before the label: an icon name or a
+            component.
+        disabled: Greys out the row; it can no longer be selected, opened
+            or closed.
     """
 
     #: The element is not the caller's to choose (``tag=`` refused).

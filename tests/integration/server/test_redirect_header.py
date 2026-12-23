@@ -29,6 +29,7 @@ from fastapi.testclient import TestClient
 from bretzel import Bretzel, layout, page, redirect, ui
 from bretzel.core.errors import BretzelError
 from bretzel.server.handlers import encode_action_id, sign_action
+from bretzel.server.navigation import push_url
 from tests._session import session_of
 
 _SECRET = "r" * 32
@@ -98,6 +99,24 @@ def go_elsewhere() -> None:
     redirect("https://example.com/x")
 
 
+def go_accented() -> None:
+    redirect("/zażółć/été?q=œuf&p=100%25")
+
+
+def rename_address() -> None:
+    push_url("/zażółć?q=été")
+
+
+@page("/zażółć/{nom}", layout=autre_coque)
+def accentuee(nom: str) -> None:
+    ui.text(f"nom={nom}")
+
+
+@page("/vers-accent")
+def vers_accent() -> None:
+    redirect("/zażółć/été")
+
+
 @page("/dedans/a", layout=coque)
 def dedans_a() -> None:
     ui.button("Dedans", on_click=go_inside)
@@ -115,7 +134,7 @@ def hors_coque() -> None:
     ui.text("hors")
 
 
-_app.include(dedans_a, dedans_b, hors_coque)
+_app.include(dedans_a, dedans_b, hors_coque, accentuee, vers_accent)
 
 
 @pytest.fixture(autouse=True)
@@ -212,6 +231,35 @@ class TestPartialNavigation:
 
         assert "HX-Location" not in response.headers
         assert response.headers.get("HX-Redirect") == expected
+
+
+class TestAnAddressOutsideLatin1:
+    """A header is latin-1, a path is not: the address leaves
+    percent-encoded, as a browser would write it."""
+
+    PATH = "/za%C5%BC%C3%B3%C5%82%C4%87"
+
+    def test_from_an_action(self, client) -> None:
+        client.get("/form")
+        response = _post(client, go_accented)
+        assert response.status_code < 400
+        assert response.headers["HX-Redirect"] == (
+            f"{self.PATH}/%C3%A9t%C3%A9?q=%C5%93uf&p=100%25")
+
+    def test_pushed_in_the_address_bar(self, client) -> None:
+        client.get("/form")
+        response = _post(client, rename_address)
+        assert response.headers["HX-Push-Url"] == f"{self.PATH}?q=%C3%A9t%C3%A9"
+
+    def test_a_boosted_link_to_a_page_of_another_shell(self, client) -> None:
+        response = client.get("/zażółć/été", headers={
+            "HX-Request": "true", "HX-Target": "outlet_coque"})
+        assert response.status_code == 200
+        assert response.headers["HX-Redirect"] == f"{self.PATH}/%C3%A9t%C3%A9"
+
+    def test_the_browser_lands_on_the_page(self, client) -> None:
+        response = client.get("/vers-accent")
+        assert response.status_code == 200 and "nom=été" in response.text
 
 
 class TestGuards:

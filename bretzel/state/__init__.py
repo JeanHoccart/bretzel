@@ -1,4 +1,5 @@
-"""Typed state for Bretzel applications."""
+"""The state classes: ``PageState``, ``SessionState``, ``UserState``,
+``AppState`` and ``ClientState``."""
 
 from __future__ import annotations
 

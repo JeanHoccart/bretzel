@@ -51,6 +51,10 @@
   //: no touch screen.
   const KEY_STEP = 2;
 
+  //: At or under this weight a panel is put away (``_PUT_AWAY``,
+  //: ``resizable.py``).
+  const PUT_AWAY = 0.01;
+
   $bz.resizable = {
     scope: {
       // ── Reading the DOM ──────────────────────────────────────────
@@ -114,6 +118,9 @@
           // express it — and an assembled class would not exist in
           // production's compiled CSS.
           panels[i].style.flexGrow = String(w);
+          // Put away, the panel has no width left but its content is
+          // still there: Tab must not walk into it.
+          panels[i].toggleAttribute("inert", w <= PUT_AWAY);
         }
         // ``aria-valuenow`` is set back HERE, in the single reactive
         // pass, and not only in the gestures. It is what makes the FOUR
@@ -353,7 +360,7 @@
           sizes[i] = want;
           sizes[j] = pair - want;
           delete memo[i];
-        } else if (sizes[i] <= 0.01) {
+        } else if (sizes[i] <= PUT_AWAY) {
           // Collapsed WITH NO memory: the case of a split restored
           // from localStorage, where a panel was at zero before the F5.
           // Without that branch, double-clicking would do nothing at all

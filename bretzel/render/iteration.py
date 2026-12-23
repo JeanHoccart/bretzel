@@ -38,6 +38,17 @@ _KEY_STACK: ContextVar[tuple[str, ...]] = ContextVar(
     "bretzel_each_key_stack", default=()
 )
 
+#: The key of the innermost item, as the app knows it — what a move handler
+#: receives. The stack above holds the DOM ids made from the keys.
+_ITEM_KEY: ContextVar[str] = ContextVar("bretzel_each_item_key", default="")
+
+
+def current_iteration_value() -> str:
+    """The key of the item being built, as the app wrote it; ``""`` outside
+    any loop. ``current_iteration_key()`` is an id made from it: joined with
+    the loops around, and hashed for a text or a key holding a space."""
+    return _ITEM_KEY.get()
+
 
 def current_iteration_key() -> str | None:
     """Return the joined iteration key (or ``None`` outside any ``each`` loop).
@@ -61,7 +72,7 @@ def iteration_key_for(key: Any) -> str:
 
 
 @contextmanager
-def key_segment(segment: str) -> Iterator[None]:
+def key_segment(segment: str, item_key: str | None = None) -> Iterator[None]:
     """Push an identity segment onto the stack, outside any loop.
 
     ``each`` pushes an ELEMENT's key; this helper pushes a CONTAINER's.
@@ -81,13 +92,19 @@ def key_segment(segment: str) -> Iterator[None]:
     ``scope.absorb`` finds a client scope with. Several candidates for one
     target mean a menu opening instead of another and a subtree replaced
     instead of merged.
+
+    ``item_key``: the key itself, when the segment is an item's
+    (:func:`current_iteration_value`).
     """
     previous = _KEY_STACK.get()
     token = _KEY_STACK.set((*previous, segment))
+    held = _ITEM_KEY.set(item_key) if item_key is not None else None
     try:
         yield
     finally:
         _KEY_STACK.reset(token)
+        if held is not None:
+            _ITEM_KEY.reset(held)
 
 
 # ───────────────────────────────────────────────────────────────────────────
@@ -111,14 +128,20 @@ def _id_segment(key: str) -> str:
     return "k" + hashlib.blake2b(key.encode(), digest_size=8).hexdigest()
 
 
-def _extract_key(
+def _of_key(key: Any) -> tuple[str, str]:
+    text = str(key)
+    return _id_segment(text), text
+
+
+def item_identity(
     item: Any,
     key_arg: str | Callable[[Any], Any] | None,
     fallback_index: int,
     *,
     debug: bool = False,
-) -> str:
-    """Resolve a stable key for ``item``.
+) -> tuple[str, str]:
+    """``(segment, key)`` of ``item``: a stable piece of DOM id, and the key
+    it is made from as text — what a handler receives.
 
     Cascade :
 
@@ -127,41 +150,41 @@ def _extract_key(
     2. ``item.id`` — the most common ORM convention.
     3. ``item.pk`` — Django / SQLAlchemy primary key.
     4. ``item["id"]`` if ``item`` is a mapping.
-    5. Hashable primitives: an ``int`` / ``bool`` gives ``hash(item)``,
+    5. Hashable primitives: an ``int`` / ``bool`` gives its number,
        a ``str`` / ``tuple`` a digest of its ``repr``.
     6. Positional fallback — the loop index. Emits a warning in debug mode
        so the developer notices and supplies an explicit key when needed.
 
-    The returned value is a valid DOM id segment (:func:`_id_segment`), so
-    it can be embedded in an id without further escaping.
+    The segment is a valid piece of DOM id (:func:`_id_segment`), so it can
+    be embedded in an id without further escaping.
     """
     # 1. Explicit key argument
     if key_arg is not None:
         if callable(key_arg):
-            return _id_segment(str(key_arg(item)))
+            return _of_key(key_arg(item))
         if isinstance(item, dict):
-            return _id_segment(str(item[key_arg]))
-        return _id_segment(str(getattr(item, key_arg)))
+            return _of_key(item[key_arg])
+        return _of_key(getattr(item, key_arg))
 
     # 2-3. Conventional attributes
     for attr in ("id", "pk"):
         if hasattr(item, attr):
-            return _id_segment(str(getattr(item, attr)))
+            return _of_key(getattr(item, attr))
 
     # 4. Dict with "id" key
     if isinstance(item, dict) and "id" in item:
-        return _id_segment(str(item["id"]))
+        return _of_key(item["id"])
 
     # 5. Hashable primitive. ``hash()`` is NOT stable for a ``str`` (nor a
     # ``tuple`` holding one): Python salts it per process
     # (``PYTHONHASHSEED``), so the same list rendered after a restart, or
     # by another worker, would get other DOM ids, and a partial from one
     # worker would no longer morph onto the page another one rendered. An
-    # ``int`` hashes to itself: kept as is.
+    # ``int`` is written as it is: ``hash(-1)`` is ``hash(-2)``.
     if isinstance(item, (int, bool)):
-        return str(hash(item))
+        return str(int(item)), str(item)
     if isinstance(item, (str, tuple)):
-        return hashlib.blake2b(repr(item).encode(), digest_size=8).hexdigest()
+        return hashlib.blake2b(repr(item).encode(), digest_size=8).hexdigest(), str(item)
 
     # 6. Positional fallback — last resort. Warn so the dev catches it
     # before a bug report rolls in about disappearing menu state.
@@ -174,4 +197,4 @@ def _extract_key(
             RuntimeWarning,
             stacklevel=4,  # surface in the user's loop, not deep in this helper
         )
-    return str(fallback_index)
+    return str(fallback_index), str(fallback_index)

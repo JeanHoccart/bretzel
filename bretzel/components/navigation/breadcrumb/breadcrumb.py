@@ -59,7 +59,20 @@ from bretzel.state.scopes.client import ClientBinding
 
 
 class Breadcrumb(Component):
-    """Page-location trail with chevron-separated parents."""
+    """A trail of links to the pages above the current one, ending with the
+    current page.
+
+    Args:
+        items: The segments as a list, instead of ``ui.breadcrumb_item``
+            children: dicts with ``label``, ``href`` and ``icon``,
+            ``(label, href)`` tuples, or plain strings. The last one is the
+            current page.
+        separator: The mark between two segments: an icon name
+            (``chevron-right`` by default), a text of one or two characters
+            such as ``"/"``, or a component.
+        color: The color of the current page and of a link under the
+            pointer. Without it, the color of the surrounding text.
+    """
 
     THEME: ClassVar[dict[str, Any]] = BREADCRUMB_THEME
     THEME_KEY: ClassVar[str] = "breadcrumb"
@@ -155,7 +168,16 @@ class Breadcrumb(Component):
 
 
 class BreadcrumbItem(Component):
-    """Render one breadcrumb segment with an optional icon and link."""
+    """One segment of a breadcrumb: a link to a page above, or the current
+    page when it comes last.
+
+    Args:
+        label: The text of the segment.
+        icon: An icon before the label: a name such as ``"folder"``, sized
+            to the text, or a ``ui.icon(...)`` that keeps its own size.
+        href: The page it links to. The last segment is plain text, the
+            page you are on, even with an ``href``.
+    """
 
     #: The element is not the caller's to choose (``tag=`` refused).
     REFUSED_PROPS: ClassVar[dict[str, str]] = {

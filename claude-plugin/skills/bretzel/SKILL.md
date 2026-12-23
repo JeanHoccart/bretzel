@@ -55,14 +55,22 @@ installed package describes itself, at the version the app runs.
   `@writes(topic)`.
 - A title is `ui.heading(text, level=…)`, never a big `ui.text`: the
   heading is what a screen reader and `get_by_role("heading")` find.
-- Use the components as they are: their props (`color=`, `size=`,
-  `variant=`, `align=`, `gap=`) before any `classes=`, and no `classes=` at
-  all in a first draft. Keep Bretzel's base style; give the app its colors
-  through its theme. A component that only does the job with forced
-  classes (`!`) is missing a prop: say so to the user rather than bend it.
-- When Bretzel has no component for the job, say so before writing. Do not
-  stand in with the nearest one (a select for a list of recipients, a
-  textarea for formatted text): the stand-in is what gets redone.
+- Placement is free, style is the theme's. `classes=` places a component
+  as the page needs: flex, gap, wrap, widths and heights, `min-w-0`,
+  `truncate`, `shrink-0`, spans, and the screen variants (`max-sm:hidden`,
+  `max-sm:flex-wrap`). The look never goes there: colors, radii, shadows,
+  fonts and text sizes come from the props (`color=`, `size=`,
+  `variant=`) or the app's theme, so the whole app changes style in one
+  place. Where a prop says it (`gap=`, `align=`, `justify=`), use the
+  prop. A component that only does the job with forced classes (`!`) is
+  missing a prop: say so to the user rather than bend it.
+- When Bretzel has no component for the job, the app writes its own,
+  built like the framework's: a `Component` subclass with its `THEME`
+  (`bretzel describe Component`), or an `AnyWidget` when it needs
+  JavaScript (`bretzel describe AnyWidget`). Tell the user it is one of
+  the app's own. Do not stand in with the nearest one (a select for a
+  list of recipients, a textarea for formatted text): the stand-in is
+  what gets redone.
 - An app is `main.py` (the `Bretzel(...)` instance and `app.include(...)`)
   plus `features/`, from the first screen on: one package per screen or
   domain, its logic (state, queries, handlers) apart from its UI, and its

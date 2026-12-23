@@ -2,7 +2,7 @@
 
 The axes (colours, widths, collapse modes), the four ``State`` and the
 two constants the rest of the package reads — ``FIT``, the workaround for
-the theme's ``h-screen``, and ``NAV``, the demonstration entries.
+the theme's ``h-dvh``, and ``NAV``, the demonstration entries.
 
 ``PATH`` lives HERE and not in ``__init__`` — unlike the other split
 pages — because ``NAV`` QUOTES it: the entry pointing at this page comes
@@ -23,7 +23,7 @@ WIDTHS = ["sm", "md", "lg"]
 # mode one mounts on a phone.
 MODES = ["rail", "offcanvas", "overlay", "none"]
 
-# The ``h-screen`` workaround — cf. the module's header. A constant
+# The ``h-dvh`` workaround — cf. the module's header. A constant
 # rather than a literal copied 15 times: when the theme is fixed, it is
 # one line to delete and a grep to find the uses.
 FIT = {"root": "h-full!"}

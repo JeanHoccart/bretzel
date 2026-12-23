@@ -138,9 +138,10 @@ async def _serve(bretzel_app: BretzelApp, request: Request) -> Response:
         # read here froze the worker's loop for the duration of the
         # export (cf. ``core/invoke``).
         rows, _total = await call_without_blocking(rows_source, query)
+        body = await call_without_blocking(to_csv, rows, columns, read_cell)
 
     return Response(
-        to_csv(rows, columns, read_cell),
+        body,
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": attachment(filename)},
     )

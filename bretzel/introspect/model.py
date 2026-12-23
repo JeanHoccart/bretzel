@@ -41,10 +41,13 @@ class ParamInfo:
     """A parameter acceptable at the call site."""
 
     name: str
-    kind: str  # "positionnel" | "keyword-only" | "*args" | "**kwargs"
+    kind: str  # "positional" | "keyword-only" | "*args" | "**kwargs"
     type_label: str
-    default_label: str  # repr de la valeur, ou "— (requis)"
+    default_label: str  # repr de la valeur, ou "— (required)"
     source: str = SOURCE_SIGNATURE  # SOURCE_* ci-dessus
+    #: What it does, in a sentence: the ``Args:`` of the docstring that
+    #: declares it, or the shared sentence (``introspect/_param_docs.py``).
+    doc: str | None = None
 
 
 @dataclass(frozen=True)

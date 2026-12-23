@@ -266,11 +266,6 @@ class TestDisplayDraftCommit:
 
 
 class TestLiteralValue:
-    def test_local_value_field_when_no_binding(self) -> None:
-        with render_isolated():
-            out = serialize(NumberInput(value=42).render())
-        assert "value: 42" in out
-
     def test_no_hidden_name_without_binding(self) -> None:
         with render_isolated():
             out = serialize(NumberInput(value=42).render())

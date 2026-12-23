@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any
 
 import bretzel
+from bretzel.introspect.components import REFUSING_KWARGS
 from bretzel.introspect.retired import RETIRED
 from bretzel.lint.corpus import Module, catalogue, derived
 from bretzel.lint.report import Finding
@@ -123,7 +124,7 @@ def _closed_arguments(obj: Any) -> frozenset[str] | object:
         params = inspect.signature(obj).parameters.values()
     except (TypeError, ValueError):
         return _NOT_JUDGED
-    if any(p.kind is p.VAR_KEYWORD and p.name != "retired" for p in params):
+    if any(p.kind is p.VAR_KEYWORD and p.name != REFUSING_KWARGS for p in params):
         return _NOT_JUDGED
     return frozenset(p.name for p in params
                      if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY))

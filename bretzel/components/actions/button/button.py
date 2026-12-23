@@ -39,15 +39,30 @@ from bretzel.components.actions.button.theme import BUTTON_THEME
 from bretzel.components.base import Component, reactive_prop
 from bretzel.components.primitives.spinner import Spinner
 from bretzel.core.tree import Element, Node
-from bretzel.state.scopes.client import ClientBinding
+from bretzel.state.scopes.client import ClientAction, ClientBinding
 
 
 class Button(Component):
-    """Action button with variant / size / color theming + named slots.
+    """A button that runs an action, or opens an address with ``href=``.
 
     ``href=`` makes it a link; with ``on_click=`` too, a link that acts: a
     plain click runs the action, a modified or middle click opens the
-    address in a new tab."""
+    address in a new tab.
+
+    Args:
+        label: The text of the button, or a component; a ``ClientState``
+            field updates it live.
+        type: The HTML button type: ``button`` (the default), ``submit`` to
+            send its form, or ``reset``. Refused with ``href=``.
+        href: An address to open: the button becomes a link. With
+            ``on_click=`` too, a plain click runs the action instead.
+        external: With ``href=``, opens the address in a new tab.
+        loading: Shows a spinner in place of the left icon and blocks
+            clicks; takes ``True``, a ``ClientState`` field or ``ui.pending()``.
+        icon_left: An icon before the label: an icon name such as
+            ``"save"``, or a ``ui.icon``.
+        icon_right: An icon after the label, hidden while ``loading`` is on.
+    """
 
     THEME: ClassVar[dict[str, Any]] = BUTTON_THEME
     THEME_KEY: ClassVar[str] = "button"
@@ -97,11 +112,11 @@ class Button(Component):
         loading: Any = None,
         icon_left: Component | str | None = None,
         icon_right: Component | str | None = None,
-        on_click: Callable[..., Any] | str | None = None,
-        on_focus: Callable[..., Any] | str | None = None,
-        on_blur: Callable[..., Any] | str | None = None,
-        on_mouseenter: Callable[..., Any] | str | None = None,
-        on_mouseleave: Callable[..., Any] | str | None = None,
+        on_click: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_focus: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_blur: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_mouseenter: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_mouseleave: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Direct forward: the base layer drops reactive ``None`` kwargs

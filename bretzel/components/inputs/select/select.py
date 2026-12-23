@@ -70,7 +70,7 @@ from bretzel.components.base.overlay_wiring import (
     imperative_listeners,
     install_open_close_toggle,
 )
-from bretzel.components.base.scope_wiring import bool_attr, scope_literal
+from bretzel.components.base.scope_wiring import bool_attr, lock_attrs, scope_literal
 from bretzel.components.base.theme_values import theme_context
 from bretzel.components.feedback.badge.theme import BADGE_THEME
 from bretzel.components.inputs._picker import (
@@ -89,11 +89,34 @@ from bretzel.components.primitives.icon import Icon
 from bretzel.core.tree import Element, Node
 from bretzel.core.tree import TextNode as TextNode
 from bretzel.render import text
-from bretzel.state.scopes.client import ClientBinding
+from bretzel.state.scopes.client import ClientAction
+from bretzel.state.types import wire_text, wire_texts
 
 
 class Select(ChoiceCommands, FocusCommands, Component):
-    """Styled combobox built on a button trigger + dropdown panel."""
+    """A drop-down list to pick one option, or several.
+
+    Args:
+        options: The choices: strings, ``(value, label)`` pairs, or dicts
+            with ``value``, ``label`` and ``disabled``. With none, the
+            field is greyed out.
+        render: Draws each option yourself: a function taking
+            ``(value, label)`` that returns a component, shown in the list
+            and in the closed field.
+        value: The picked value, or a list of them with ``multiple=True``.
+            Given a state field, each pick writes into it, with no handler
+            needed.
+        name: The field name the pick is sent under; without it, the name
+            of the state field given to ``value=``.
+        placeholder: The grey text shown in the field while nothing is
+            picked.
+        multiple: Lets the user pick several options; ``value`` is then a
+            list, and the list stays open between picks.
+        bulk_actions: With ``multiple=True``, adds a bar under the options
+            with a count and *Select all* / *Clear* buttons.
+        required: Announces the field as required to screen readers only;
+            the form is still sent with nothing picked.
+    """
 
     THEME: ClassVar[dict[str, Any]] = SELECT_THEME
     THEME_KEY: ClassVar[str] = "select"
@@ -161,9 +184,9 @@ class Select(ChoiceCommands, FocusCommands, Component):
         color: str | None = None,
         size: str | None = None,
         variant: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
-        on_focus: Callable[..., Any] | str | None = None,
-        on_blur: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_focus: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_blur: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Direct forward: the base layer drops reactive None kwargs (keeps the default).
@@ -249,7 +272,7 @@ class Select(ChoiceCommands, FocusCommands, Component):
             disabled = True
         # Map keys must be strings for the JS lookup ; the binding
         # value will get coerced to string for the lookup as well.
-        value_label_map = {str(v): str(label) for v, label, _ in normalised}
+        value_label_map = {wire_text(v): str(label) for v, label, _ in normalised}
 
         # ── Trigger button ───────────────────────────────────────────
         trigger_class = ghost_frame(self, self.compose_class("trigger"))
@@ -289,9 +312,9 @@ class Select(ChoiceCommands, FocusCommands, Component):
             for opt_value, opt_label, _ in normalised:
                 body_attrs: dict[str, Any] = {
                     "class": wrapper,
-                    "bz-show": shown_js.format(json.dumps(str(opt_value))),
+                    "bz-show": shown_js.format(json.dumps(wire_text(opt_value))),
                 }
-                if initial is None or str(initial) != str(opt_value):
+                if initial is None or wire_text(initial) != wire_text(opt_value):
                     stamp_display_none(body_attrs)
                 bodies.append(Element(
                     tag="span", attrs=body_attrs,
@@ -389,11 +412,6 @@ class Select(ChoiceCommands, FocusCommands, Component):
         # the single trigger is a ``<button>`` and takes the real
         # ``disabled``. Both forwardings go through the same primitive —
         # ``forward_binding`` handles ClientBinding transparently.
-        has_disabled_binding = isinstance(
-            self._binding_metadata.get("disabled"),
-            ClientBinding,
-        )
-
         if is_multi:
             # Multi trigger : <div> hosting pills + clear + chevron.
             # tabindex="0" makes the div focusable so the keyboard
@@ -404,15 +422,13 @@ class Select(ChoiceCommands, FocusCommands, Component):
                 "tabindex": "0",
             }
             if disabled:
-                # Soft-disable : no ``disabled`` attr on a div, but
-                # we drop tabindex and the click handler.
+                # No ``disabled`` attr on a div: out of the tab order, and
+                # the runtime refuses the click under ``aria-disabled``.
                 trigger_attrs["tabindex"] = "-1"
                 trigger_attrs["aria-disabled"] = "true"
-                trigger_attrs["bz-on:click"] = ""
-            if has_disabled_binding:
-                self.forward_binding(
-                    "disabled", trigger_attrs, as_attr="aria-disabled",
-                )
+            bound = self._binding_metadata.get("disabled")
+            if bound is not None:
+                trigger_attrs.update(lock_attrs(self.path_of(bound), unlocked="'0'"))
 
             # One line, whatever the number of picks: "Alice Martin +3".
             # The first pick as plain text, then the count — the trigger
@@ -511,10 +527,7 @@ class Select(ChoiceCommands, FocusCommands, Component):
             }
             if disabled:
                 trigger_attrs["disabled"] = True
-            if has_disabled_binding:
-                self.forward_binding(
-                    "disabled", trigger_attrs, as_attr="disabled",
-                )
+            self.forward_binding("disabled", trigger_attrs)
             label_attrs: dict[str, Any] = {
                 "class": label_class,
                 # MERGE the placeholder modifier onto the static label
@@ -533,7 +546,7 @@ class Select(ChoiceCommands, FocusCommands, Component):
                 }
                 # The lookup, as the runtime does it: an option may be
                 # ``""`` (« Du calendrier »), a pick all the same.
-                if initial_value is not None and str(initial_value) in value_label_map:
+                if initial_value is not None and wire_text(initial_value) in value_label_map:
                     stamp_display_none(placeholder_attrs)
                 label_children = (
                     Element(tag="span", attrs=placeholder_attrs,
@@ -556,11 +569,12 @@ class Select(ChoiceCommands, FocusCommands, Component):
         option_active_cls = self.compose_class("option_active")
         option_selected_cls = self.compose_class("option_selected")
 
+        picks = wire_texts(initial_value) if is_multi else []
         option_nodes: list[Any] = []
         for index, (opt_value, opt_label, opt_disabled) in enumerate(
             normalised
         ):
-            opt_v_js = json.dumps(str(opt_value))
+            opt_v_js = json.dumps(wire_text(opt_value))
             # Per-option click :
             # - single mode → ``_pick(v)`` (sets value, closes panel)
             # - multi mode  → ``_togglePick(v)`` (flips array
@@ -589,7 +603,7 @@ class Select(ChoiceCommands, FocusCommands, Component):
                 # harnesses, accessibility scanners) need the value
                 # without parsing the click handler. Standard ARIA
                 # listbox pattern.
-                "data-bz-value": str(opt_value),
+                "data-bz-value": wire_text(opt_value),
                 "class": option_class_base,
                 # Two sources of "active" : keyboard highlight or
                 # mouse hover. Selected = via _isPicked (mode-aware).
@@ -622,10 +636,7 @@ class Select(ChoiceCommands, FocusCommands, Component):
                 opt_children += (option_check(
                     self,
                     picked_js=f"_isPicked({opt_v_js})",
-                    initially_picked=str(opt_value) in (
-                        [str(v) for v in initial_value]
-                        if isinstance(initial_value, list) else []
-                    ),
+                    initially_picked=wire_text(opt_value) in picks,
                 ),)
             option_nodes.append(
                 Element(
@@ -650,7 +661,7 @@ class Select(ChoiceCommands, FocusCommands, Component):
         if is_multi and bulk_actions:
             panel_children.append(self._build_footer_bar(
                 normalised=normalised,
-                initial_value=self._normalise_multi_initial(initial_value),
+                initial_value=picks,
             ))
 
         # ── Anchored panel ───────────────────────────────────────────
@@ -695,18 +706,13 @@ class Select(ChoiceCommands, FocusCommands, Component):
             # so the form-data survives one round-trip. Single mode
             # rides the scalar string directly.
             if is_multi:
-                initial_str = json.dumps(
-                    self._normalise_multi_initial(initial_value)
-                )
+                initial_str = json.dumps(picks)
                 value_directive = (
                     f"JSON.stringify({value_expr} || [])"
                 )
             else:
-                initial_str = (
-                    "" if initial_value is None
-                    else str(initial_value)
-                )
-                value_directive = f"String({value_expr})"
+                initial_str = wire_text(initial_value)
+                value_directive = f"String({value_expr} ?? '')"
             hidden_attrs: dict[str, Any] = {
                 "type": "hidden",
                 "bz-ref": "bzhidden",
@@ -737,14 +743,14 @@ class Select(ChoiceCommands, FocusCommands, Component):
             "root", apply_variant_size_modifiers=False,
         )
         options_js = json.dumps(
-            [str(v) for v, _, _ in normalised], ensure_ascii=False
+            [wire_text(v) for v, _, _ in normalised], ensure_ascii=False
         )
         # The values the keyboard and « select all » must skip. The mouse
         # cannot pick them (a ``disabled`` button dispatches no click), but
         # the arrows would walk ``_options`` whole, Enter would pick
         # ``_options[_highlight]`` and ``_selectAll`` would copy the list.
         disabled_js = json.dumps(
-            [str(v) for v, _, off in normalised if off], ensure_ascii=False
+            [wire_text(v) for v, _, off in normalised if off], ensure_ascii=False
         )
         # The methods live ONCE in ``$bz.select.single`` / ``.multi``
         # (``select.js``); this instance emits only its data. Single
@@ -755,12 +761,7 @@ class Select(ChoiceCommands, FocusCommands, Component):
         # ``_options`` / ``_labels`` are server config: a select reloaded
         # from the database at every refresh must not keep its first
         # list, nor the label map that travels with it.
-        if is_multi:
-            initial_js = json.dumps(self._normalise_multi_initial(initial_value))
-        else:
-            initial_js = json.dumps(
-                "" if initial_value is None else str(initial_value)
-            )
+        initial_js = json.dumps(picks if is_multi else wire_text(initial_value))
         bz_data = scope_literal(
             "$bz.select.multi" if is_multi else "$bz.select.single",
             cell="value",
@@ -836,27 +837,13 @@ class Select(ChoiceCommands, FocusCommands, Component):
             self,
             total_options=len(normalised),
             initial_value=initial_value,
-            usable_values=[str(v) for v, _label, off in normalised if not off],
+            usable_values=[wire_text(v) for v, _label, off in normalised if not off],
             select_all=True,
             # « All » is done when every USABLE option is picked.
             select_all_done_js=(
                 "_options.every(v => !_usable(v) || _isPicked(v))"
             ),
         )
-
-    @staticmethod
-    def _normalise_multi_initial(initial_value: Any) -> list[str]:
-        """SSR snapshot of the multi value as a ``list[str]``.
-
-        Single source of truth for the two DOM slots that consume it :
-        the hidden input's ``value=`` JSON and the local ``value`` field
-        of the multi ``bz-data`` scope. Without one helper the two
-        copies must stay in lockstep by hand."""
-        if isinstance(initial_value, (list, tuple, set)):
-            return [str(v) for v in initial_value]
-        if initial_value:
-            return [str(initial_value)]
-        return []
 
 
 __all__ = ["Select"]

@@ -8,6 +8,7 @@ the carrier the page holds — its signed blob, the control's field.
 
 from __future__ import annotations
 
+import html
 import re
 
 import pytest
@@ -15,7 +16,7 @@ from starlette.testclient import TestClient
 
 from bretzel import Bretzel, page, refreshable, ui
 from bretzel.server.handlers import _decode_payload
-from bretzel.state import SessionState, field
+from bretzel.state import ClientState, SessionState, field, validator
 from bretzel.state.submission import keep_sent_value
 from tests._carriers import blob_of, carriers_of, post
 from tests._session import zones_header
@@ -45,6 +46,51 @@ def shown() -> None:
             f"|lane={Lane(key='b').name}")
 
 
+class Price(SessionState):
+    amount: int = field(default=1)
+    unit: str = field(default="€")
+
+    @validator("amount")
+    def _positive(self, value: int) -> int:
+        if value <= 0:
+            raise ValueError("positive")
+        return value
+
+
+class Panel(ClientState):
+    shown: bool = field(default=False)
+    tags: list = field(default_factory=list)
+
+
+def save(form: Price) -> None:
+    pass
+
+
+@refreshable
+def editor() -> None:
+    with ui.form(on_submit=save):
+        ui.input(value=Price().amount, placeholder="Amount")
+
+
+@refreshable
+def recap() -> None:
+    price = Price()
+    ui.text(f"recap={price.amount} {price.unit}")
+
+
+@page("/price")
+def price_page() -> None:
+    editor()
+    recap()
+
+
+@page("/panel")
+def panel_page() -> None:
+    board, panel = Board(), Panel()
+    ui.button("Same", on_click=panel.shown.set(board.urgent))
+    ui.button("Tags", on_click=panel.tags.set([board.urgent, board.status]))
+
+
 @page("/")
 def home() -> None:
     board = Board()
@@ -56,7 +102,7 @@ def home() -> None:
     shown()
 
 
-_app.include(home)
+_app.include(home, price_page, panel_page)
 
 
 @pytest.fixture
@@ -112,3 +158,24 @@ def test_it_writes_its_own_field_and_no_other(client) -> None:
          **{"Board.status": "kept", "Board.role": "admin"}, role="admin")
     state = state_of(client.get("/").text)
     assert (state["status"], state["role"]) == ("kept", "member")
+
+
+def test_a_zone_follows_a_field_whose_input_was_refused(client) -> None:
+    """The refused value is shown back; the zones showing it have read the
+    field all the same, and move with the next one."""
+    first = client.get("/price").text
+    sent = carriers_of(first, save)[0]
+    refused = post(client, sent, headers=zones_header(first), **{"Price.amount": "-5"})
+    assert "recap=-5 €" in refused.text
+    accepted = post(client, sent, headers=zones_header(refused.text), **{"Price.amount": "7"})
+    assert "recap=7 €" in accepted.text
+
+
+def test_a_state_value_is_written_as_javascript(client) -> None:
+    """``panel.shown.set(board.urgent)``: a boolean read in a render carries
+    its field, and wrote ``True``, no word of JavaScript."""
+    shown = html.unescape(client.get("/panel").text)
+    written = re.findall(r"\$bz\.[^\"<>]*Panel[^<>]*?=\s*([^;<>]*)", shown)
+    assert not re.search(r"\b(True|False)\b", " ".join(written)), written
+    assert "= false" in shown
+    assert re.search(r'\[false, "new"\]', shown), written

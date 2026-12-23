@@ -7,6 +7,220 @@ change between alpha releases.
 
 ## [Unreleased]
 
+## [0.1.0a12] - 2026-12-23
+
+### Added
+
+- An app can write its own component: `from bretzel import Component,
+  reactive_prop`, and `bretzel describe Component` shows a whole one.
+  `Theme(components={…})` restyles it like the others, and a theme key already
+  taken by a component of Bretzel is refused, with a free one suggested.
+
+### Changed
+
+- `bretzel check` reports a handler that is called instead of handed over
+  (`on_click=delete_all()`), and a Tailwind class assembled with `+` or
+  `.format()`. It leaves alone the `ui` of another library
+  (`from nicegui import ui`).
+- `bretzel check` (`fill-color-as-text`): a text written in a fill colour
+  (`text-warning`, `text-(--bz-solid)`, `color: var(--color-error)`) is
+  reported. It does not read; the colour's readable step is `color=` on a
+  `ui.text`, or `bz-c-warning text-(--bz-text)`.
+- `bretzel check` is about twice as fast on a large app, with the same findings.
+- `Visitor` turns the pages of a `ui.datatable`, adds an option in a list that
+  takes several, keeps to `maxlength`, `min` and `max`, refuses a button a
+  `ClientState` keeps disabled, and works with `secure_cookies=True`.
+- An error your app raises while a `bretzel` command loads it is shown with
+  its file and line.
+- The `bretzel-tools` hook tells a finding once, and leaves to another session
+  the files that session wrote.
+
+### Fixed
+
+- `ui.filter_each(empty=…)` inside a `ui.grid`: the empty state spans every
+  column. It sat in the first cell, off to the left.
+- On a phone, the foot of a `ui.sidebar`, of a full-height `ui.drawer` and of a
+  tall `ui.dialog` no longer goes under the browser's address bar.
+- A closed `ui.sidebar(collapsible="overlay")` no longer leaves its shadow along
+  the left edge of the page.
+- The subtitle and the time of a `ui.scheduler` event read on its card: they were
+  dimmed to a contrast of 2.7.
+- The tooltip of a button placed by `classes="fixed …"` or `absolute` shows
+  beside the button; it showed where the button would have been without them,
+  often at the other end of the page. Same for a `ui.popover` or a
+  `ui.dropdown` whose trigger has a tooltip and is `fixed`.
+- The title, the icon and the action of a `ui.notification` read on it: they
+  take the toast's colour at its readable step. The action was written in the
+  app's `primary` (a contrast of 2.8 on a dark toast), a warning's title in the
+  raw yellow (1.8 on a light one).
+- Words written in a colour read on their ground, in both modes: `ui.banner`,
+  a coloured `ui.dropdown_item` or `ui.sidebar_footer_item`, the error and the
+  asterisk of `ui.form_field`, "Not sent" under a `ui.message`, a refused tag
+  of `ui.tags_input`, a failed `ui.step`, a refused file of `ui.attachments`,
+  "Clear" in a list, the dictation of `ui.message_input`, the links of
+  `ui.editor`. They were in the fill colour, 1.8 to 3.8 of contrast; they take
+  the colour's readable step, 4.5 at least.
+- **What is picked is what your state holds.** `ui.select`, `ui.combobox`,
+  `ui.radio`, `ui.toggle_group`, `ui.accordion`, `ui.tree` and `ui.tabs` send
+  a value the field reads back: an `Enum`, an `IntEnum`, `0`, `False` and
+  `None` survive the click. They were refused, or saved as something else.
+- A control bound to a server state sends its value even when another event
+  has a handler (`ui.combobox(value=state.owner, on_search=…)`).
+- A control born `disabled=` by a `ClientState` works once the browser lifts
+  it: a menu entry has its action, a switch can say « no », and the form it is
+  in takes its field.
+- A request cut before its end no longer runs its handler on the piece that
+  arrived.
+- `Move.item_key` is the key you gave (`ui.each(key=…)`, `ui.drag_each`), not
+  a piece of the page's ids.
+- `ui.table`: two columns holding the same component no longer share their
+  ids in production, and a row served from memory brings its calendar and its
+  client fields. A Pydantic row with `exclude=True` or private attributes, and
+  a `render=` with a keyword-only default, no longer show an old value.
+- A date field reads back what it shows in every language: « 05. 08. 2027 »
+  was read as 8 May, Thai, Persian and Arabic dates were lost, and « 3/11 »
+  went to 2001. A date typed without its year is this year's.
+- `ui.attachments`: a file added while the form is on its way stays in the
+  list; a refused file no longer throws away the one already picked.
+- `ui.html` and `ui.markdown` answer whatever the text: `<![foo]>`, thousands
+  of `<a ` and nested `srcdoc` took the page down.
+- `ui.slider(range=True)`: two handles brought to the same end of the track
+  can be parted again with the mouse. `max=0` is `0`, no longer `100`.
+- A malformed cookie set by another app on the same host no longer resets
+  the session. `auth.logout()` closes the old session before the answer
+  leaves, even if a background task fails afterwards.
+- `on_click=partial(f, "x")`, in a form with a field named like the filled
+  parameter, no longer answers 500.
+- `redirect()`, `push_url()` and boosted links accept any Unicode path.
+- An OAuth provider that is down sends the visitor back to the sign-in page
+  instead of a 500. The headers of an `HTTPException` (`WWW-Authenticate`,
+  `Retry-After`) reach the browser with the error page.
+- A `@computed` follows a list or a dict changed in place, and a validator
+  that reads one sees the value being written. Read from a `ClientState` in a
+  handler, it no longer freezes the page.
+- `client.field.set(state.flag)` writes `true` / `false`, not Python's `True`.
+- Addressable fields (`URL = {…}`) read and write booleans, enums, dates and
+  `None`; a value the field refuses is ignored.
+- After a refused input, every zone showing that field keeps following it.
+- What a handler wrote before `MyState.lock()` is kept and saved; a `lock()`
+  taken inside its own block says so when it times out. Two concurrent
+  `await MyState.load()` give the same instance.
+- An additive `float` field no longer fails on Redis when a whole number is
+  added; the memory store refuses what JSON cannot hold in the words of
+  SQLite and Redis.
+- CSV exports also neutralise a formula placed after a `;`, and a large one no
+  longer blocks the other requests.
+- `trusted_hosts` is read the same way for `Host` and `Origin`:
+  `*.example.com` covers `example.com` too, and IPv6 hosts work.
+- Items `-1` and `-2` of a loop get distinct ids. Two `@error_page` on one
+  function are refused; the first was lost silently.
+- `ui.calendar` and the date pickers are walked with the keyboard: one tab
+  stop, the arrows, Home / End, PageUp / PageDown (Shift for a year), and the
+  focus stays on the day after Enter. `on_focus` / `on_blur` fire when the
+  calendar is entered or left, no longer at each day. `ui.month_picker` opens
+  on the year of its value.
+- A menu, a popover or a picker closed from the keyboard gives the focus back
+  to the button that opened it. Escape, while a word is being composed with an
+  input method, no longer closes the dialog around the field.
+- A page works when the browser refuses its storage or has none left:
+  `persist=` fields live in memory.
+- A toast's action that fails once the toast is gone says so.
+- After a sign-in or a sign-out, tabs keep following each other's changes
+  while an older tab stays open.
+- `AnyWidget`: a trait set while a save is on its way is not overwritten by
+  its answer.
+- A drag cancelled after a live refresh removed the next card no longer blocks
+  the drags that follow.
+- Back from an `#anchor` link keeps what was typed in the page.
+- `ui.number_input` reads the thousands marks of the page's language:
+  `1.234,5` in German is 1234.5.
+- `ui.combobox`: « Select all » under a query keeps the picks the query hides,
+  and stays offered while one it shows is not picked. `ui.tags_input`: a tag
+  named `constructor` shows its own name.
+- A client effect that keeps waking itself is stopped and reported, instead of
+  freezing the page.
+- A control born disabled by a client value works fully once unlocked: link
+  buttons, menu entries, several-choice selects, combobox, slider, file
+  upload, time picker, an input's clear button. A `ui.radio(disabled=True)`
+  stays locked inside a group bound to a client value.
+- `ui.form_field` finds the error of a control placed inside a row.
+- `.set()` on a select, a combobox or a radio group, and `state.field == …`,
+  take an `Enum` member, as `value=` does; an option written
+  `{"value": Status.DONE}` shows its value.
+- A `ClientState` field may hold a `date`, a `Decimal` or an `Enum`: the page
+  answered 500.
+- `ui.number_input` reads a number written with the digits and marks of
+  Persian or Arabic.
+- `ui.time_picker` reads `min="9:00"` as 09:00, date pickers read a `datetime`
+  as its day, `ui.textarea` shows a number and keeps a leading blank line,
+  a read-only `ui.input` has no clear button, and `ui.color_picker` writes
+  only a hex colour into `style`.
+- `aria_label=` on `ui.dialog` and `ui.drawer` names the dialog itself;
+  `ui.progress` announces the figures it draws; `ui.datatable` says which
+  column is sorted.
+- `ui.markdown` keeps the start number of an ordered list.
+- `ui.diagram` keeps both directions of a round trip and every parallel edge.
+- Charts tell small values apart (0.001, 0.002), draw dates before 1970,
+  accept `Decimal` and refuse a `nan` bound; `ui.histogram` puts a value on a
+  border in the right range.
+- `ui.scheduler(on_item_click=)` fires on all-day events.
+- `ui.tabs` whose names hold no Latin letter, or differ by a sign (`C+`,
+  `C#`), have distinct ids.
+- A menu entry whose address has a query (`/a?tab=1`) lights up there;
+  `/go?next=https://…` is an internal link.
+- `ui.dropzone(accepts="task")` is one group; `ui.carousel` gives each child
+  of a `ui.fragment` its slide.
+- `ui.grid(cols=3.0)`, `ui.interval(seconds=0)` and a handler list holding
+  something that cannot run are refused with a message that says why.
+- `Theme` refuses unusable colour names, a `palette_dark` colour without its
+  light value and misshapen overrides; an `@import` in `css=` applies.
+- Solid buttons keep a 4.5:1 contrast on hover: a few colours now hover the
+  other way. An app class such as `transition-discrete` no longer erases
+  unrelated theme classes.
+- The production CSS is compiled again when a class changes in a template or
+  a text file (`.jinja`, `.svg`, `.txt`, `.ts`…).
+- `bretzel probe` speaks English throughout, no message points to a file that
+  is not published, and the README of `bretzel new` activates the environment
+  it creates.
+- Windows: `css="build"` keeps the accents of your theme and of your paths.
+
+- Tab no longer walks into a closed `ui.accordion` item: its buttons and
+  fields took the focus without being seen. The browser's find-in-page
+  (Ctrl+F) still reads a closed item, and now opens the one it finds. Same
+  for a `ui.resizable` panel put away (its content also leaves
+  find-in-page), and a dialog that ends with a closed item keeps Tab inside.
+  An `autofocus=` or a `keyshortcuts=` on something folded no longer acts: the
+  next marked field takes its turn.
+- A component given as the `label=` of a `ui.accordion_item` wraps instead of
+  being cut at the edge of the header. A text label still ends with « … ».
+- A button's label stays on one line: in a narrow table column,
+  `ui.button("Give back", size="sm")` broke into « Give / back » and the
+  second line spilled out of the button. Same for a `ui.toggle_group` item,
+  the separator of `ui.date_range_picker` and the avatar of the sidebar
+  footer.
+- In development, an action that redraws for nothing a zone reading two topics
+  no longer answers 500: the warning that names them could not sort them.
+- The warning about logouts kept in memory (no `state_url`) is said at the
+  first signed-in request, once, and no longer at the startup of every app
+  in production: an app that signs nobody in has no logout to keep.
+- Under `base_path`, the default font (Inter) is asked for under the prefix:
+  an app alone behind a path got a 404 and showed the system font. Same for a
+  `url("/static/…")` in `Theme(css=…)`: write it from the app's own root, as
+  an `href`. One that already spells the prefix out must drop it. « Back to
+  home », on the default error page, stays in the app too.
+- Under `base_path`, an address the app writes in a `style=`, a `srcset`, a
+  `ui.markdown`, a `ui.html` or an `srcdoc` gets the prefix, as an `href=`
+  does. One that already spells it out must drop it.
+- Under `base_path`, a sign-in door (`OIDC`, `OAuth2`) gives its provider a
+  callback inside the app, and `/docs` reads the app's schema and calls the
+  app's routes.
+- Under `base_path`, an address the browser writes stays in the app too: a
+  link or a button whose `href=` or `disabled=` follows a `ClientState`, a
+  bound avatar, a bound `style=`, `share("/…")`, a link in `ui.editor` (its
+  Markdown keeps the app's own address). So do
+  `ui.attachments(upload_url=…)`, whose files went to the root of the site,
+  and a `ui.meta_tag` refresh.
+
 ## [0.1.0a11] - 2026-12-16
 
 ### Added
@@ -139,6 +353,11 @@ change between alpha releases.
 
 ### Changed
 
+- **A page under a top bar is now as high as the room left, when its root is
+  `flex-1`.** In a `ui.viewport` + `ui.pane` shell it used to grow with its
+  content and scroll the pane. A tall table with `overflow-x-auto` in such a
+  page now scrolls inside itself; give it `shrink-0` to let the pane scroll
+  as before.
 - **Lighter defaults.** Fields sit on the surface with a visible line instead
   of a grey fill; the solid button and the current page of a pager lose their
   shadow; a segmented choice is a pill edged in the colour; the active entry

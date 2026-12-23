@@ -40,7 +40,7 @@ class TestNavbarRoot:
         with render_isolated():
             out = serialize(Navbar().render())
         assert (
-            'bz-data="{ current_path: window.location.pathname }"' in out
+            'bz-data="{ current_path: window.location.pathname + window.location.search }"' in out
         )
 
     def test_no_alpine_residue(self) -> None:

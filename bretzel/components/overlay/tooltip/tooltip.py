@@ -113,7 +113,22 @@ def focus_for_a_disabled_control(children: list[Node]) -> dict[str, str]:
 
 
 class Tooltip(Component):
-    """Hover-/focus-revealed text panel."""
+    """A short text that appears beside an element on hover or keyboard
+    focus.
+
+    Args:
+        text: The text in the bubble; a component for richer content, or a
+            ``ClientState`` field that it follows live.
+        position: The side of the element it appears on: ``auto`` (the
+            default, the side with the most room), ``top``, ``bottom``,
+            ``left`` or ``right``.
+        delay: Milliseconds between a hover or focus and the bubble starting to
+            fade in, 225 by default; ``0`` shows it at once.
+        color: The bubble's color, a color of the theme such as ``error``
+            or ``info``. Without it, the dark neutral ``text``.
+        disabled: Keeps the bubble from showing; a ``ClientState`` field or
+            an expression such as ``~ui_state.hints`` switches it live.
+    """
 
     THEME: ClassVar[dict[str, Any]] = TOOLTIP_THEME
     THEME_KEY: ClassVar[str] = "tooltip"

@@ -88,7 +88,9 @@ class _BretzelMarkdownRenderer(mistune.HTMLRenderer):
 
     def list(self, text: str, ordered: bool, **attrs: Any) -> str:
         tag = "ol" if ordered else "ul"
-        return f"<{tag}{self._cls(tag)}>\n{text}</{tag}>\n"
+        first = attrs.get("start")
+        start = f' start="{first}"' if ordered and first is not None else ""
+        return f"<{tag}{start}{self._cls(tag)}>\n{text}</{tag}>\n"
 
     def list_item(self, text: str) -> str:
         return f"<li{self._cls('li')}>{text}</li>\n"
@@ -165,7 +167,12 @@ class _BretzelMarkdownRenderer(mistune.HTMLRenderer):
 
 
 class Markdown(Component):
-    """Block markdown rendering with bretzel typography. Server-only."""
+    """Text written in Markdown, shown as formatted headings, lists, links and code.
+
+    Args:
+        text: The Markdown source; HTML written inside it shows as text, it
+            does not run.
+    """
 
     THEME: ClassVar[dict[str, Any]] = MARKDOWN_THEME
     THEME_KEY: ClassVar[str] = "markdown"

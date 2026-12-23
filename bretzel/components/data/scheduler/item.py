@@ -66,7 +66,25 @@ def read_moment(value: Any, *, field: str, owner: str) -> datetime:
 
 
 class SchedulerItem(Component):
-    """One event placed by its parent :class:`Scheduler`."""
+    """One event of a ``ui.scheduler``; its ``with`` block is what its
+    card shows.
+
+    Args:
+        title: The card's title, also read out with its day and hours:
+            give it even when the ``with`` block draws the card.
+        start: When it starts: a ``datetime``, a ``date`` or an ISO
+            string, in local time with no time zone.
+        end: When it ends, after ``start``. For an all-day event it is the
+            day after the last one, and can be left out for a single day.
+        subtitle: A second line under the title, on a card with no
+            content of its own.
+        all_day: Draws the event as a bar across its days, above the
+            hours, instead of a card at its hours.
+        editable: ``False`` keeps the card clickable, but it can no
+            longer be dragged or resized.
+        resource: The id of its column, when the scheduler has
+            ``resources=``.
+    """
 
     #: The element is not the caller's to choose (``tag=`` refused).
     REFUSED_PROPS: ClassVar[dict[str, str]] = {

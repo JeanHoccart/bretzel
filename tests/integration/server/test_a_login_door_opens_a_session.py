@@ -303,6 +303,26 @@ def test_a_plain_navigation_still_gets_a_302(door_app) -> None:
     assert response.headers["location"].startswith(f"{ISSUER}/authorize")
 
 
+@pytest.mark.parametrize(
+    ("headers", "status", "where"),
+    [({}, 302, "location"), ({"HX-Request": "true"}, 200, "HX-Redirect")],
+    ids=["navigation", "htmx"],
+)
+def test_an_unreachable_provider_sends_back_to_the_sign_in_page(
+    door_app, monkeypatch, headers, status, where,
+) -> None:
+    """The first click reads the provider's configuration: down, it
+    refuses like the return does, instead of a 500."""
+    async def down(url: str, **_: object) -> dict:
+        raise oauth.OAuthError(f"{url} injoignable")
+
+    app, _, _seen = door_app
+    monkeypatch.setattr(oauth, "_fetch", down)
+    with TestClient(app, follow_redirects=False) as client:
+        response = client.get("/auth/prov", headers=headers)
+    assert (response.status_code, response.headers.get(where)) == (status, "/login")
+
+
 # ── ce que la porte déclare à la garde ─────────────────────────────────────
 
 

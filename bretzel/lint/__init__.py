@@ -24,8 +24,10 @@ package.
 
 from __future__ import annotations
 
+import gc
 import inspect
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
 from types import MappingProxyType
@@ -95,6 +97,21 @@ def _stated_by(check: object) -> str:
     return line.replace("``", "`").replace("**", "")
 
 
+@contextmanager
+def _collector_paused() -> Iterator[None]:
+    """No garbage collection during a pass: every tree it reads is kept to
+    its end, so each full collection reads them all again and frees
+    nothing — nearly half of a pass over a thousand files."""
+    running = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if running:
+            gc.enable()
+
+
+@_collector_paused()
 def run(
     paths: Sequence[Path | str],
     *,

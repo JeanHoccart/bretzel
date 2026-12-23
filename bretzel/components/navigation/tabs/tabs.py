@@ -43,7 +43,6 @@ right slice of the rendered DOM — no parent-stack lookup needed.
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Callable
 from typing import Any, ClassVar
 
@@ -59,7 +58,10 @@ from bretzel.components.base.scope_wiring import bool_attr, scope_literal
 from bretzel.components.base.universals import finish_render
 from bretzel.components.navigation.tabs.theme import TABS_THEME
 from bretzel.core import TRACKER
+from bretzel.core.identity import key_segment
 from bretzel.core.tree import Element
+from bretzel.state.scopes.client import ClientAction
+from bretzel.state.types import wire_text
 
 
 def _tab_from_url(param: str) -> str:
@@ -95,7 +97,19 @@ def _tab_from_url(param: str) -> str:
 
 
 class Tabs(Component):
-    """Container that holds Tab buttons + TabPanel content."""
+    """A row of tabs that switches, in the browser, between panels of
+    content.
+
+    Args:
+        value: The ``value`` of the open tab. Bound to a ``ClientState``
+            field, it follows the clicks. Without it, no tab is open until
+            the user clicks one.
+        name: The form field that carries the open tab. Without it, the
+            name of the field bound to ``value=``.
+        url: The name of a query parameter that keeps the open tab in the
+            address: with ``url="tab"``, ``?tab=settings`` opens that tab,
+            and each switch adds a history entry the back button returns to.
+    """
 
     THEME: ClassVar[dict[str, Any]] = TABS_THEME
     THEME_KEY: ClassVar[str] = "tabs"
@@ -142,7 +156,7 @@ class Tabs(Component):
         color: str | None = None,
         name: str | None = None,
         url: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Direct forward: the base layer drops reactive None kwargs (keeps the default).
@@ -175,7 +189,7 @@ class Tabs(Component):
         # ── Resolve binding for ``value`` ────────────────────────────
         value_binding = self._binding_metadata.get("value")
         raw_value = self._reactive_values.get("value")
-        initial_value = str(raw_value or "")
+        initial_value = wire_text(raw_value)
         # A local ``value=state.field`` carries a ``field_name`` stamp —
         # the server is authoritative, so its ``value`` field opts into
         # ``_serverSync`` (re-adopted on a @refreshable morph). A plain
@@ -374,19 +388,14 @@ class Tabs(Component):
         )
 
 
-def _dom_slug(tab_id: str) -> str:
-    """A tab id made safe for an HTML ``id`` (no spaces, no quotes)."""
-    return re.sub(r"[^A-Za-z0-9_-]", "-", tab_id)
-
-
 def _tab_dom_id(owner_id: str, tab_id: str) -> str:
     """The button's ``id`` — what its panel's ``aria-labelledby`` names."""
-    return f"{owner_id}-tab-{_dom_slug(tab_id)}"
+    return f"{owner_id}-tab-{key_segment(tab_id)}"
 
 
 def _panel_dom_id(owner_id: str, tab_id: str) -> str:
     """The panel's ``id`` — what its button's ``aria-controls`` names."""
-    return f"{owner_id}-panel-{_dom_slug(tab_id)}"
+    return f"{owner_id}-panel-{key_segment(tab_id)}"
 
 
 # ───────────────────────────────────────────────────────────────────────────
@@ -404,6 +413,15 @@ class Tab(Component):
     appear in any tablist (and the auto-attach machinery puts it in
     the active parent anyway, but the parent won't know what to do
     with it — caveat caller).
+
+    Args:
+        value: The tab's id, which ``ui.tabs(value=…)`` and its
+            ``ui.tab_panel(…)`` name.
+        label: The text on the tab. Without it, only the icon shows.
+        icon: An icon before the label: a name such as ``"info"``, or a
+            ``ui.icon(...)``.
+        disabled: Greys the tab out; it cannot be opened, by click or by
+            the arrow keys.
     """
 
     #: The element is not the caller's to choose (``tag=`` refused).
@@ -455,7 +473,7 @@ class Tab(Component):
         initial_active: str,
         owner_id: str,
     ) -> Element:
-        tab_id = str(self._reactive_values.get("value") or "")
+        tab_id = wire_text(self._reactive_values.get("value"))
         # NO ``str(...)``: ``label`` is a textual slot (it accepts a
         # Component), and ``emit_text_slot`` sorts it out downstream.
         # ``shown``: a bound label is drawn
@@ -541,7 +559,11 @@ class Tab(Component):
 
 
 class TabPanel(Component):
-    """Content shown when its ``tab`` matches the active id."""
+    """The content shown while its tab is open.
+
+    Args:
+        tab: The ``value`` of the tab that shows this panel.
+    """
 
     #: The element is not the caller's to choose (``tag=`` refused).
     REFUSED_PROPS: ClassVar[dict[str, str]] = {
@@ -571,7 +593,7 @@ class TabPanel(Component):
         initial_active: str,
         owner_id: str,
     ) -> Element:
-        tab_id = str(self._reactive_values.get("tab") or "")
+        tab_id = wire_text(self._reactive_values.get("tab"))
         id_js = json.dumps(tab_id)
         is_initial_active = tab_id == initial_active
 

@@ -19,7 +19,8 @@ CODE_THEME: dict[str, Any] = {
             "p-4 "
             "rounded-box border-(length:--bz-stroke) border-line "
             "bg-surface text-muted "
-            "font-mono text-xs leading-relaxed "
+            # ``text-sm``: one step under the 16 px prose that explains it.
+            "font-mono text-sm leading-relaxed "
             # ``whitespace-pre-wrap`` keeps the serializer's newlines AND
             # wraps long tokens at container width (no horizontal scroll) ;
             # ``break-all`` lets the wrap break mid-token.

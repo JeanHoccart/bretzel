@@ -273,3 +273,12 @@ class TestImperativeAPI:
             assert isinstance(ta.clear(),  str)
             assert isinstance(ta.focus(),  str)
             assert isinstance(ta.blur(),   str)
+
+
+@pytest.mark.parametrize(("value", "shown"), [(5, "5"), (0, "0"), (None, ""), ("\n\nabc", "\n\n\nabc")])
+def test_the_text_is_the_value(value: object, shown: str) -> None:
+    """L'analyseur HTML mange UN retour à la ligne juste après ``<textarea>``."""
+    with render_isolated():
+        node = Textarea(value=value, name="t").render()
+    assert "".join(child.content for child in node.children) == shown
+    assert "value" not in node.attrs

@@ -5,51 +5,33 @@ the interface's state, how the browser follows, what has to be built,
 what ships in the box — and when the OTHER framework is the better pick.
 
 Every statement about another project comes from its own documentation,
-listed at the bottom with the date it was read. No benchmark, no
+listed at the bottom with the month it was read. No benchmark, no
 adjective: a choice and its trade-off. When one of those projects changes,
-this page is wrong until someone re-reads the sources — hence the date.
+this page is wrong until someone re-reads the sources — hence the month.
+The count of Bretzel's components is read from ``ui``.
 """
 
-from bretzel import page, ui
-
+from bretzel import page
+from bretzel.introspect import ComponentInfo, describe_components
 from examples.docs.features.shell import shell
+from examples.docs.lib.article import prose
+from examples.docs.lib.blocks import table
 
-CHECKED_ON = "3 October 2026"
+PATH = "/compare"
+
+CHECKED_IN = "October 2026"
 
 # (framework, where the interface lives, browser <-> server,
-#  JavaScript build, components in the box)
+#  JavaScript build, components in the box). A cell is a few words: the
+# table is read at a glance, and "Which one, when" says the rest.
 GRID: tuple[tuple[str, str, str, str, str], ...] = (
-    ("Bretzel",
-     "Typed state classes on the server; the regions that read a state are "
-     "re-rendered as HTML when it changes",
-     "Plain HTTP for actions; a one-way SSE stream pushes changes to other "
-     "windows; HTMX + idiomorph swap the fragments",
-     "None for the app author (Tailwind v4 is compiled by a standalone "
-     "binary)",
-     "100+ ui.* components, charts included"),
-    ("NiceGUI",
-     "A tree of UI element objects kept on the server for each client",
-     "WebSocket",
-     "None for the user; Vue and Quasar run in the browser",
-     "Yes, Quasar-based"),
-    ("Reflex",
-     "State classes on the server; the frontend is compiled to a Next.js "
-     "(React) single-page app",
-     "WebSocket, one client token per tab",
-     "Yes: Reflex compiles and builds the Next.js frontend for you",
-     "50+, many based on Radix UI; React components can be wrapped"),
-    ("FastHTML",
-     "Python functions returning HTML (FT components); state is yours to "
-     "organise",
-     "HTTP with HTMX; WebSockets available",
-     "None",
-     "None built in"),
-    ("Streamlit",
-     "The script reruns from top to bottom on each interaction; "
-     "st.session_state keeps values between reruns",
-     "WebSocket, one session per tab",
-     "None",
-     "Yes, widgets"),
+    ("Bretzel", "Typed state on the server", "HTTP, one-way stream for updates",
+     "None", "{components}, charts included"),
+    ("NiceGUI", "UI objects on the server", "WebSocket", "None", "Yes, from Quasar"),
+    ("Reflex", "State on the server, a React app in the browser", "WebSocket",
+     "Next.js, run for you", "50+, many from Radix UI"),
+    ("FastHTML", "Functions that return HTML", "HTTP with HTMX", "None", "None built in"),
+    ("Streamlit", "A script that reruns on each click", "WebSocket", "None", "Yes, widgets"),
 )
 
 # (framework, choose it when…, choose Bretzel when…)
@@ -57,9 +39,9 @@ CHOICES: tuple[tuple[str, str, str], ...] = (
     ("NiceGUI",
      "you want a proven toolkit with a large community and component set, "
      "and you like manipulating UI element objects directly.",
-     "you would rather declare typed state and let the regions that read it "
-     "re-render, keep a plain-HTTP application with a one-way stream for "
-     "pushed updates, and have several windows follow the same change."),
+     "you would rather declare typed state and let the parts of the page "
+     "that read it be drawn again, keep a plain HTTP app, and have several "
+     "windows follow the same change."),
     ("Reflex",
      "you want the React ecosystem: wrapping existing React components and "
      "a frontend that runs as a client-side app.",
@@ -68,24 +50,25 @@ CHOICES: tuple[tuple[str, str, str], ...] = (
     ("FastHTML",
      "you want to stay close to HTML and HTMX, with little abstraction, and "
      "assemble your own pieces.",
-     "you want the application model on top: state scopes (page, session, "
-     "user, app), dependency-driven regions, multi-window broadcast, forms, "
-     "authentication doors and integrated components."),
+     "you want what sits on top: state that lasts a page, a session, a user "
+     "or the whole app, parts of the page drawn again when their data "
+     "changes, windows kept in step, forms, sign-in and components."),
     ("Streamlit",
      "rerunning a script is the right mental model — data exploration, "
      "quick dashboards — and you value its very large ecosystem.",
-     "the app outgrows reruns: explicit state lifetimes, targeted updates "
-     "instead of a full rerun, navigation, several users on the same data, "
-     "and interactions the server arbitrates."),
+     "the app outgrows reruns: state that lasts as long as you say, one part "
+     "of the page updated instead of the whole script rerun, navigation, and "
+     "several people working on the same data."),
 )
 
 NOT_YET: tuple[str, ...] = (
-    "It is an alpha: APIs can change between alpha releases, and only the "
-    "latest alpha receives fixes.",
-    "It has one maintainer and a young community — fewer answers already "
+    "It is an alpha: its API can change from one release to the next, and "
+    "only the latest one gets fixes.",
+    "It has one maintainer and few users, so fewer answers are already "
     "written on the web than for the projects above.",
     "No ORM: bring SQLAlchemy, Tortoise or asyncpg.",
-    "No WebSocket: actions are HTTP requests and pushed updates use SSE.",
+    "No WebSocket: clicks are HTTP requests, and the server pushes changes "
+    "over a one-way stream (server-sent events).",
     "Python 3.12 or newer.",
 )
 
@@ -102,88 +85,65 @@ SOURCES: tuple[tuple[str, str], ...] = (
 )
 
 
-@page("/compare", layout=shell,
-      title="Bretzel compared — NiceGUI, Reflex, FastHTML, Streamlit · Bretzel docs",
+@page(PATH, layout=shell,
+      title="How Bretzel compares · Bretzel docs",
       description="How Bretzel, a server-driven Python web framework, compares with NiceGUI, Reflex, FastHTML and Streamlit: where state lives, transport, build step, components, and when to pick each.")
 def compare_page() -> None:
-    with ui.container(width="xl"):
-        with ui.vstack(gap="lg"):
-            ui.heading("How Bretzel compares", level=1, size="3xl")
-            ui.text(
-                "Several Python frameworks build web interfaces without a "
-                "separate JavaScript application. They differ on one "
-                "question above all: where the interface's state lives, and "
-                "how the browser follows it. This page states each choice, "
-                "taken from each project's own documentation, so you can "
-                "pick the one that fits. Bretzel is the youngest of them.",
-                color="muted", size="lg",
-            )
+    components = sum(isinstance(info, ComponentInfo) for info in describe_components())
+    grid = table(("Framework", "Where the interface lives", "Browser and server",
+                  "JavaScript build", "Components"),
+                 (tuple(cell.format(components=components) for cell in row) for row in GRID))
+    choices = "\n\n".join(
+        f"### Bretzel or {name}\n\nChoose {name} when {theirs}\n\nChoose Bretzel when {ours}"
+        for name, theirs, ours in CHOICES
+    )
+    not_yet = "\n".join(f"- {line}" for line in NOT_YET)
+    sources = "\n".join(f"- [{label}]({url})" for label, url in SOURCES)
+    prose(f"""# How Bretzel compares
 
-            with ui.card():
-                with ui.vstack(gap="sm"):
-                    ui.heading("At a glance", level=2)
-                    ui.table(
-                        columns=[
-                            ui.column("name", label="Framework"),
-                            ui.column("model", label="Where the interface lives"),
-                            ui.column("wire", label="Browser ↔ server"),
-                            ui.column("build", label="JavaScript build"),
-                            ui.column("parts", label="Components in the box"),
-                        ],
-                        rows=[
-                            {"name": n, "model": m, "wire": w,
-                             "build": b, "parts": p}
-                            for n, m, w, b, p in GRID
-                        ],
-                        size="sm",
-                    )
+Several Python frameworks build web interfaces without a separate JavaScript
+app. They differ on one question above all: where the interface's state lives,
+and how the browser follows it. Here is each one's choice, taken from its own
+documentation, so you can pick the one that fits. Bretzel is the youngest.
 
-            with ui.card():
-                with ui.vstack(gap="md"):
-                    ui.heading("Which one, when", level=2)
-                    for name, theirs, ours in CHOICES:
-                        with ui.vstack(gap="xs"):
-                            ui.heading(f"Bretzel or {name}", level=3)
-                            with ui.hstack(align="baseline", gap="sm"):
-                                ui.icon("arrow-right", color="muted", size="sm")
-                                ui.text(f"Choose {name} when {theirs}", size="sm")
-                            with ui.hstack(align="baseline", gap="sm"):
-                                ui.icon("arrow-right", color="primary", size="sm")
-                                ui.text(f"Choose Bretzel when {ours}", size="sm")
+## At a glance
 
-            with ui.card(color="warning"):
-                with ui.vstack(gap="sm"):
-                    ui.heading("Where Bretzel is not the right pick today",
-                               level=2)
-                    with ui.vstack(gap="xs"):
-                        for line in NOT_YET:
-                            with ui.hstack(align="baseline", gap="sm"):
-                                ui.icon("info", color="warning", size="sm")
-                                ui.text(line, size="sm")
+{grid}
 
-            with ui.card(color="surface"):
-                with ui.vstack(gap="sm"):
-                    ui.heading("See it for yourself", level=2)
-                    ui.text(
-                        "Open the live Kanban in two windows of the same "
-                        "browser: drag a card in one, the other follows — one "
-                        "Python app, no JavaScript written.",
-                        size="sm",
-                    )
-                    with ui.hstack(gap="sm", wrap=True):
-                        ui.button("Open the live Kanban",
-                                  href="https://demo.bretzel-py.dev",
-                                  icon_right="arrow-up-right")
-                        ui.button("Start without an agent", href="/quickstart",
-                                  variant="outline", icon_right="arrow-right")
+The same helpdesk was built in these five and three other stacks, then
+measured: [lines of code, speed, memory](https://bretzel-py.dev/shootout/), and
+where Bretzel loses.
 
-            with ui.vstack(gap="xs"):
-                ui.text(f"Sources, read on {CHECKED_ON}:", size="sm",
-                        color="muted")
-                for label, url in SOURCES:
-                    ui.link(label, href=url, external=True)
-                ui.text(
-                    "Something wrong or out of date about another project? "
-                    "Open an issue on GitHub and it will be corrected.",
-                    size="sm", color="muted",
-                )
+## Which one, when
+
+{choices}
+
+## When Python is not enough
+
+A map, an editor, a formula: some screens need JavaScript. In Bretzel it goes
+in one place, an `AnyWidget`: a Python class whose fields follow your state,
+and a JavaScript module next to it, written in the format of the
+[anywidget](https://anywidget.dev/en/afm/) project. A library such as Leaflet
+is copied once into the app's `vendor/` folder by `bretzel vendor add leaflet`:
+no npm, and nothing loaded from another site. See
+[Your own JavaScript](/javascript).
+
+## Where Bretzel is not the right pick today
+
+{not_yet}
+
+## See it for yourself
+
+Open the [Kanban](https://demo.bretzel-py.dev) in two windows of the same
+browser: drag a card in one, and the other follows. It's one Python app, with
+no JavaScript written.
+
+What this page says of the other projects comes from their own documentation,
+read in {CHECKED_IN}:
+
+{sources}
+
+Something wrong or out of date?
+[Open an issue on GitHub](https://github.com/JeanHoccart/bretzel/issues) and it
+will be corrected.
+""", PATH)

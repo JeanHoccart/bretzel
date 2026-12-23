@@ -86,6 +86,19 @@ def register_type(
     _CODECS[cls] = _Codec(encode=encode, decode=decode, subclasses=subclasses)
 
 
+def _enum_member(raw: Any, target: type[Enum]) -> Enum:
+    """``raw`` as a member of ``target``. A form posts text: the member
+    whose value WRITES as that text is meant, so ``Level(1)`` comes back
+    from ``"1"``."""
+    try:
+        return target(raw)
+    except ValueError:
+        for member in target:
+            if isinstance(raw, str) and wire_text(member) == raw:
+                return member
+        raise
+
+
 # ── The six the framework knows ─────────────────────────────────────────
 #
 # Order does not matter here — the table is indexed by exact type — but
@@ -112,7 +125,7 @@ register_type(uuid.UUID, encode=str, decode=uuid.UUID)
 register_type(
     Enum,
     encode=lambda member: member.value,
-    decode=lambda raw, target: target(raw),
+    decode=_enum_member,
     subclasses=True,
 )
 
@@ -177,6 +190,33 @@ def encode_value(value: Any) -> Any:
     if isinstance(value, dict):
         return {encode_value(k): encode_value(v) for k, v in value.items()}
     return value
+
+
+def wire_text(value: Any) -> str:
+    """``value`` as the text a control posts for it, which the field reads
+    back: ``encode_value`` for the business types, ``""`` for ``None``,
+    ``true``/``false`` for a boolean — as the browser writes them.
+
+    The ONE spelling of a choice: an option, the picked value it is
+    compared with and the hidden input all go through here. ``str()`` would
+    write ``Status.DONE`` where the field waits for ``done``, and
+    ``str(value or "")`` would lose ``0``.
+    """
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(encode_value(value))
+
+
+def wire_texts(value: Any) -> list[str]:
+    """The picks of a control holding several, each as :func:`wire_text`
+    writes it: none for ``None`` and ``""``, one for a lone value."""
+    if value is None or value == "":
+        return []
+    if isinstance(value, (list, tuple, set)):
+        return [wire_text(v) for v in value]
+    return [wire_text(value)]
 
 
 def decode_value(type_: Any, raw: Any) -> Any:

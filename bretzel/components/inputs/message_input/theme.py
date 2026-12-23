@@ -38,9 +38,10 @@ MESSAGE_INPUT_THEME: dict[str, Any] = {
             "[&_[data-bz-message-stop]_iconify-icon]:scale-75 "
             # The microphone on: the red of a recording, whatever the
             # pointer does over it (``[data-bz-message-input]`` is there for
-            # its weight, above the button's own hover).
+            # its weight, above the button's own hover). ``text-inherit``: the
+            # ink of its wrapper (``voice``), whose bridge is the error's.
             "[&[data-bz-message-input]_[data-bz-voice][aria-pressed=true]]:bg-error-wash "
-            "[&[data-bz-message-input]_[data-bz-voice][aria-pressed=true]]:text-error "
+            "[&[data-bz-message-input]_[data-bz-voice][aria-pressed=true]]:text-inherit "
             # Lit while one TYPES, not whenever the focus is inside: on
             # the round button, its own ring says where the keyboard is —
             # two rings at once read as two fields.
@@ -65,12 +66,13 @@ MESSAGE_INPUT_THEME: dict[str, Any] = {
         "count": "px-1 text-xs tabular-nums text-muted",
         # The microphone's own wrapper, not the button: shown only where
         # the browser can dictate (the runtime marks ``<html>``), so a
-        # morph re-rendering it changes nothing.
-        "voice": "hidden [[data-bz-can-dictate]_&]:contents",
+        # morph re-rendering it changes nothing. It gives the recording's red,
+        # readable, to the pressed button and to the words beside it.
+        "voice": "bz-c-error text-(--bz-text) hidden [[data-bz-can-dictate]_&]:contents",
         # Beside it, where the dictation stands: « J'écoute… 0:07 ». The
         # runtime says it on the box (``data-voice``) and writes the words.
         "voice_status": (
-            "hidden min-w-0 items-center gap-2 px-1 text-sm text-error "
+            "hidden min-w-0 items-center gap-2 px-1 text-sm "
             "[[data-voice]_&]:flex"
         ),
         # Four bars that dance while it listens: a still label is not

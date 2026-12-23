@@ -150,7 +150,7 @@ from bretzel.components.primitives.video import track as _track
 
 
 class _UI:
-    """Lowercased aliases for the shipped components.
+    """Every component, by its lowercase name: ``ui.button``, ``ui.table``…
 
     Defined as a class so the lookup is cheap and uses Python's normal
     attribute resolution. App code typically reaches it via the

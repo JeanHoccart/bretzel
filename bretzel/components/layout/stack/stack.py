@@ -26,12 +26,17 @@ from bretzel.components.layout.flex.flex import Flex
 
 
 class VStack(Flex):
-    """Vertical stack — :class:`Flex` with ``direction="col"`` baked in.
+    """A column that stacks its children from top to bottom.
 
     The most-used layout in any app. Exposes only ``gap`` + ``align``
     because justifying a vertical list of items rarely says what the
     developer means ; pass ``justify=`` through (it reaches Flex via
     ``**kwargs``) or drop to :class:`Flex` when you truly need it.
+
+    Args:
+        align: How the children line up across the column: ``stretch`` (the
+            default, full width), ``start``, ``center``, ``end`` or
+            ``baseline``.
     """
 
     THEME_KEY: ClassVar[str] = "vstack"
@@ -55,11 +60,15 @@ class VStack(Flex):
 
 
 class HStack(Flex):
-    """Horizontal stack — :class:`Flex` with ``direction="row"`` baked in.
+    """A row that places its children side by side.
 
     Trimmed API like :class:`VStack` — ``gap`` + ``align`` cover the
     standard horizontal-row cases (``align`` defaults to ``center``, the
     usual "vertically-centred row" intent).
+
+    Args:
+        align: How the children line up vertically: ``center`` (the
+            default), ``start``, ``end``, ``stretch`` or ``baseline``.
     """
 
     THEME_KEY: ClassVar[str] = "hstack"

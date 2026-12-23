@@ -20,6 +20,11 @@
 //   .set(value), .clear(), .focus(), .blur(),
 //   .prevMonth(), .nextMonth()
 //
+// Keyboard: the ARIA « grid » pattern. The grid is ONE tab stop; the
+// arrows move it by a day or a week (a month, a row of months in
+// ``month`` mode), Home / End to the ends of the row, PageUp / PageDown
+// by a month (Shift: a year). Enter picks, and the focus stays there.
+//
 // Custom events dispatched :
 //   change       — { value: string | [start, end] }
 //   month-change — { year: int, month: 1..12 }
@@ -52,6 +57,7 @@
     // functions.
     var iso = window.$bz.dates.iso;
     var addDays = window.$bz.dates.addDays;
+    var addMonths = window.$bz.dates.addMonths;
     var weekStartOf = window.$bz.dates.weekStartOf;
 
     // The header a picker's calendar SHARES with the page is one of the
@@ -66,6 +72,31 @@
     // The runtime's one escaper (helpers.js), read when a cell is built.
     function escapeAttr(s) {
         return $bz.helpers.escapeHtml(s);
+    }
+
+    // A cell of either grid, and what it stands for: a day
+    // (``YYYY-MM-DD``) or a month (``YYYY-MM``).
+    function cells(suffix) {
+        return '[data-bz-day-cell]' + suffix + ',[data-bz-month-cell]' + suffix;
+    }
+    var CELL = cells('');
+    function keyOf(cell) {
+        return cell.getAttribute('data-bz-date') || cell.getAttribute('data-bz-value');
+    }
+
+    // The rows and cells a screen reader walks. ``contents``: they lay
+    // nothing out, the buttons stay the items of the theme's grid.
+    var ROW = '<div role="row" class="contents">';
+    function gridCell(selected) {
+        return '<div role="gridcell" class="contents" aria-selected="' + selected + '">';
+    }
+
+    // The same day ``n`` months away, or that month's last day.
+    function sameDayIn(isoStr, n) {
+        var first = addMonths(isoStr, n);
+        var last = addDays(addMonths(first, 1), -1);
+        var day = first.slice(0, 8) + isoStr.slice(8);
+        return day < last ? day : last;
     }
 
     class BzCalendar extends HTMLElement {
@@ -121,6 +152,12 @@
             // buffer of transient state. ``_hoverDate`` already had
             // exactly that status, hence the neighbourhood.
             this._pendingStart = null;
+            // The day the arrows are on: the grid's tab stop. ``null``
+            // before anybody went there, or once the page moved the grid.
+            this._activeKey = null;
+            // The focus was in the grid when a redraw took its cell out.
+            this._held = false;
+            this._quiet = false;
             this._initialized = false;
             this._renderScheduled = false;
         }
@@ -165,7 +202,10 @@
             // value back does NOT come through here (the ``oldVal ===
             // newVal`` guard above), so a pending state never dies of a
             // mere rescan — which is exactly the invariant sought.
-            if (name === 'value') this._pendingStart = null;
+            if (name === 'value') {
+                this._pendingStart = null;
+                this._activeKey = null;
+            }
 
             // Sync the displayed month if the external observer (e.g.
             // a ClientBinding) wrote back through ``month=``.
@@ -178,6 +218,7 @@
                      m !== this._displayedMonth)) {
                     this._displayedYear = y;
                     this._displayedMonth = m;
+                    this._activeKey = null;
                 }
             }
 
@@ -288,6 +329,10 @@
         // know where to navigate.
         _selectedDate() {
             var mode = this.getAttribute('mode') || 'picker';
+            if (mode === 'month') {
+                var ym = this.getAttribute('value');
+                return (ym && /^\d{4}-\d{2}$/.test(ym)) ? ym : null;
+            }
             // ``week`` returns a scalar DATE like ``picker`` (the
             // week's first day), not a pair — so the same reading.
             if (mode === 'picker' || mode === 'week') {
@@ -303,57 +348,110 @@
                 && /^\d{4}-\d{2}-\d{2}$/.test(arr[0])) ? arr[0] : null;
         }
 
+        // The SELECTED date, brought into view if the grid shows another
+        // month; without one, the grid's tab stop (today, else the first
+        // day one can pick).
         focus() {
-            // If a date is SELECTED but sits outside the displayed month,
-            // navigate the grid to it FIRST — otherwise its cell doesn't
-            // exist in the DOM and ``.focus()`` silently lands on the
-            // current view's first cell (no visible movement). This is
-            // what makes ``.focus()`` truly "focus the selected date".
-            var self = this;
             var sel = this._selectedDate();
-            if (sel) {
-                var y = +sel.slice(0, 4);
-                var m = +sel.slice(5, 7) - 1;
-                if (y !== this._displayedYear || m !== this._displayedMonth) {
-                    this._displayedYear = y;
-                    this._displayedMonth = m;
-                    // Sync the Python header scope + any ``month`` binding.
-                    // ``_dispatchMonthChange`` sets the ``month`` attr, which
-                    // schedules a microtask ``_render`` — so DON'T render
-                    // synchronously here (that cell would be blown away and
-                    // focus stolen). Defer the focus one microtask so it runs
-                    // AFTER that render rebuilds the grid.
-                    this._dispatchMonthChange();
-                    queueMicrotask(function () { self._focusBestCell(); });
-                    return;
-                }
-            }
-            this._focusBestCell();
-        }
-
-        // Focus the SELECTED date, then TODAY, then the first focusable
-        // cell in the CURRENT view. ``data-selected`` / ``data-today`` are
-        // stamped per cell in ``_render`` ; each falls through gracefully
-        // (querySelector → null) to the next candidate.
-        _focusBestCell() {
-            var target =
-                this.querySelector(
-                    '[data-bz-day-cell][data-selected="true"]'
-                    + ':not([aria-disabled="true"])'
-                ) ||
-                this.querySelector(
-                    '[data-bz-day-cell][data-today="true"]'
-                    + ':not([aria-disabled="true"])'
-                ) ||
-                this.querySelector(
-                    '[data-bz-day-cell]:not([aria-disabled="true"])'
-                );
-            if (target) target.focus();
+            if (sel) this._goTo(sel);
+            else this._focusCell(null);
         }
 
         blur() {
-            var focused = this.querySelector('[data-bz-day-cell]:focus');
+            var focused = this.querySelector(cells(':focus'));
             if (focused) focused.blur();
+        }
+
+        // ── Keyboard ─────────────────────────────────────────────────
+
+        _cell(key) {
+            return key && this.querySelector(
+                '[data-bz-date="' + key + '"],[data-bz-value="' + key + '"]'
+            );
+        }
+
+        // Focus a day, or the tab stop when the grid does not show it.
+        _focusCell(key) {
+            var cell = this._cell(key) || this.querySelector(cells('[tabindex="0"]'));
+            if (cell) cell.focus();
+        }
+
+        // ONE cell of the grid is in the tab order.
+        _setTabStop(cell) {
+            this.querySelectorAll(cells('[tabindex="0"]')).forEach(function (c) {
+                c.setAttribute('tabindex', '-1');
+            });
+            if (cell) cell.setAttribute('tabindex', '0');
+        }
+
+        _defaultTabStop() {
+            var open = ':not([aria-disabled="true"])';
+            return this._cell(this._activeKey)
+                || this.querySelector(cells('[data-selected="true"]' + open))
+                || this.querySelector(
+                    '[data-bz-day-cell][data-today="true"][data-outside="false"]' + open
+                    + ',[data-bz-month-cell][data-current="true"]' + open)
+                || this.querySelector(
+                    '[data-bz-day-cell][data-outside="false"]' + open
+                    + ',[data-bz-month-cell]' + open)
+                || this.querySelector(CELL);
+        }
+
+        // Where a key leads from ``at``, or ``null``.
+        _keyTarget(key, shift, at) {
+            var fwd = getComputedStyle(this).direction === 'rtl' ? -1 : 1;
+            if (at.length === 7) {
+                var col = (+at.slice(5) - 1) % 3;
+                var months = {
+                    ArrowLeft: -fwd, ArrowRight: fwd, ArrowUp: -3, ArrowDown: 3,
+                    Home: -col, End: 2 - col, PageUp: -12, PageDown: 12,
+                }[key];
+                return months === undefined
+                    ? null : addMonths(at + '-01', months).slice(0, 7);
+            }
+            var days = {
+                ArrowLeft: -fwd, ArrowRight: fwd, ArrowUp: -7, ArrowDown: 7,
+            }[key];
+            if (days) return addDays(at, days);
+            var pages = { PageUp: -1, PageDown: 1 }[key];
+            if (pages) return sameDayIn(at, shift ? 12 * pages : pages);
+            if (key !== 'Home' && key !== 'End') return null;
+            return addDays(weekStartOf(at, this._weekstart()), key === 'End' ? 6 : 0);
+        }
+
+        // Show a day (kept within ``min`` / ``max``) and focus it. A day
+        // of ``disabled-dates`` takes the focus too — one hears why it is
+        // skipped — but is not picked.
+        _goTo(key) {
+            var lo = (this.getAttribute('min') || '').slice(0, key.length);
+            var hi = (this.getAttribute('max') || '').slice(0, key.length);
+            if (hi && key > hi) key = hi;
+            if (lo && key < lo) key = lo;
+            this._activeKey = key;
+            if (this._pendingStart) this._hoverDate = key;
+            var year = +key.slice(0, 4);
+            var month = +key.slice(5, 7) - 1;
+            if (year !== this._displayedYear
+                || (key.length > 7 && month !== this._displayedMonth)) {
+                this._displayedYear = year;
+                this._displayedMonth = month;
+                this._dispatchMonthChange();
+                this._render();
+            }
+            this._focusCell(key);
+        }
+
+        _onKeydown(e) {
+            if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
+            var cell = e.target.closest(CELL);
+            var to = cell && this._keyTarget(e.key, e.shiftKey, keyOf(cell));
+            if (!to) return;
+            e.preventDefault();
+            this._goTo(to);
+        }
+
+        _weekstart() {
+            return (parseInt(this.getAttribute('weekstart') || '1', 10) % 7 + 7) % 7;
         }
 
         prevMonth() {
@@ -363,6 +461,7 @@
             } else {
                 this._displayedMonth -= 1;
             }
+            this._activeKey = null;
             this._dispatchMonthChange();
             this._scheduleRender();
         }
@@ -374,6 +473,7 @@
             } else {
                 this._displayedMonth += 1;
             }
+            this._activeKey = null;
             this._dispatchMonthChange();
             this._scheduleRender();
         }
@@ -449,9 +549,7 @@
             return {
                 mode: this.getAttribute('mode') || 'picker',
                 value: this.getAttribute('value') || '',
-                weekstart:
-                    (parseInt(this.getAttribute('weekstart') || '1', 10)
-                        % 7 + 7) % 7,
+                weekstart: this._weekstart(),
                 min: this.getAttribute('min') || '',
                 max: this.getAttribute('max') || '',
                 disabled: this.hasAttribute('disabled'),
@@ -520,23 +618,25 @@
             var hi = cfg.max ? cfg.max.slice(0, 7) : '';
             var html = '';
             for (var m = 0; m < 12; m++) {
+                if (m % 3 === 0) html += (m ? '</div>' : '') + ROW;
                 var ym = this._displayedYear + '-' +
                     String(m + 1).padStart(2, '0');
                 var dis = (lo && ym < lo) || (hi && ym > hi);
-                html +=
+                html += gridCell(ym === selected) +
                     '<button type="button" data-bz-month-cell ' +
                     'class="' + cellCls + '" ' +
                     'data-bz-value="' + ym + '" ' +
                     'data-selected="' + (ym === selected) + '" ' +
                     'data-current="' + (ym === currentYm) + '" ' +
                     'aria-disabled="' + dis + '" ' +
-                    'tabindex="' + (dis ? -1 : 0) + '"' +
+                    'tabindex="-1"' +
                     (cfg.disabled ? ' disabled' : '') +
                     '><span>' + escapeAttr(cfg.monthNames[m]) + '</span>' +
-                    '</button>';
+                    '</button></div>';
             }
-            return '<div data-bz-cal-months class="' +
-                escapeAttr(theme.month_grid || '') + '">' + html + '</div>';
+            return '<div data-bz-cal-months role="grid" aria-label="' +
+                this._displayedYear + '" class="' +
+                escapeAttr(theme.month_grid || '') + '">' + html + '</div></div>';
         }
 
         _render() {
@@ -639,6 +739,7 @@
             var theme = cfg.theme || {};
             var cellsHTML = '';
             for (var w = 0; w < 6; w++) {
+                cellsHTML += ROW;
                 for (var c = 0; c < 7; c++) {
                     var d = new Date(
                         this._displayedYear, this._displayedMonth,
@@ -665,7 +766,7 @@
                                   .replace('{n}', mark)
                           ) + '"'
                         : '';
-                    cellsHTML +=
+                    cellsHTML += gridCell(isSelected(s) || isInRange(s)) +
                         '<button type="button" data-bz-day-cell ' +
                         'class="' + escapeAttr(theme.day_cell || '') + '" ' +
                         'data-bz-date="' + s + '" ' +
@@ -677,10 +778,11 @@
                         'data-range-start="' + isRangeStart(s) + '" ' +
                         'data-range-end="' + isRangeEnd(s) + '" ' +
                         'aria-disabled="' + isDis + '" ' +
-                        'tabindex="' + (isDis ? -1 : 0) + '"' +
+                        'tabindex="-1"' +
                         (cfg.disabled ? ' disabled' : '') +
-                        '><span>' + day + '</span>' + markHTML + '</button>';
+                        '><span>' + day + '</span>' + markHTML + '</button></div>';
                 }
+                cellsHTML += '</div>';
             }
 
             var chevronCls = escapeAttr(theme.chevron_class || '');
@@ -716,7 +818,8 @@
                 '<div data-bz-cal-weekdays class="' + weekdayRowCls + '">' +
                   weekdaysHTML +
                 '</div>' +
-                '<div data-bz-cal-grid class="' + weekRowCls + '">' +
+                '<div data-bz-cal-grid role="grid" aria-label="' +
+                  escapeAttr(label) + '" class="' + weekRowCls + '">' +
                   cellsHTML +
                 '</div>';
 
@@ -733,10 +836,19 @@
          * renders a TOTALLY different grid but must preserve exactly the
          * same two children. Copying the loop would have guaranteed that
          * one of the two modes forgets one of them one day.
+         *
+         * The focus goes back to the day it was on — or was on when a
+         * morph emptied the grid (``_held``) — with no ``focus`` /
+         * ``blur`` told: for the page, it never left.
          */
         _replaceBody(html) {
             var hidden = this.querySelector('input[type="hidden"]');
             var pyHeader = this.querySelector('[data-bz-cal-header]');
+            var active = document.activeElement;
+            var inGrid = active && this.contains(active) && active.closest(CELL);
+            var back = !!inGrid || (this._held && (!active || active === document.body));
+            var key = inGrid ? keyOf(inGrid) : this._activeKey;
+            this._quiet = true;
             var children = Array.from(this.childNodes);
             for (var i = 0; i < children.length; i++) {
                 var child = children[i];
@@ -746,6 +858,9 @@
             }
             this.insertAdjacentHTML('beforeend', html);
             this._wireListeners();
+            this._setTabStop(this._defaultTabStop());
+            if (back) this._focusCell(key);
+            this._quiet = false;
         }
 
         _paintHoverPreview() {
@@ -861,7 +976,24 @@
                 this.addEventListener('bz-next-month', function () {
                     self.nextMonth();
                 });
+                this.addEventListener('keydown', function (e) {
+                    self._onKeydown(e);
+                });
+                // Relayed when the focus ENTERS or LEAVES the calendar:
+                // an arrow going from one day to the next is neither, and
+                // a server ``on_focus=`` would post at each.
                 this.addEventListener('focusin', function (e) {
+                    var cell = e.target.closest(CELL);
+                    self._held = !!cell;
+                    if (cell) {
+                        self._activeKey = keyOf(cell);
+                        self._setTabStop(cell);
+                        if (self._pendingStart) {
+                            self._hoverDate = self._activeKey;
+                            self._paintHoverPreview();
+                        }
+                    }
+                    if (self._quiet || self.contains(e.relatedTarget)) return;
                     // Only relay child focus, not focus on the root
                     // itself (which would be ambiguous and rare).
                     if (e.target !== self) {
@@ -872,6 +1004,16 @@
                     }
                 });
                 this.addEventListener('focusout', function (e) {
+                    // A cell taken out by a redraw loses the focus too:
+                    // only one still there a moment later was left.
+                    if (self._quiet) return;
+                    setTimeout(function () {
+                        if (e.target.isConnected
+                            && !self.contains(document.activeElement)) {
+                            self._held = false;
+                        }
+                    }, 0);
+                    if (self.contains(e.relatedTarget)) return;
                     if (e.target !== self) {
                         self.dispatchEvent(new CustomEvent('blur', {
                             detail: { target: e.target },
@@ -899,10 +1041,7 @@
                 // Without that snapping, two clicks in the same week
                 // would produce two different values for the same
                 // selection.
-                var ws = (parseInt(
-                    this.getAttribute('weekstart') || '1', 10
-                ) % 7 + 7) % 7;
-                var start = weekStartOf(s, ws);
+                var start = weekStartOf(s, this._weekstart());
                 this.setAttribute('value', start);
                 this._syncHiddenAndFireChange(start, start);
                 return;

@@ -142,14 +142,15 @@ export function mirror(R, N) {
     d.focus_soft = least(B.pct_focus_soft, R.ceiling, ring(R.soft_ring));
     d.solid_hover = B.pct_solid_hover; d.solid_hover_to = 'text';
     const toward = [['text', text], ['surface', surface]];
-    let found = false;
-    for (let k = 0; k < toward.length && !found; k++) {
+    const label = hexRgb(fg(srcHex)), moves = [];
+    for (let k = 0; k < toward.length; k++) {
       for (let q = B.pct_solid_hover; q >= R.floor; q--) {
-        if (dist(mix(src, toward[k][1], q), src) >= R.apart) {
-          d.solid_hover = q; d.solid_hover_to = toward[k][0]; found = true; break;
-        }
+        const there = mix(src, toward[k][1], q);
+        if (dist(there, src) >= R.apart) { moves.push([q, toward[k][0], there]); break; }
       }
     }
+    const move = moves.find(function (m) { return ratio(label, m[2]) >= R.on_solid; }) || moves[0];
+    if (move) { d.solid_hover = move[0]; d.solid_hover_to = move[1]; }
     const onText = grounds.concat([wash(d.bg)]);
     d.text = textPct(src, text, onText, R.text_base.pct_text, R.text_targets.pct_text);
     d.muted = textPct(src, text, onText, Math.max(R.text_base.pct_muted, d.text), R.text_targets.pct_muted);

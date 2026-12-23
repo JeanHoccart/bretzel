@@ -1,13 +1,15 @@
-"""Authentication helpers for Bretzel applications."""
+"""Sign-in: who is signed in, ``login``, ``logout``, and the ways in."""
 
 from __future__ import annotations
 
 import contextlib
+import logging
 import secrets
 import time
 from dataclasses import dataclass
-from http.cookies import SimpleCookie
 from typing import TYPE_CHECKING, Any
+
+from starlette.requests import cookie_parser
 
 from bretzel.core import TRACKER as _TRACKER
 from bretzel.render.context import current_context
@@ -73,6 +75,8 @@ _INTERNAL = [
     "current_context",
 ]
 
+_log = logging.getLogger("bretzel.server.auth")
+
 # ── Cookie names ───────────────────────────────────────────────────────────
 
 COOKIE_AUTH = "Bretzel_auth"
@@ -131,21 +135,19 @@ def _ctx_cookie_secure(ctx: Any) -> bool:
 
 
 def parse_cookies_from_scope(scope: Scope) -> dict[str, str]:
-    """Parse the ``Cookie`` header on an ASGI scope into a name→value dict.
+    """Parse the ``Cookie`` headers on an ASGI scope into a name→value dict.
 
-    Called once per request by the session middleware, which stashes
-    the result on ``request.state.cookies`` so downstream middlewares
-    (auth) read by lookup instead of re-parsing.
+    As browsers write them: a neighbour's cookie the RFC would refuse
+    (``theme={"a":1}``) costs none of the others. Called once per request
+    by the session middleware, which stashes the result on
+    ``request.state.cookies`` so downstream middlewares (auth) read by
+    lookup instead of re-parsing.
     """
+    jar: dict[str, str] = {}
     for k, v in scope.get("headers", ()):
         if k == b"cookie":
-            jar: SimpleCookie = SimpleCookie()
-            try:
-                jar.load(v.decode("latin-1"))
-            except Exception:
-                return {}
-            return {name: morsel.value for name, morsel in jar.items()}
-    return {}
+            jar.update(cookie_parser(v.decode("latin-1")))
+    return jar
 
 
 @dataclass(frozen=True, slots=True)
@@ -559,7 +561,32 @@ def _from_signed_cookie(request: Any, bretzel: Any) -> str | None:
     subject = verify_auth_cookie(cookie, key) if cookie else None
     if not subject:
         return None
-    return _user_bound_to(subject, _request_session(request, bretzel, jar))
+    user = _user_bound_to(subject, _request_session(request, bretzel, jar))
+    if user and getattr(bretzel, "_logouts_to_say", False):
+        _say_logouts_are_volatile(bretzel)
+    return user
+
+
+def _say_logouts_are_volatile(bretzel: Any) -> None:
+    """Say once that the logouts protecting this sign-in are kept in
+    memory: the signed cookies outlive the process, a revocation in memory
+    does not. Armed at startup, in production, without a ``state_url``
+    (``lifecycle``).
+
+    Said at the first signed-in request, not at startup: startup cannot
+    tell whether the app signs anybody in — ``auth.login`` is called by the
+    app's own code, by a door, or by another app sharing the key and the
+    cookie — and an app that signs nobody in has no logout to keep. A
+    ``@auth.source`` identity stays silent too: it is never revoked here.
+    """
+    bretzel._logouts_to_say = False
+    _log.warning(
+        "Logouts are recorded in memory (no `state_url`): a restart forgets "
+        "them, and a session cookie copied before a logout opens the account "
+        "again until it expires. A `state_url` (SQLite file, Redis) keeps "
+        "them across restarts — and, shared, across the apps that read one "
+        "sign-in."
+    )
 
 
 def _user_bound_to(subject: str | None, session_id: str | None) -> str | None:
@@ -576,8 +603,8 @@ def _user_bound_to(subject: str | None, session_id: str | None) -> str | None:
 _BOUND = "|"
 
 #: The scope key under which ``login`` / ``logout`` leave the session
-#: they revoke, for ``SessionMiddleware`` to record once the request is
-#: done (``auth.py`` cannot await the store).
+#: they revoke, for ``SessionMiddleware`` to record before the response
+#: leaves (``auth.py`` cannot await the store).
 REVOKED_SESSIONS = "bretzel.revoked_sessions"
 
 

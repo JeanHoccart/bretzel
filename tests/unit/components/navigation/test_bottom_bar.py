@@ -78,7 +78,7 @@ class TestBottomBarRoot:
         navs reste d'accord avec elle-même sur l'item actif."""
         with render_isolated():
             out = serialize(BottomBar().render())
-        assert 'bz-data="{ current_path: window.location.pathname }"' in out
+        assert 'bz-data="{ current_path: window.location.pathname + window.location.search }"' in out
 
     def test_resync_listeners_wired(self) -> None:
         """Le bug que la navbar a porté jusqu'au 2026-07-27 : sans ces deux

@@ -3,7 +3,7 @@
 A theme is judged on a screen, not on swatches: the same page shows
 whether the accent survives next to a chart, whether a badge reads on a
 table row, whether the corners of a card and of its fields agree. The
-home page and the studio both render it.
+studio renders it.
 """
 
 from bretzel import ui

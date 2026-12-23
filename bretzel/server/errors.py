@@ -21,8 +21,9 @@ from starlette.exceptions import HTTPException
 # Canonical definitions live in ``core`` so persistence, dispatch and HTTP
 # handling share the same classes without violating the import DAG
 # (``core < state < server``). This module re-exports the server-facing names.
+from bretzel.core.base_path import with_base
 from bretzel.core.errors import AuthRequiredError, BretzelError
-from bretzel.core.escape import escape_html
+from bretzel.core.escape import escape_attr, escape_html
 
 #: The module's explicit surface, two of them intentional re-exports.
 __all__ = [
@@ -38,7 +39,7 @@ __all__ = [
 
 
 def abort(status_code: int, detail: str = "") -> NoReturn:
-    """Raise an HTTP error from inside a request handler."""
+    """Stop the request with an HTTP error, such as 404 or 403."""
     raise HTTPException(status_code=status_code, detail=detail)
 
 
@@ -86,7 +87,7 @@ def default_error_page(
         "<body>\n"
         f"  <h1>{status_code}</h1>\n"
         f"  <p><strong>{final_title}.</strong> {final_message}</p>\n"
-        '  <p><a href="/">Back to home</a></p>\n'
+        f'  <p><a href="{escape_attr(with_base("/"))}">Back to home</a></p>\n'
         "</body>\n"
         "</html>"
     )

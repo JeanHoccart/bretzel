@@ -42,7 +42,7 @@ from bretzel.state.scopes.client import ClientAction, ClientState
 
 
 class ColorScheme(ClientState, persist="local"):
-    """Framework-owned color mode (singleton via the ``default`` key).
+    """The light or dark mode of the page: read it, or set it from a click.
 
     ``mode`` is a free-form string — ``"light"`` / ``"dark"`` / ``"system"``
     are the canonical values the FOUC script and the runtime effect

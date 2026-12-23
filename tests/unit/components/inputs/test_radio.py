@@ -415,3 +415,21 @@ def test_the_known_directions_still_pass() -> None:
     with render_isolated():
         RadioGroup(direction="row")
         RadioGroup(direction="col")
+
+
+@pytest.mark.parametrize("group_off", [False, True])
+def test_a_lock_the_page_wrote_is_not_lifted_by_the_group(group_off: bool) -> None:
+    from bretzel.state import ClientState, field
+    from bretzel.state.scopes.client import rendering_scope
+
+    class _C(ClientState, persist="memory"):
+        off: bool = field(default=group_off)
+
+    with render_isolated(), rendering_scope():
+        with RadioGroup(name="g", disabled=_C().off) as rg:
+            Radio("a", label="A", disabled=True)
+            Radio("b", label="B")
+        out = serialize(rg.render())
+    locked, free = re.findall(r'<input[^>]*type="radio"[^>]*>', out)
+    assert re.search(r"\sdisabled[\s/>=]", locked) and "bz-attr:disabled" not in locked
+    assert "bz-attr:disabled" in free

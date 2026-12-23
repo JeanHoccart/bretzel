@@ -59,6 +59,7 @@ from bretzel.components.charts._svg import (
     format_value,
     linear_scale,
     text_width,
+    tick_labels,
     whole,
     widen,
 )
@@ -71,7 +72,14 @@ from bretzel.components.charts.reference import (
     render_x_reference_lines,
     vertical_rule,
 )
-from bretzel.components.charts.series import Series, bad_point, coloured_slot, finite, with_series
+from bretzel.components.charts.series import (
+    Series,
+    bad_point,
+    coloured_slot,
+    finite,
+    number_given,
+    with_series,
+)
 from bretzel.core.tree import Element
 from bretzel.core.tree import TextNode as TextNode
 from bretzel.render import text
@@ -96,7 +104,66 @@ _NOMINAL_WIDTH = 600
 
 
 class BarChart(Component):
-    """Categorical bar chart."""
+    """A bar chart comparing values across categories, for one series or several,
+    side by side or stacked.
+
+    Args:
+        data: The bars: a list of ``(label, value)`` pairs, or a list of
+            ``Series`` that share the same labels in the same order.
+        color: The bars' color when there is one series, a theme color
+            such as ``primary`` or ``success``. Each ``Series`` takes its
+            own ``color=``, or the next color of the theme's palette.
+        size: The chart's height and text size, from ``xs`` (140 px) to
+            ``xl`` (440 px); ``md`` (280 px) by default.
+        width: The width in px, never wider than the container. Without
+            it, the chart fills its container.
+        variant: How several series are drawn: ``grouped`` side by side
+            (the default), ``stacked`` on top of each other, or
+            ``stacked_100`` stacked to 100 %. One series ignores it.
+        orientation: ``vertical`` (the default) draws columns;
+            ``horizontal`` draws rows, easier to read with long or many
+            category labels.
+        show_values: Writes the value at the end of each non-zero bar;
+            a stack shows its total, a ``stacked_100`` segment its
+            percentage when it has room.
+        show_axis: Draws the value axis, its line and tick labels; the
+            category labels show either way.
+        show_gridlines: Draws faint lines across the plot at each tick of
+            the value axis.
+        show_legend: Shows a legend of the series under the chart when
+            there are several; with grouped bars, clicking an entry hides
+            or shows its series.
+        show_data: Adds a "Show the data" toggle under the chart that
+            opens a table of its values. Without it, the table is there
+            for screen readers only.
+        y_format: How values are written on the axis, the bars and the
+            tooltip: ``"abbreviated"`` (1.2k), ``"percent"`` (0.42 → 42%),
+            ``"currency"``, or a function from the number to its text.
+        y_unit: A unit written after each value, such as ``"ms"``;
+            ignored with ``"percent"`` or a formatting function.
+        y_min: The lowest value of the value axis, 0 or below, since bars
+            grow from 0; a smaller value still extends the axis.
+        y_max: The highest value the value axis reaches at least; a
+            larger value still extends it.
+        x_label: The title of the category axis; it also heads the first
+            column of the data table.
+        y_label: The title of the value axis; it also heads the value
+            column of the data table when the series has no name.
+        y_reference_lines: Dashed lines across the bars at given values,
+            such as a target: a list of numbers, ``(value, label)``,
+            ``(value, label, color)`` or ``Reference`` items.
+        on_item_click: What runs when a bar is clicked: a Python function
+            that receives its ``label`` and ``value`` (and ``series`` when
+            there are several), a client action, or a list of them.
+        empty_text: The title shown when there is no data. Without it,
+            "No data" in the page's language.
+        empty_icon: The icon shown when there is no data, an icon name or
+            a component; ``None`` shows no icon.
+        empty_description: A line under the empty title, saying why there
+            is no data or what to do.
+        empty: A function returning what to show instead of the empty
+            message, such as an import button.
+    """
 
     THEME: ClassVar[dict[str, Any]] = BAR_CHART_THEME
     THEME_KEY: ClassVar[str] = "bar_chart"
@@ -200,7 +267,8 @@ class BarChart(Component):
                 f"BarChart: y_min={y_min!r} — a bar grows from 0, the value "
                 "axis cannot start above it. Leave y_min out, or give 0 or "
                 "less.")
-        self._y_min, self._y_max = y_min, y_max
+        self._y_min = number_given(type(self).__name__, "y_min", y_min)
+        self._y_max = number_given(type(self).__name__, "y_max", y_max)
         self._x_label, self._y_label = x_label, y_label
         self._reference_lines = coerce_references(
             type(self).__name__, y_reference_lines)
@@ -330,7 +398,7 @@ class BarChart(Component):
             )
         else:
             margin_left = axis_margin(
-                (format_value(t, self._y_format, self._y_unit) for t in ticks),
+                tick_labels(ticks, self._y_format, self._y_unit),
                 axis_font, floor=_MARGIN_LEFT_AXIS,
             )
         # Percent space horizontally — cf. ``_svg.PLOT_SPAN``.
@@ -1227,7 +1295,7 @@ def _render_axis_layer_horizontal(
             "y1": _fmt(plot_bottom),
             "y2": _fmt(plot_bottom),
         }, children=()))
-    for tick in ticks:
+    for tick, label in zip(ticks, tick_labels(ticks, y_format, y_unit), strict=True):
         tx = value_scale(tick)
         if show_gridlines:
             children.append(Element(tag="line", attrs={
@@ -1242,7 +1310,7 @@ def _render_axis_layer_horizontal(
                 "y": _fmt(plot_bottom + axis_font + 8),
                 "font-size": str(axis_font),
                 "text-anchor": "middle",
-            }, children=(TextNode(format_value(tick, y_format, y_unit)),)))
+            }, children=(TextNode(label),)))
     return Element(tag="g", attrs={"class": "bz-bar-axes"},
                    children=tuple(children))
 

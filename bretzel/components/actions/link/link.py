@@ -16,14 +16,25 @@ from typing import Any, ClassVar
 
 from bretzel.components.actions.link.theme import LINK_THEME
 from bretzel.components.base import Component, reactive_prop
+from bretzel.components.base.scope_wiring import lock_attrs
 from bretzel.core.tree import Element
 from bretzel.state.scopes.client import ClientBinding
 
 
 class Link(Component):
-    """Anchor element with semantic colour, three variants
-    (``hover`` / ``underline`` / ``text``), and a11y-correct disabled
-    state."""
+    """A text link to another page or site.
+
+    Args:
+        label: The text of the link; a ``with`` block can add more content
+            after it.
+        href: The address the link opens; a ``ClientState`` field updates it
+            live.
+        size: The text size, ``xs`` to ``6xl`` as in ``ui.text``; without it,
+            the link keeps the size of the text around it.
+        external: Opens the address in a new tab.
+        disabled: Dims the link and turns it off: it loses its address and
+            the Tab key skips it.
+    """
 
     THEME: ClassVar[dict[str, Any]] = LINK_THEME
     # ``autofocus=`` only: ``.focus()`` would put an id on every
@@ -89,8 +100,7 @@ class Link(Component):
             path = self.path_of(bound)
             target = attrs.get("bz-attr:href") or json.dumps(attrs.get("href") or "")
             attrs["bz-attr:href"] = f"({path}) ? null : {target}"
-            self.forward_binding("disabled", attrs, as_attr="aria-disabled")
-            attrs["bz-attr:tabindex"] = f"({path}) ? '-1' : null"
+            attrs.update(lock_attrs(path))
         if self._reactive_values.get("disabled"):
             if bound is None:
                 self.release_root_attr("href", attrs)

@@ -33,35 +33,41 @@ from examples.kanban.features.donnees import (
     occupation,
 )
 from examples.kanban.features.fiche import tiroir
-from examples.kanban.features.logic import (
-    GROUPE,
-    ZONE_ARCHIVE,
-    archiver,
-    deposer,
-    ouvrir,
-)
+from examples.kanban.features.logic import GROUPE, deposer, ouvrir
 from examples.kanban.features.shell import DESCRIPTION, TITLE, shell
 from examples.kanban.features.state import Affichage, Filtres
 
 
 def indice(icone: str, texte: str, teinte: str = "muted") -> None:
     """One fact of a card's bottom line: a small icon and its value."""
-    with ui.hstack(gap="xs", align="center"):
+    with ui.hstack(gap="xs", classes="shrink-0"):
         ui.icon(icone, size="xs", color=teinte)
         ui.text(texte, size="xs", color=teinte)
+
+
+def etiquette(cle: str) -> None:
+    """A label: its colour on a dot, its name in grey.
+
+    Not a tinted badge: two or three per card, in five colours, outshone
+    the titles and the one date that is late.
+    """
+    with ui.hstack(gap="xs", classes="shrink-0"):
+        ui.hstack(classes=f"size-2 rounded-full bg-(--bz-solid) "
+                          f"bz-c-{COUL_ETIQUETTE[cle]}")
+        ui.text(LIB_ETIQUETTE[cle], size="xs", color="muted")
 
 
 def vignette(carte: dict) -> None:
     """A card, as it reads without opening it.
 
-    Title, labels, then one line of facts that ends on the owner. The
-    owner closes EVERY card, so that line is always drawn and the cards
-    of a column share one rhythm; the labels line is skipped when empty.
+    Title; then what it is (labels, points); then where it stands (steps,
+    date, comments) and whose it is. The owner closes EVERY card, so that
+    last line is always drawn and the cards of a column share one rhythm;
+    the middle line is skipped when empty.
 
-    Two spacings, not one: the title and its labels are ONE block, held
-    close; the facts line stands apart. The padding lives on the inner
-    stack (``p-5``) because the card's ``padding=`` steps jump from 12 to
-    18 px, and the board wants the step between.
+    **On the last line two colours can speak, and both are about time**:
+    amber for today, red for late. The rest is grey, so a late card is
+    seen from afar.
 
     The click opens the drawer and the drag moves it, without treading on
     each other: the base layer only arms a drag after a pointer movement
@@ -74,36 +80,31 @@ def vignette(carte: dict) -> None:
     with ui.card(padding="none", on_click=partial(ouvrir, carte["id"]),
                  classes="shadow-xs cursor-pointer transition-colors "
                          "duration-150 hover:border-text/20"), \
-            ui.vstack(gap="md", classes="p-5"):
-        with ui.vstack(gap="sm"):
-            ui.text(carte["titre"], size="sm", weight="medium",
-                    classes="leading-snug")
-            if carte["etiquettes"]:
-                with ui.hstack(gap="xs", wrap=True):
+            ui.vstack(gap="sm", classes="p-4"):
+        ui.text(carte["titre"], size="sm", weight="medium",
+                classes="leading-snug")
+        if carte["etiquettes"] or carte["points"]:
+            with ui.hstack(justify="between", gap="sm"):
+                with ui.hstack(gap="sm", wrap=True, classes="min-w-0"):
                     for cle in carte["etiquettes"]:
-                        ui.badge(LIB_ETIQUETTE[cle], size="sm",
-                                 variant="soft", color=COUL_ETIQUETTE[cle])
+                        etiquette(cle)
+                if carte["points"]:
+                    ui.text(t("{n} pts", n=carte["points"], plural="{n} pts"),
+                            size="xs", color="muted", classes="shrink-0")
         # The facts WRAP and the owner does not: in a narrow column the
-        # date and the comment count go to a second line rather than push
-        # the avatar out of the card.
-        with ui.hstack(justify="between", align="center", gap="sm"):
-            with ui.hstack(gap="md", align="center", wrap=True,
-                           classes="min-w-0"):
+        # comment count goes to a second line rather than under the avatar.
+        with ui.hstack(justify="between", gap="sm"):
+            with ui.hstack(gap="sm", wrap=True, classes="min-w-0"):
                 if total:
-                    indice("square-check-big", f"{faites}/{total}",
-                           "success" if faites == total else "muted")
+                    indice("square-check-big", f"{faites}/{total}")
                 libelle, teinte = echeance(carte)
                 if libelle:
                     indice("calendar", libelle, teinte)
                 if carte["commentaires"]:
                     indice("message-circle", str(len(carte["commentaires"])))
-            with ui.hstack(gap="sm", align="center", classes="shrink-0"):
-                if carte["points"]:
-                    ui.badge(str(carte["points"]), size="sm",
-                             variant="soft", color="muted")
-                ui.avatar(variant="solid", initials=INITIALES[carte["qui"]], size="xs",
-                          color=COULEURS[carte["qui"]],
-                          tooltip=NOMS[carte["qui"]])
+            ui.avatar(variant="solid", initials=INITIALES[carte["qui"]],
+                      size="xs", color=COULEURS[carte["qui"]],
+                      tooltip=NOMS[carte["qui"]])
 
 
 def colonne(cle: str, libelle: str, limite: int | None) -> None:
@@ -123,7 +124,7 @@ def colonne(cle: str, libelle: str, limite: int | None) -> None:
                    classes="flex-1 min-w-[13rem] min-h-0 rounded-box "
                            "bg-text/4"):
         with ui.hstack(justify="between", align="center",
-                       classes="px-4 pt-5 pb-3 shrink-0"):
+                       classes="h-11 px-3 shrink-0"):
             with ui.hstack(gap="sm", align="center"):
                 ui.icon(icone, size="sm", color=teinte)
                 ui.heading(libelle, level=2, size="sm", weight="semibold")
@@ -154,43 +155,14 @@ def colonne(cle: str, libelle: str, limite: int | None) -> None:
             name=cle, accepts=[GROUPE], on_move=deposer, color="primary",
             # ``pt-1``: a card's focus ring overflows it by 4 px, and a
             # zone that scrolls cuts what overflows it.
-            classes="flex-1 min-h-0 overflow-y-auto px-4 pt-1 pb-4",
-        ), ui.vstack(gap="md"):
+            classes="flex-1 min-h-0 overflow-y-auto px-3 pt-1 pb-3",
+        ), ui.vstack(gap="sm"):
             for carte in ui.drag_each(cartes, group=GROUPE, key="id"):
                 vignette(carte)
             if not cartes:
                 ui.text(t("Nothing here. Drop a card."),
                         size="xs", color="muted",
                         classes="px-1 py-6 text-center")
-
-
-def bande_archive() -> None:
-    """The board's exit: a strip under the columns, shown while dragging.
-
-    This is a terminal action, not a fifth column: the runtime reports a
-    drop to this zone without inserting a card into its fixed-height box.
-    The floating preview stays visible until release.
-
-    At rest it is transparent and lets clicks through; the drag engine
-    marks every zone that would accept the card in flight with
-    ``data-bz-drop-ok``, and that mark is what makes it appear. It keeps
-    its place in the flow all the while: a strip that pushed the columns
-    up as the drag starts would move the cards under the pointer.
-    """
-    with ui.dropzone(
-        name=ZONE_ARCHIVE, accepts=[GROUPE], locked=True,
-        terminal=True, on_move=archiver,
-        color="error",
-        classes="flex-none h-12 min-h-0 overflow-hidden rounded-box "
-                "border border-dashed border-text/20 flex items-center "
-                "justify-center gap-2 opacity-0 pointer-events-none "
-                "transition-opacity duration-150 "
-                "data-[bz-drop-ok=true]:opacity-100 "
-                "data-[bz-drop-ok=true]:pointer-events-auto",
-    ):
-        ui.icon("archive", size="sm", color="error")
-        ui.text(t("Drop here to archive"),
-                size="sm", color="error")
 
 
 @refreshable
@@ -201,15 +173,13 @@ def plateau() -> None:
     is a ``SessionState``, so the signal stays in this session — other
     visitors are neither reached nor re-rendered.
     """
-    with ui.vstack(gap="sm",
-                   classes="flex-1 min-h-0 min-w-0 px-5 pt-5 pb-3"):
-        # ``pb-1``: scrolling sideways, the row cuts vertically too — the
-        # focus ring of a card at the foot of a column went with it.
-        with ui.hstack(gap="lg", align="stretch",
-                       classes="flex-1 min-h-0 min-w-0 overflow-x-auto pb-1"):
-            for cle, libelle, limite in colonnes():
-                colonne(cle, libelle, limite)
-        bande_archive()
+    # The padding is on the row that scrolls: scrolling sideways, it cuts
+    # vertically too, and the focus ring of a card at the foot of a column
+    # went with it.
+    with ui.hstack(gap="md", align="stretch",
+                   classes="flex-1 min-h-0 min-w-0 overflow-x-auto px-5 py-4"):
+        for cle, libelle, limite in colonnes():
+            colonne(cle, libelle, limite)
 
 
 @refreshable
@@ -242,10 +212,9 @@ def activite() -> None:
         # panel's 48 px — plus 1 px for its left border, or the button
         # overflows by that pixel and shifts when the panel folds. So
         # the button is centred on the rail AND at its place when open.
-        # The top padding puts the title on the line of the column titles
-        # (measured: 29 px, between two 3 px steps).
-        with ui.hstack(align="center", gap="none",
-                       classes="w-full px-4 pt-[1.8125rem] pb-3 shrink-0"):
+        # ``mt-4 h-11``: the space above the columns, then the height of
+        # their headers, so this title sits on the line of theirs.
+        with ui.hstack(gap="none", classes="w-full mt-4 h-11 px-4 shrink-0"):
             with ui.hstack(gap="sm", align="center",
                            classes="flex-1 min-w-0 overflow-hidden "
                                    "whitespace-nowrap"):
@@ -320,6 +289,6 @@ def page_tableau() -> None:
 feature = Feature(
     name="tableau", kind="page",
     provides=[page_tableau, plateau, activite, tiroir, colonne,
-              vignette, indice, bande_archive],
+              vignette, etiquette, indice],
     uses=["donnees", "state", "logic", "shell"],
 )

@@ -29,8 +29,9 @@ from collections.abc import Callable
 from typing import Any, ClassVar
 
 from bretzel.components.base import Component, ComponentUsageError, reactive_prop
-from bretzel.components.base.scope_wiring import bool_attr
+from bretzel.components.base.scope_wiring import bool_attr, lock_attrs
 from bretzel.core.tree import Element, Node
+from bretzel.state.scopes.client import ClientAction
 
 # The bubbling event every menu row fires on click ; the enclosing menu panel
 # listens (``bz-on:bz-dropdown-pick``) and flips its open flag. Generic despite
@@ -69,7 +70,7 @@ class MenuItem(Component):
         color: str | None = None,
         disabled: bool | None = None,
         checked: bool | None = None,
-        on_click: Callable[..., Any] | str | None = None,
+        on_click: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Direct forward: the base layer drops reactive None kwargs (keeps the default).
@@ -215,10 +216,8 @@ class MenuItem(Component):
             # its ``aria-disabled:`` variants, a screen reader announces
             # it, and the runtime base layer derives the inertness from it
             # (``$bz._inert``) — click, navigation and server action.
-            path = self.path_of(disabled_binding)
             attrs.pop("bz-attr:disabled", None)
-            attrs["bz-attr:aria-disabled"] = bool_attr(path)
-            attrs["bz-attr:tabindex"] = f"({path}) ? '-1' : null"
+            attrs.update(lock_attrs(self.path_of(disabled_binding)))
         if disabled:
             # A disabled row must announce itself to AT AND show
             # ``cursor-not-allowed`` on hover. Both rule out native
@@ -229,6 +228,11 @@ class MenuItem(Component):
             attrs["aria-disabled"] = "true"
             attrs["tabindex"] = "-1"
             attrs.pop("disabled", None)  # native disabled would kill the cursor
+        # Bound, the row may be switched back on in the browser: it keeps its
+        # wiring, and the runtime refuses the click while ``aria-disabled``
+        # says so.
+        locked = disabled and disabled_binding is None
+        if locked:
             # Drop every wired handler (server ``hx-post`` + HMAC stamp AND
             # client ``bz-on:`` expressions) — ``_event_attrs`` is exactly
             # that set — so a live-hit-test row still does nothing on click.
@@ -245,8 +249,8 @@ class MenuItem(Component):
             )
 
         if self._href:
-            # ``disabled`` links carry no ``href`` (inert), enabled ones do.
-            if not disabled:
+            # A link disabled for good carries no ``href`` (inert).
+            if not locked:
                 attrs["href"] = self._href
             return Element(tag=self._tag, attrs=attrs, children=tuple(children))
         # Only if the tag is still a button. ``type`` set here and not

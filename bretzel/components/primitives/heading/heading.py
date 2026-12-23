@@ -40,9 +40,17 @@ def heading_classes(theme: dict[str, Any], level: int, *, size: str | None = Non
 
 
 class Heading(Component):
-    """Semantic heading. Pass text positionally, set ``level=`` (int
-    1–6) for the HTML tag, ``size=`` to override the auto-derived
-    visual size."""
+    """A section title; ``level=`` sets its HTML tag and ``size=`` how big it looks.
+
+    Args:
+        text: The text of the title.
+        level: The heading level, 1 to 6, which renders ``<h1>`` to ``<h6>``;
+            2 by default.
+        size: How big it looks, ``xs`` to ``8xl``; without it, the size
+            follows ``level``, from ``2xl`` at level 1 to ``sm`` at level 6.
+        weight: ``normal``, ``medium``, ``semibold`` (the default), ``bold``
+            or ``extrabold``.
+    """
 
     #: The element is not the caller's to choose (``tag=`` refused).
     REFUSED_PROPS: ClassVar[dict[str, str]] = {

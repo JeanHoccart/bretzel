@@ -31,13 +31,14 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from collections.abc import Callable
+from decimal import Decimal
 from itertools import pairwise
 from math import ceil, floor
 from typing import Any, ClassVar
 
 from bretzel.components.base import Component, reactive_prop
 from bretzel.components.base.attrs import ComponentUsageError
-from bretzel.components.charts._svg import format_value
+from bretzel.components.charts._svg import format_value, tick_labels
 from bretzel.components.charts.bar_chart.bar_chart import BarChart
 from bretzel.components.charts.series import bad_point, finite
 from bretzel.render import text
@@ -80,8 +81,7 @@ def tranches(
             raise ComponentUsageError(
                 f"Histogram: {outside[0]!r} is outside bins={bins!r}. Widen the "
                 "first or the last edge — the bins say every bound.")
-        return [(a, b, f"{format_value(a, None)}–{format_value(b, None)}")
-                for a, b in pairwise(edges)]
+        return _spans(edges)
     lo = (min([x_min, *values]) if x_min is not None
           else floor(min(values)) if values else 0.0)
     hi = (max([x_max, *values]) if x_max is not None
@@ -92,13 +92,18 @@ def tranches(
         raise ComponentUsageError(f"Histogram: step={step!r} — a tranche is wider than 0.")
     if step == 1 and float(lo).is_integer():
         return [(k, k + 1, format_value(k, None)) for k in range(int(lo), floor(hi) + 1)]
-    n = max(1, ceil((hi - lo) / step))
-    out = []
-    for i in range(n):
-        a = lo + i * step
-        b = hi if i == n - 1 else lo + (i + 1) * step
-        out.append((a, b, f"{format_value(a, None)}–{format_value(b, None)}"))
-    return out
+    # In decimal, as the app writes them: ``3 * 0.1`` is above 0.3 as a
+    # float, and the value 0.3 would fall in the tranche before its own.
+    first, width = Decimal(str(lo)), Decimal(str(step))
+    n = max(1, ceil((Decimal(str(hi)) - first) / width))
+    return _spans([float(first + i * width) for i in range(n)] + [hi])
+
+
+def _spans(edges: list[float]) -> list[tuple[float, float, str]]:
+    """The tranche between each edge and the next, named by both."""
+    names = tick_labels(edges, None)
+    return [(edges[i], edges[i + 1], f"{names[i]}–{names[i + 1]}")
+            for i in range(len(edges) - 1)]
 
 
 def tranche_of(value: float, cuts: list[tuple[float, float, str]]) -> int:
@@ -108,7 +113,42 @@ def tranche_of(value: float, cuts: list[tuple[float, float, str]]) -> int:
 
 
 class Histogram(BarChart):
-    """Raw values counted per tranche — bars, one series."""
+    """A histogram: counts how many values fall in each range and draws one bar
+    per range.
+
+    Args:
+        data: The raw numbers to count; each one adds 1 to the bar of the
+            range it falls in.
+        x_min: Where the first range starts; a smaller value moves it
+            lower. Without it, the smallest value rounded down.
+        x_max: Where the last range ends at least; a larger value adds a
+            range rather than being dropped. Without it, the largest value.
+        step: The width of each range. Without it, a bar per whole number
+            when the values span 40 or less, otherwise about ten ranges.
+        bins: The range edges in increasing order, as in numpy:
+            ``[0, 9, 13, 15, 20]`` draws four bars. It replaces ``x_min``,
+            ``x_max`` and ``step``; a value outside the edges is an error.
+        show_mean: Draws a dashed vertical line at the mean of the values,
+            labelled with it; only with vertical bars.
+        color: The bars' color, a theme color such as ``primary`` or
+            ``success``.
+        show_values: Writes the count above each bar, except empty ones.
+        show_axis: Draws the count axis, its line and tick labels; the
+            range labels show either way.
+        x_label: The title of the axis of ranges; it also heads the first
+            column of the data table.
+        y_label: The title of the count axis; it also heads the count
+            column of the data table.
+        on_item_click: What runs when a bar is clicked: a Python function
+            that receives the range's ``low`` and ``high`` bounds, a client
+            action, or a list of them.
+        orientation: ``vertical`` (the default) draws columns;
+            ``horizontal`` draws rows, without the ``show_mean`` line.
+        show_legend: Has no effect: a histogram has a single series, so
+            no legend.
+        variant: Has no effect: a histogram has a single series, so
+            nothing to group or stack.
+    """
 
     THEME_KEY: ClassVar[str] = "histogram"
     KIND: ClassVar[str] = "chart.histogram"

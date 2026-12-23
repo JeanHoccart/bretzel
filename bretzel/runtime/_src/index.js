@@ -262,6 +262,13 @@
    * realtime until a reload. So we reopen it ourselves, doubling the
    * delay from 1 s to 30 s; a successful ``open`` resets it.
    *
+   * A stream belongs to the SESSION that opened it, and a sign-in or a
+   * sign-out gives the browser another one: the leader, opened before,
+   * would stay on the old one and the new session's changes would reach
+   * no tab. So a tab says its session when it joins (``$bz._csrf``, one
+   * token per session), and the leader reopens the stream when it is not
+   * the one it holds. No refetch: the tab that joins has just been drawn.
+   *
    * ``_sseWasDown``: whatever was broadcast during the gap is lost — the
    * broker does not replay. On the ``open`` that ends a gap, every
    * subscribed zone of every tab refetches once, through the same
@@ -273,6 +280,9 @@
   let _sseLeading = false;
   let _sseLive = false;
   let _sseChannel = null;
+  let _sseSource = null;
+  let _sseRetry = 0;
+  let _sseSession = null;
 
   function refetchSubscribedZones(qualname) {
     for (const zone of document.querySelectorAll("[data-bz-subscribe-state]")) {
@@ -341,7 +351,9 @@
   }
 
   function openStream() {
-    const source = new EventSource(_sseUrl);
+    clearTimeout(_sseRetry);
+    if (_sseSource) _sseSource.close();
+    const source = _sseSource = new EventSource(_sseUrl);
     source.addEventListener("open", function () {
       _sseRetryMs = SSE_RETRY_MIN_MS;
       _sseLive = true;
@@ -357,7 +369,7 @@
       share({ connected: false });
       if (source.readyState !== EventSource.CLOSED) return;
       source.close();
-      setTimeout(openStream, _sseRetryMs);
+      _sseRetry = setTimeout(openStream, _sseRetryMs);
       _sseRetryMs = Math.min(_sseRetryMs * 2, SSE_RETRY_MAX_MS);
     });
     source.addEventListener("state-dirty", function (event) {
@@ -390,7 +402,11 @@
       const message = event.data || {};
       if (typeof message.dirty === "string") onDirty(message.dirty);
       else if (message.ask) {
-        if (_sseLeading) share({ connected: _sseLive });
+        const moved = message.session !== _sseSession;
+        _sseSession = message.session;
+        if (!_sseLeading) return;
+        if (moved) openStream();
+        else share({ connected: _sseLive });
       } else if (typeof message.connected === "boolean") onStatus(message);
     });
     navigator.locks.request(name, function () {
@@ -400,7 +416,8 @@
       return new Promise(function () {});
     });
     // A tab joining late asks the leader where the stream stands.
-    share({ ask: true });
+    _sseSession = $bz._csrf;
+    share({ ask: true, session: _sseSession });
   }
   $bz._ensureSse = ensureSse;
 

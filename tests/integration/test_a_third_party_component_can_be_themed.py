@@ -38,9 +38,8 @@ from typing import Any, ClassVar
 
 import pytest
 
-from bretzel.components.base import Component
+from bretzel.components.base import Component, ComponentDefinitionError
 from bretzel.introspect.packages import (
-    ThemeKeyCollision,
     third_party_components,
     third_party_theme_vocabulary,
 )
@@ -141,35 +140,43 @@ def test_an_unknown_key_is_still_refused(paquet_tiers) -> None:
     assert "jauge" in str(leve.value)
 
 
-def test_a_key_that_collides_with_the_framework_is_refused(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_key_that_collides_with_the_framework_is_refused() -> None:
     """``"card"`` est pris. Un paquet ne peut pas le reprendre.
 
     Sinon un ``Theme(components={"card": …})`` devient ambigu : l'app
-    croit styler l'un et style l'autre.
+    croit styler l'un et style l'autre. Le refus tombe a la creation de la
+    classe (``base/theme_key``), donc a l'import du paquet — et
+    ``third_party_components`` le laisse remonter au lieu d'en faire un
+    avertissement.
     """
-    module = types.ModuleType("faux_paquet_carte")
+    with pytest.raises(ComponentDefinitionError) as leve:
 
-    class Carte(Component):
-        THEME: ClassVar[dict[str, Any]] = {"slots": {"root": "block"}}
-        THEME_KEY: ClassVar[str] = "card"
-        DEFAULT_TAG: ClassVar[str] = "div"
+        class Carte(Component):
+            __module__ = "faux_paquet_carte"
+            THEME: ClassVar[dict[str, Any]] = {"slots": {"root": "block"}}
+            THEME_KEY: ClassVar[str] = "card"
+            DEFAULT_TAG: ClassVar[str] = "div"
 
-    Carte.__module__ = "faux_paquet_carte"
-    module.Carte = Carte
-    monkeypatch.setitem(sys.modules, "faux_paquet_carte", module)
-    _publier(monkeypatch, "faux_paquet_carte")
-
-    with pytest.raises(ThemeKeyCollision) as leve:
-        third_party_theme_vocabulary()
     message = str(leve.value)
     assert "card" in message, "le message doit nommer la cle en conflit"
     assert "faux_paquet_carte" in message, "et le paquet fautif"
-    assert "faux-paquet-carte-card" in message, (
+    assert "faux_paquet_carte_card" in message, (
         "et proposer une cle prefixee — un message qui refuse sans dire "
         "quoi ecrire a la place coute une recherche a chaque fois"
     )
+
+
+def test_a_colliding_package_stops_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Le refus a l'import n'est pas avale en avertissement."""
+    from bretzel.introspect import packages
+
+    def importe(_name: str) -> None:
+        raise ComponentDefinitionError("THEME_KEY = 'card' is already taken")
+
+    monkeypatch.setattr(packages, "import_module", importe)
+    _publier(monkeypatch, "faux_paquet_carte")
+    with pytest.raises(ComponentDefinitionError):
+        third_party_components()
     third_party_components.cache_clear()
 
 

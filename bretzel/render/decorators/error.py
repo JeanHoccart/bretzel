@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from bretzel.render.decorators.page import PageMeta
+from bretzel.render.decorators.page import PageAlreadyMarkedError, PageMeta
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,7 +31,7 @@ def error_page(
     description: str | None = None,
     shell: Callable[..., Any] | None = None,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-    """Mark a function as the custom page for an HTTP status code."""
+    """Give a function the page shown for an error, such as 404."""
     if not isinstance(status_code, int) or not 100 <= status_code <= 599:
         raise ValueError(
             f"@error_page expects an HTTP status integer in [100, 599], "
@@ -39,7 +39,18 @@ def error_page(
         )
 
     def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
-        fn._bz_error_page = ErrorMeta(status_code=status_code)  # type: ignore[attr-defined]
+        meta = ErrorMeta(status_code=status_code)
+        # The mark lives on the function: a second one would erase the
+        # first without a word, as for ``@page``.
+        if getattr(fn, "_bz_error_page", meta) != meta:
+            raise PageAlreadyMarkedError(
+                f"{getattr(fn, '__qualname__', fn)!r} is already the page of "
+                f"error {fn._bz_error_page.status_code}; marked for "  # type: ignore[attr-defined]
+                f"{status_code} too, it would no longer answer the first. One "
+                f"function per code: `error_page({status_code})(lambda: "
+                f"{getattr(fn, '__name__', 'page')}())`."
+            )
+        fn._bz_error_page = meta  # type: ignore[attr-defined]
         # Stamp a PageMeta too so ``render_page`` walks the layout
         # chain / shell / title machinery without any special-case.
         # ``path=""`` + ``methods=("GET",)`` are inert : error pages

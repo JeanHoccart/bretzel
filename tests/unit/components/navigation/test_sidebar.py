@@ -626,6 +626,20 @@ class TestSidebarTitle:
         assert "mdi:home" in out
         assert "lucide:mdi" not in out
 
+    def test_the_fold_button_stays_in_the_folded_rail(self) -> None:
+        """Folded to its icons, the bar still draws the button that opens it.
+        The rail's logo is a link home, and the edge only answers a mouse
+        hovering it: on a touch screen the button is the one way back."""
+        with render_isolated():
+            sb = Sidebar(collapsible="rail", open=False)
+            with sb:
+                SidebarTitle("App", icon="zap")
+            out = serialize(sb.render())
+        fold = [b for b in re.findall(r"<button[^>]*>", out) if "bz-toggle" in b]
+        assert fold, out
+        for tag in fold:
+            assert "open=false]/sidebar:hidden" not in tag, tag
+
 
 # ───────────────────────────────────────────────────────────────────────────
 # SidebarFooter — account row + popover ; the avatar=ui.avatar(...) case
@@ -730,7 +744,8 @@ class TestSidebarFooterItem:
             out = serialize(
                 SidebarFooterItem(label="Delete", color="error").render()
             )
-        assert "text-error" in out
+        assert "bz-c-error" in out
+        assert "text-(--bz-text)" in out
 
 
 # ───────────────────────────────────────────────────────────────────────────
@@ -900,7 +915,7 @@ def _descendants(el: object) -> list[object]:
 
 
 class TestSidebarScrollLayout:
-    """The ``<aside>`` is a rigid ``flex-col h-screen`` frame ; the scroll
+    """The ``<aside>`` is a rigid ``flex-col h-dvh`` frame ; the scroll
     moved OFF it onto a middle ``flex-1 min-h-0 overflow-y-auto`` box.
     Title + footer are pinned ``shrink-0`` siblings of that box — never
     INSIDE it — so an overflowing nav list can't scroll the footer away.

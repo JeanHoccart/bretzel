@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import colorsys
 import math
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Final, Literal
@@ -361,6 +362,9 @@ _PaletteValue = str | tuple[str, str]
 Mode = Literal["light", "dark"]
 
 
+_PALETTE_NAME: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+
+
 class Palette:
     """Resolved palette — semantic + extras for both light and dark modes.
 
@@ -427,6 +431,25 @@ class Palette:
             raise ThemeError(
                 f"Palette names {sorted(overlap)} collide with semantic "
                 "slots. You probably meant ``semantic=`` ."
+            )
+
+        # A palette name is written into class and variable names
+        # (``bz-c-<name>``, ``--color-ui-<name>``); ``current`` is the
+        # inherited colour's.
+        unwritable = sorted(n for n in palette_light_clean
+                            if n == "current" or not _PALETTE_NAME.fullmatch(str(n)))
+        if unwritable:
+            raise ThemeError(
+                f"Theme(palette=…): {unwritable} cannot name a colour. A name is made "
+                "of letters, digits, `-` and `_`, and `current` is taken (the "
+                "inherited colour)."
+            )
+        orphans = sorted(set(palette_dark or {}) - set(palette_light_clean))
+        if orphans:
+            raise ThemeError(
+                f"Theme(palette_dark=…): {orphans} have no light value in `palette=`. "
+                "Declare the colour there; a semantic slot's dark value goes in "
+                "`semantic_dark=`."
             )
 
         self._semantic_light = {

@@ -64,14 +64,6 @@
     }
   }
 
-  function anchorOf(root) {
-    // Same probe as the anchored panels: a `display:contents` wrapper has
-    // no box, its first child is the trigger's.
-    return getComputedStyle(root).display === "contents"
-      ? root.firstElementChild || root
-      : root;
-  }
-
   const FOCUSABLE = "a[href],button,input,select,textarea,[tabindex]";
 
   function controlOf(root) {
@@ -85,7 +77,7 @@
   // The extra gap that puts the panel beside an ancestor's edge rather
   // than the anchor's own.
   function besideGap(anchor, ancestor, placement) {
-    const a = anchor.getBoundingClientRect();
+    const a = $bz.helpers.boxOf(anchor).getBoundingClientRect();
     const b = ancestor.getBoundingClientRect();
     const side = placement.split("-")[0];
     if (side === "right") return b.right - a.right;
@@ -192,7 +184,7 @@
   function showRoot(root) {
     if (current !== root || !root.isConnected) return;
     if (popupOpen(root) || switchedOff(root)) return;
-    open(anchorOf(root), optionsOf(root));
+    open(root, optionsOf(root));
     // A bound text keeps changing while the panel shows.
     watcher = new MutationObserver(function () {
       const p = panel();

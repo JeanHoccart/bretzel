@@ -33,7 +33,7 @@ the same variant scope (:mod:`bretzel.theme.class_merge`). A ``!`` is
 therefore useless — and if a class does not win without it, that is a
 defect of Bretzel, to be reported, not an exception to write next to
 the call. The rule used to spare a ``!`` explained by a comment (the
-sidebar's ``h-screen`` held in a box, a ``ui.viewport`` held in a demo):
+sidebar's ``h-dvh`` held in a box, a ``ui.viewport`` held in a demo):
 the merge settles both, so the comment door is closed.
 
 Layout primitives (``ui.flex``, ``ui.vstack``…) are not read: their

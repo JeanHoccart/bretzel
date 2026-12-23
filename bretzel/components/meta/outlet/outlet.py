@@ -94,7 +94,13 @@ def _derive_outlet_id(
 
 
 class Outlet(Component):
-    """``<main>`` slot where the page content lands inside a layout."""
+    """The place in a ``@layout`` where each page's content goes, a
+    ``<main>`` element that internal links refill.
+
+    Args:
+        id: A suffix for a second outlet in the same layout, such as
+            ``"left"``. Without it, the outlet is named after its layout.
+    """
 
     DEFAULT_TAG: ClassVar[str] = "main"
     BINDABLE_PROPS: ClassVar[tuple[str, ...]] = ()

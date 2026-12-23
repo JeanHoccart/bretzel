@@ -171,7 +171,8 @@ async def _produce(request: Request, fn: Any, meta: Any) -> Response:
     filename = meta.filename
     if "{" in filename:
         filename = filename.format(**{k: kwargs[k] for k in path_params_of(meta.path)})
-    return _coerce(value, meta, filename)
+    # Off the loop too: writing the CSV of a large list takes seconds.
+    return await call_without_blocking(_coerce, value, meta, filename)
 
 
 def _mount(fastapi: FastAPI, fn: Any, meta: Any) -> None:

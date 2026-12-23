@@ -87,8 +87,10 @@ TOGGLE_GROUP_THEME: dict[str, Any] = {
         #   preview of the selection
         # - active : the variant's (``selected`` below): a pill laid
         #   on the rail, or the colour's solid fill without a rail
+        # ``whitespace-nowrap``: the row has a fixed height; a label that
+        # wrapped in a narrow vertical group would spill out of it.
         "item": (
-            "inline-flex shrink-0 items-center justify-center gap-1.5 "
+            "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap "
             "rounded-selector font-medium text-muted cursor-pointer "
             "transition-colors duration-200 ease-out "
             "not-disabled:not-data-[selected=true]:hover:text-(--bz-text) "

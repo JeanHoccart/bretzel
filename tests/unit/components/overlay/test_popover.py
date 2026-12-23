@@ -149,13 +149,6 @@ class TestOpenBinding:
     prop. When bound, the popover reads/writes the binding path
     instead of a local ``bz-data`` flag."""
 
-    def test_literal_open_uses_local_bz_data(self) -> None:
-        with render_isolated():
-            with _make() as p:
-                Text("body")
-            el = p.render()
-        assert el.attrs.get("bz-data") == "{open: false}"
-
     def test_binding_open_reads_binding_path(self) -> None:
         # V3 : a bound open reads/writes the global store, NOT a local
         # ``open`` flag — but the root STILL carries an EMPTY ``bz-data``

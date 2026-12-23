@@ -133,7 +133,7 @@ DRAWER_THEME: dict[str, Any] = {
             "md":   "h-[18rem]",
             "lg":   "h-[24rem]",
             "xl":   "h-[32rem]",
-            "full": "h-screen",
+            "full": "h-dvh",
         },
     },
 }

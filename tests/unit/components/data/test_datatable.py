@@ -668,3 +668,15 @@ class TestToggleFilter:
         assert query.filters == {}
         _rows, total = apply_query(ROWS, COLUMNS, replace(query, filters={"name": []}))
         assert total == len(ROWS)
+
+
+@pytest.mark.parametrize(("sort_dir", "said"), [("asc", "ascending"), ("desc", "descending")])
+def test_the_sorted_column_says_so_to_a_screen_reader(sort_dir: str, said: str) -> None:
+    with _shared_state():
+        state = Issues()
+        assert "aria-sort" not in _html(state=Issues, columns=COLUMNS, rows=ROWS)
+        state.sort_key, state.sort_dir = "score", sort_dir
+        out = _html(state=Issues, columns=COLUMNS, rows=ROWS)
+    assert re.findall(r'<th [^>]*aria-sort="([^"]+)"', out) == [said]
+    name, score = re.findall(r"<th [^>]*>", out)
+    assert "aria-sort" in score and "aria-sort" not in name

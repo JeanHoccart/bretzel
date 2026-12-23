@@ -71,7 +71,7 @@ def _parse_cookie(raw: str) -> tuple[bool, bool]:
 
 
 class Screen:
-    """Per-request viewport shape read from the ``bz_screen`` cookie.
+    """The person's screen: a phone-sized one or not, a touch screen or not.
 
     ``is_mobile`` — viewport is at / below the app's ``mobile_breakpoint``.
     ``is_touch``  — the primary pointer is coarse (touch), independent of width.

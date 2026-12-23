@@ -931,7 +931,7 @@ def sweep(
 
 def _errors_and_requests(check: Check, window: Window) -> None:
     check(
-        f"[{window.name}] aucune erreur JS",
+        f"[{window.name}] no JavaScript error",
         not window.errors,
         window.errors[:3],
     )
@@ -941,7 +941,7 @@ def _errors_and_requests(check: Check, window: Window) -> None:
         window.broken[:3],
     )
     check(
-        f"[{window.name}] aucun avertissement de console",
+        f"[{window.name}] no console warning",
         not window.console,
         window.console[:3],
     )

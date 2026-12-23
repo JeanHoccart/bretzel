@@ -26,6 +26,7 @@ from typing import Any
 from bretzel.components.actions.icon_button import IconButton
 from bretzel.components.base import Component
 from bretzel.components.base.arguments import has_content, shown
+from bretzel.components.base.field_wiring import relocate_aria
 from bretzel.components.base.overlay_wiring import (
     escape_init,
     focus_trap_effect,
@@ -104,8 +105,12 @@ def render_modal_overlay(
         # (``$bz.helpers.focusTrap`` returns its own dispose).
         "bz-effect": focus_trap_effect(open_expr),
     }
-    if title_id:
-        panel_attrs["aria-labelledby"] = title_id
+    # A name or a description given by the app goes to the panel, which has
+    # the role, and beats the title: the root is a bare wrapper.
+    attrs = component.emit_attrs()
+    relocate_aria(attrs, panel_attrs)
+    if title_id and "aria-label" not in panel_attrs:
+        panel_attrs.setdefault("aria-labelledby", title_id)
 
     panel_children: list[Node] = []
 
@@ -179,7 +184,6 @@ def render_modal_overlay(
     )
 
     # ── Racine ───────────────────────────────────────────────────────
-    attrs = component.emit_attrs()
     # ``contents`` removes the wrapper from the layout flow, so the
     # ``fixed`` children anchor on the viewport and not on its box.
     attrs["class"] = "contents"

@@ -11,7 +11,7 @@ import pytest
 
 from bretzel.components.base.attrs import ComponentUsageError
 from bretzel.components.base.testing import render_isolated
-from bretzel.components.charts.histogram.histogram import Histogram, tranches
+from bretzel.components.charts.histogram.histogram import Histogram, tranche_of, tranches
 from bretzel.core.serialize import serialize
 
 
@@ -97,3 +97,20 @@ class TestClick:
 
 def test_empty_says_it_is_a_histogram() -> None:
     assert "Histogram" in html([], empty_text="No mark yet")
+
+
+class TestTheBorders:
+    @pytest.mark.parametrize("step", [0.1, 0.01, 0.001])
+    def test_a_value_on_a_border_opens_its_tranche(self, step: float) -> None:
+        """En flottants, 0.3 tombait dans la tranche qui finit à 0.3."""
+        data = [round(step * n, 6) for n in (1, 2, 3, 6, 7)]
+        spans = tranches(data, x_min=0, x_max=round(step * 10, 6), step=step, bins=None)
+        assert [spans[tranche_of(value, spans)][0] for value in data] == data
+
+    def test_a_fine_step_gives_each_bar_its_own_bounds(self) -> None:
+        with render_isolated():
+            chart = Histogram([.0005, .0015, .0025, .0035], step=.001, on_item_click=picked)
+        spans = tranches([.0005, .0015, .0025, .0035], x_min=None, x_max=None, step=.001, bins=None)
+        assert len({label for *_, label in spans}) == len(spans)
+        for low, high, label in spans:
+            assert chart._item_payload(label, 1) == {"low": low, "high": high}

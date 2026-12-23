@@ -59,7 +59,20 @@ def initials_of(name: str) -> str:
 
 
 class Avatar(Component):
-    """Round / square user chip with image or initials fallback."""
+    """A person's photo, or their initials when there is no photo.
+
+    Args:
+        src: The address of the photo; without it, the initials show.
+        alt: The photo's text for screen readers; without it, ``name`` is
+            used.
+        name: The person's name: it gives the initials (``"Alex Martin"``
+            shows ``AM``) and the photo's ``alt``.
+        initials: Up to three letters to show in place of those taken from
+            ``name``.
+        shape: ``circle`` (the default) or ``square``.
+        status: A dot in the corner: ``online``, ``offline``, ``busy`` or
+            ``away``; a ``ClientState`` field updates it live.
+    """
 
     THEME: ClassVar[dict[str, Any]] = AVATAR_THEME
     THEME_KEY: ClassVar[str] = "avatar"

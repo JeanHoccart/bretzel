@@ -9,9 +9,10 @@
 writes ; this component is what it wraps each item in.
 
 **``key=`` is optional because ``each`` already provides one.** Every
-component holding client state reads ``current_iteration_key()`` when its
-own ``key=`` is absent, and this is no different — the key it reports as
-``Move.item_key`` is the iteration key by default. Passing ``key=``
+component holding client state takes the loop's key when its own ``key=``
+is absent, and this is no different — what it reports as ``Move.item_key``
+is the item's key as the app knows it (``current_iteration_value()``), not
+the piece of DOM id made from it. Passing ``key=``
 explicitly is the escape hatch for a hand-rolled loop, not the norm.
 
 **``disabled=`` means « cannot be PICKED UP », not « cannot be MOVED ».**
@@ -45,7 +46,7 @@ from bretzel.components.base import Component, reactive_prop
 from bretzel.components.layout.draggable.theme import DRAGGABLE_THEME
 from bretzel.core.tree import Element
 from bretzel.render import text
-from bretzel.render.iteration import current_iteration_key
+from bretzel.render.iteration import current_iteration_value
 
 #: Six-dot grip. Inline SVG rather than ``ui.icon`` : the handle must
 #: render identically whether or not an icon set is configured, and it is
@@ -61,7 +62,18 @@ _GRIP_SVG = (
 
 
 class Draggable(Component):
-    """A grabbable wrapper around one item of a dropzone."""
+    """An item the user can drag within a ``ui.dropzone`` or to another one.
+
+    Args:
+        key: The identifier the zone's ``on_move`` receives as ``item_key``;
+            without it, the key of the ``ui.each`` loop around it.
+        group: The kind of item, matched against the ``accepts=`` of other
+            zones; without it, the item only moves within its own zone.
+        handle: Adds a grip to drag by, in place of the whole item, for items
+            that hold links or checkboxes.
+        disabled: Stops this item from being picked up; its neighbours can
+            still move past it.
+    """
 
     THEME: ClassVar[dict[str, Any]] = DRAGGABLE_THEME
     THEME_KEY: ClassVar[str] = "draggable"
@@ -81,7 +93,9 @@ class Draggable(Component):
         **kwargs: Any,
     ) -> None:
         super().__init__(color=color, disabled=disabled, **kwargs)
-        self._key = key
+        # Read HERE: the loop's key is on the stack while the item is built,
+        # gone when the page renders it.
+        self._key = str(current_iteration_value() if key is None else key)
         self._group = group
         self._handle = handle
 
@@ -114,9 +128,7 @@ class Draggable(Component):
         # Explicit ``key=`` wins ; otherwise the enclosing ``each`` loop's
         # key ; otherwise the stable component id, so a hand-written item
         # outside any loop still reports something the handler can match.
-        attrs["data-bz-key"] = (
-            self._key or current_iteration_key() or str(attrs.get("id") or "")
-        )
+        attrs["data-bz-key"] = self._key or str(attrs.get("id") or "")
         if self._group:
             attrs["data-bz-group"] = self._group
         if disabled:

@@ -45,7 +45,7 @@ def layout(
     *,
     parent: Callable[..., Any] | None = None,
 ) -> Any:
-    """Mark a function as a layout. Free decorator — needs no app.
+    """Mark a function as a frame shared by several pages.
 
     A layout needs no registration : pages reference it directly via
     ``PageMeta.layout`` and the pipeline walks the ``parent=`` chain

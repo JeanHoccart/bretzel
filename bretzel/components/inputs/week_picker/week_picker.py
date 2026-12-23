@@ -77,7 +77,36 @@ def _week_to_iso(value: Any) -> str:
 
 
 class WeekPicker(ValueCommands, FocusCommands, Component):
-    """Render a week field with row-based day selection."""
+    """A week field: pick a week in a calendar; its value is the date of the week's first day.
+
+    Args:
+        value: The picked week, as the ISO date of its first day such as
+            ``"2026-08-03"``; bind it to a state field to read it back.
+        placeholder: The hint shown in the empty field. Without it, the
+            pattern to type in the page's order, such as ``DD/MM/YYYY``.
+        min: The earliest day the calendar lets one click, a ``date`` or an
+            ISO string; the days before it are greyed out.
+        max: The latest day the calendar lets one click, a ``date`` or an ISO
+            string; the days after it are greyed out.
+        week_start: The day weeks start on, so the day a clicked or typed date
+            is brought back to: ``0`` for Sunday, ``1`` for Monday (the
+            default), up to ``6`` for Saturday.
+        marks: Days marked with a small dot in the calendar: a list of dates,
+            or a dict of date to count, the count being read out by screen
+            readers.
+        weekday_names: Seven short day names for the calendar, Sunday first,
+            in place of the ones the browser writes in the page's language.
+        month_names: Twelve month names for the calendar, January first, in
+            place of the ones the browser writes in the page's language.
+        required: Marks the field as one that must be filled; screen readers
+            announce it, and checking it is left to your server code.
+        clearable: Shows a button that empties the field while it holds a
+            week; on by default.
+        close_on_pick: Closes the calendar as soon as a week is picked; on by
+            default.
+        name: The field name the week is sent under in a form. Without it, the
+            name of the state field bound to ``value``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = WEEK_PICKER_THEME
     THEME_KEY: ClassVar[str] = "week_picker"
@@ -130,9 +159,9 @@ class WeekPicker(ValueCommands, FocusCommands, Component):
         clearable: bool = True,
         close_on_pick: bool = True,
         name: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
-        on_focus: Callable[..., Any] | str | None = None,
-        on_blur: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_focus: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_blur: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         reject_attribute_component(placeholder, owner="WeekPicker", prop="placeholder")

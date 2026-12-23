@@ -21,6 +21,7 @@ from bretzel.lint.rules import (
     badge_by_hand,
     breadcrumb_by_hand,
     dialog_flag,
+    fill_color_as_text,
     forced_classes,
     handler_parameters,
     handler_script,
@@ -87,6 +88,8 @@ STATIC: dict[str, Rule] = {
     # A colour no theme has (`border-base-300`): no rule in dev nor in
     # production, the property falls back to the text.
     theme_colors.RULE: theme_colors.check,
+    # A colour made to be painted, used as an ink: on screen, and unreadable.
+    fill_color_as_text.RULE: fill_color_as_text.check,
     theme.RULE: theme.check,
     variant.RULE: variant.check,
     shape.RULE: shape.check,

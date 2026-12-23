@@ -14,6 +14,7 @@
 (function () {
   "use strict";
   const $bz = (window.$bz = window.$bz || {});
+  const own = Object.prototype.hasOwnProperty;
   // What separates two values typed or pasted at once.
   const SEPARATORS = /[;,\n\r\t]+/;
 
@@ -34,8 +35,9 @@
       // change with each search, a tag keeps its name.
       _labelOf(v) {
         const s = String(v);
-        if (this._labels[s]) return this._labels[s];
-        if (this._known[s]) return this._known[s];
+        for (const map of [this._labels, this._known]) {
+          if (own.call(map, s) && map[s]) return map[s];
+        }
         const hit = this._options.find((o) => o.value === s);
         return hit ? hit.label : s;
       },

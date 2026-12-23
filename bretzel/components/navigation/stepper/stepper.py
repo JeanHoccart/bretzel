@@ -74,11 +74,25 @@ from bretzel.components.navigation.stepper.theme import STEPPER_THEME
 from bretzel.components.primitives.icon import Icon
 from bretzel.core.tree import Element, Node
 from bretzel.core.tree import TextNode as TextNode
-from bretzel.state.scopes.client import ClientBinding
+from bretzel.state.scopes.client import ClientAction, ClientBinding
 
 
 class Stepper(IndexCommands, Component):
-    """Render an ordered sequence of steps with matching content panels."""
+    """Numbered steps through a process, such as a sign-up form, each with
+    the content shown while it is the current one.
+
+    Args:
+        value: The current step, counted from 0: the steps before it show
+            as done, the ones after as upcoming. Bound to a ``ClientState``
+            field, it follows each move.
+        orientation: How the steps line up: ``horizontal`` (the default)
+            or ``vertical``.
+        clickable: Lets the user jump to a step by clicking its number or
+            label. Without it, only the app moves through the steps, with
+            ``.next()``, ``.prev()`` and ``.set()``.
+        name: The form field that carries the current step. Without it,
+            the name of the field bound to ``value=``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = STEPPER_THEME
     THEME_KEY: ClassVar[str] = "stepper"
@@ -117,7 +131,7 @@ class Stepper(IndexCommands, Component):
         size: str | None = None,
         color: str | None = None,
         name: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Direct forward: the base layer drops reactive None kwargs (keeps the default).
@@ -310,7 +324,19 @@ class Stepper(IndexCommands, Component):
 
 
 class Step(Component):
-    """Describe one step in a stepper."""
+    """One step of a stepper: its numbered circle, label and description.
+
+    Args:
+        label: The name of the step, beside its number.
+        description: A second, smaller line under the label.
+        icon: An icon in the circle in place of the number and of the done
+            check mark: a name such as ``"user"``, or a ``ui.icon(...)``.
+        status: ``"error"`` marks the step as failed, with a warning icon,
+            whatever the current step. Without it, the step shows as done,
+            current or upcoming.
+        disabled: Greys the step's circle out; in a ``clickable`` stepper,
+            the step can no longer be clicked.
+    """
 
     #: The element is not the caller's to choose (``tag=`` refused).
     REFUSED_PROPS: ClassVar[dict[str, str]] = {
@@ -388,6 +414,10 @@ class Step(Component):
         step_attrs: dict[str, Any] = {"class": step_class}
         if frozen_status:
             step_attrs["data-status"] = str(frozen_status)
+            if frozen_status == "error":
+                # The failed step takes the error's bridge: its label reads
+                # that colour's text step, the others keep the stepper's.
+                step_attrs["class"] = f"{step_class} bz-c-error"
         else:
             initial_status = (
                 "done"
@@ -537,7 +567,8 @@ class Step(Component):
 
 
 class StepPanel(Component):
-    """Render content when its step is active."""
+    """The content shown while its step is the current one; panels pair
+    with steps in the order they are written."""
 
     #: The element is not the caller's to choose (``tag=`` refused).
     REFUSED_PROPS: ClassVar[dict[str, str]] = {

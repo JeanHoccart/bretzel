@@ -70,7 +70,14 @@ def highlight_code(text: str, lang: str) -> str:
 
 
 class Code(Component):
-    """Block code with Pygments syntax highlighting."""
+    """A block of source code, colored by its language.
+
+    Args:
+        text: The source code to show; a ``ClientState`` field shows it
+            live, without coloring.
+        lang: The language that colors it, such as ``"python"`` (the
+            default), ``"sql"`` or ``"json"``; an unknown one shows plain text.
+    """
 
     THEME: ClassVar[dict[str, Any]] = CODE_THEME
     THEME_KEY: ClassVar[str] = "code"

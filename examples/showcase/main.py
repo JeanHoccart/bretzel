@@ -12,6 +12,8 @@ from html import escape
 from fastapi import Response
 
 from bretzel import Bretzel
+from examples.shared.brand import STATIC
+from examples.shared.sites import GALLERY
 from examples.showcase.app import routes
 from examples.showcase.features import errors
 
@@ -26,18 +28,16 @@ app = Bretzel(
     description="Every Bretzel component, in real uses, under the theme you pick.",
     secret_key="dev-showcase-secret-change-me" if MODE == "dev" else None,
     mode=MODE,
+    static_dir=STATIC,
 )
 
 
 app.include(routes.PAGES, errors)
 
-#: Where the public site lives — what the sitemap announces.
-SITE = "https://ui.bretzel-py.dev"
-
 
 @app.fastapi.get("/robots.txt", include_in_schema=False)
 async def robots_txt() -> Response:
-    return Response(f"User-agent: *\nAllow: /\n\nSitemap: {SITE}/sitemap.xml\n",
+    return Response(f"User-agent: *\nAllow: /\n\nSitemap: {GALLERY}/sitemap.xml\n",
                     media_type="text/plain")
 
 
@@ -48,11 +48,12 @@ async def sitemap_xml() -> Response:
     framework's own endpoints (``/_…``) and these two files are not pages."""
     paths = sorted({
         route.path for route in app.fastapi.routes
-        if getattr(route, "path", "").startswith("/")
+        if getattr(route, "methods", None)  # a mounted folder (/static) has none
+        and route.path.startswith("/")
         and not route.path.startswith("/_") and "{" not in route.path
         and route.path not in {"/robots.txt", "/sitemap.xml"}
     })
-    entries = "".join(f"  <url><loc>{SITE}{escape(path)}</loc></url>\n"
+    entries = "".join(f"  <url><loc>{GALLERY}{escape(path)}</loc></url>\n"
                       for path in paths)
     return Response('<?xml version="1.0" encoding="UTF-8"?>\n'
                     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'

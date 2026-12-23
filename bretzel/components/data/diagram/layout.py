@@ -386,8 +386,8 @@ def _cross_positions(
 # ───────────────────────────────────────────────────────────────────────
 
 
-def _dummy(source: str, target: str, index: int) -> str:
-    return f"\x00{source}\x00{target}\x00{index}"
+def _dummy(edge: int, step: int) -> str:
+    return f"\x00{edge}\x00{step}"
 
 
 def _is_dummy(key: str) -> bool:
@@ -443,24 +443,26 @@ def layout(
 
     # Ghosts: an edge that jumps layers is cut, otherwise it goes in a
     # straight line over whatever is in between.
-    routed: list[tuple[str, list[str]]] = []
+    # ``routed`` follows ``pairs``: two edges between the same nodes, there
+    # and back, stay two edges.
+    routed: list[list[str]] = []
     expanded: list[tuple[str, str]] = []
     ghosts: list[tuple[str, int]] = []
-    for source, target in acyclic:
+    for edge, (source, target) in enumerate(acyclic):
         gap = depth[target] - depth[source]
         if gap <= 1:
             expanded.append((source, target))
-            routed.append((f"{source}\x00{target}", [source, target]))
+            routed.append([source, target])
             continue
         chain = [source]
         for step in range(1, gap):
-            ghost = _dummy(source, target, step)
+            ghost = _dummy(edge, step)
             ghosts.append((ghost, depth[source] + step))
             chain.append(ghost)
         chain.append(target)
         for a, b in zip(chain, chain[1:], strict=False):
             expanded.append((a, b))
-        routed.append((f"{source}\x00{target}", chain))
+        routed.append(chain)
 
     for ghost, level in ghosts:
         depth[ghost] = level
@@ -542,8 +544,7 @@ def layout(
             spans[key] = (x, x + w) if horizontal else (y, y + h)
 
     routes: list[Route] = []
-    for tag, chain in routed:
-        source, target = tag.split("\x00")
+    for (head, tail), chain in zip(pairs, routed, strict=True):
         points: list[tuple[float, float]] = []
         for position, key in enumerate(chain):
             if _is_dummy(key):
@@ -557,8 +558,7 @@ def layout(
                 points.append((low, cy) if horizontal else (cx, low))
             else:  # pragma: no cover — a real node is never in the middle
                 points.append((cx, cy))
-        was_flipped = (target, source) in flipped
-        head, tail = (target, source) if was_flipped else (source, target)
+        was_flipped = (head, tail) in flipped
         if was_flipped:
             points.reverse()
         routes.append(

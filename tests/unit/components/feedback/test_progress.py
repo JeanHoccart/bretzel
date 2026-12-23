@@ -109,3 +109,17 @@ class TestTheme:
             out = serialize(p.render())
         assert "bg-(--bz-solid)" in out
         assert "bz-c-success" in out
+
+
+@pytest.mark.parametrize(("value", "top", "now", "said_max", "width"), [
+    (0, 0, "0", "0", "0.0%"),
+    (5, 0, "0", "0", "0.0%"),
+    (150, 100, "100", "100", "100.0%"),
+    (-3, 10, "0", "10", "0.0%"),
+    (1234567.5, 2000000, "1234567.5", "2000000", "61.7%"),
+])
+def test_the_figures_said_are_the_ones_drawn(value, top, now, said_max, width) -> None:
+    with render_isolated():
+        out = serialize(Progress(value=value, max=top).render())
+    assert f'aria-valuenow="{now}"' in out and f'aria-valuemax="{said_max}"' in out
+    assert f"width: {width}" in out

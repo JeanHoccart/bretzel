@@ -103,11 +103,12 @@ DROPDOWN_ITEM_THEME: dict[str, Any] = {
     },
     # Per-row tint (label + hover/focus bg). ``neutral`` is the default
     # (no ``color=``) ; ``error`` paints a delete-style red row, etc. Plain
-    # ``hover:`` so ``<a>`` link rows tint too.
+    # ``hover:`` so ``<a>`` link rows tint too. The label takes the text step
+    # of the bridge ``color=`` sets on the row, readable on both grounds.
     "colors": {
         "neutral": "hover:bg-interface focus:bg-interface",
-        "error":   "text-error hover:bg-error-wash focus:bg-error-wash",
-        "warning": "text-warning hover:bg-warning-wash focus:bg-warning-wash",
-        "success": "text-success hover:bg-success-wash focus:bg-success-wash",
+        "error":   "text-(--bz-text) hover:bg-error-wash focus:bg-error-wash",
+        "warning": "text-(--bz-text) hover:bg-warning-wash focus:bg-warning-wash",
+        "success": "text-(--bz-text) hover:bg-success-wash focus:bg-success-wash",
     },
 }

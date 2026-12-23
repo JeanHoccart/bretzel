@@ -7,8 +7,10 @@ import gc
 import pytest
 
 from bretzel.core.tracking import CircularDependencyError, DependencyTracker
+from bretzel.state import ClientState, SessionState, field, validator
 from bretzel.state.fields.computed import ComputedProperty, computed
-from bretzel.state.fields.descriptor import Field
+from bretzel.state.fields.descriptor import Field, assign_fields
+from bretzel.state.scopes.client import rendering_scope
 
 
 class _Stateful:
@@ -282,4 +284,113 @@ class TestGc:
         del c
         gc.collect()
         assert iid not in descriptor._cache
-        assert iid not in descriptor._dirty
+        assert iid not in descriptor._finalized
+
+
+# ───────────────────────────────────────────────────────────────────────────
+# Never a value from before
+# ───────────────────────────────────────────────────────────────────────────
+
+
+class Basket(SessionState):
+    lines: list[dict] = field(default_factory=list)
+    tags: set[str] = field(default_factory=set)
+    unit: float = field(default=1.0)
+
+    @computed
+    def total(self) -> float:
+        return sum(line["n"] for line in self.lines) * self.unit
+
+    @computed
+    def label(self) -> str:
+        return f"{self.total} / {len(self.tags)}"
+
+    @computed
+    def everything(self) -> str:
+        return str(self.to_dict())
+
+
+class TestAChangeInPlace:
+    def test_it_is_seen_at_once(self) -> None:
+        basket = Basket()
+        assert (basket.total, basket.label) == (0, "0.0 / 0")
+        basket.lines.append({"n": 2})
+        assert (basket.total, basket.label) == (2.0, "2.0 / 0")
+        basket.lines[0]["n"] = 5  # nested
+        basket.tags.add("été")
+        assert (basket.total, basket.label) == (5.0, "5.0 / 1")
+
+    def test_a_whole_read_is_not_kept(self) -> None:
+        basket = Basket()
+        assert "unit" not in basket.everything
+        basket.unit = 3.0
+        assert "3.0" in basket.everything
+
+    def test_a_render_computes_it_once(self) -> None:
+        """The other side: a table reading it on each row pays once."""
+        calls: list[int] = []
+
+        class Rows(SessionState):
+            items: list[int] = field(default_factory=lambda: [1, 2])
+
+            @computed
+            def total(self) -> int:
+                calls.append(1)
+                return sum(self.items)
+
+        rows = Rows()
+        with rendering_scope():
+            assert [rows.total for _ in range(50)] == [3] * 50
+        assert len(calls) == 1
+
+
+class Range(SessionState):
+    low: int = field(default=0)
+    high: int = field(default=10)
+
+    @computed
+    def width(self) -> int:
+        return self.high - self.low
+
+    @validator
+    def _ordered(self) -> None:
+        if self.width < 0:
+            raise ValueError("the end comes before the start")
+
+
+class TestAWriteBeingChecked:
+    def test_the_validator_reads_the_value_written(self) -> None:
+        span = Range()
+        assert span.width == 10
+        with pytest.raises(ValueError, match="before the start"):
+            span.low = 20
+        assert (span.low, span.width) == (0, 10)
+        span.low = 4
+        assert span.width == 6
+
+    def test_so_does_a_submitted_form(self) -> None:
+        span = Range()
+        assert span.width == 10
+        errors, _ = assign_fields(span, {"low": "20", "high": "15"})
+        assert errors == {"_": "the end comes before the start"}
+        assert span.width == 10
+        errors, _ = assign_fields(span, {"low": "20", "high": "25"})
+        assert errors == {} and span.width == 5
+
+
+class TestAClientState:
+    def test_a_handler_read_does_not_freeze_the_page(self) -> None:
+        """The handler reads values, the page needs the browser's: one kept
+        for the other wrote ``False`` in the page for good."""
+        class Panel(ClientState):
+            open: bool = field(default=False)
+
+            @computed
+            def shut(self) -> object:
+                return self.open == False  # noqa: E712 — a binding compares
+
+        panel = Panel()
+        assert panel.shut is True
+        with rendering_scope():
+            assert panel.shut.binding_path() == "($bz.state.Panel.default.open === false)"
+        assert panel.shut is True

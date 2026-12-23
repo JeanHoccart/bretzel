@@ -15,17 +15,18 @@ from __future__ import annotations
 import inspect
 from functools import cache
 
+from bretzel.introspect._param_docs import split_args
 from bretzel.introspect.model import CallableInfo, ParamInfo
 
 _PARAM_KIND_LABELS = {
-    inspect.Parameter.POSITIONAL_ONLY: "positionnel",
-    inspect.Parameter.POSITIONAL_OR_KEYWORD: "positionnel",
+    inspect.Parameter.POSITIONAL_ONLY: "positional",
+    inspect.Parameter.POSITIONAL_OR_KEYWORD: "positional",
     inspect.Parameter.KEYWORD_ONLY: "keyword-only",
     inspect.Parameter.VAR_POSITIONAL: "*args",
     inspect.Parameter.VAR_KEYWORD: "**kwargs",
 }
 
-REQUIRED_LABEL = "— (requis)"
+REQUIRED_LABEL = "— (required)"
 
 
 def type_label(hint: object) -> str:
@@ -38,9 +39,15 @@ def type_label(hint: object) -> str:
     return str(hint).replace("typing.", "")
 
 
+#: The label of a bare ``object()`` default: a sentinel that tells "not
+#: given" apart from ``None``. Its ``repr`` is a memory address, which
+#: says nothing to the reader and changes at every run.
+NOT_GIVEN = "not given"
+
+
 def default_label(value: object) -> str:
     """The label of an already-known default value (outside a signature)."""
-    return repr(value)
+    return NOT_GIVEN if type(value) is object else repr(value)
 
 
 @cache
@@ -51,6 +58,7 @@ def describe_callable(fn: object) -> CallableInfo:
     ``self`` is removed — the card reads like the call site.
     """
     sig = inspect.signature(fn)
+    prose, args = split_args(inspect.getdoc(fn))
     params: list[ParamInfo] = []
     for name, p in sig.parameters.items():
         if name == "self":
@@ -72,12 +80,13 @@ def describe_callable(fn: object) -> CallableInfo:
                 kind=_PARAM_KIND_LABELS.get(p.kind, "?"),
                 type_label=label,
                 default_label=default,
+                doc=args.get(name),
             )
         )
 
     return CallableInfo(
         name=getattr(fn, "__name__", repr(fn)),
         params=tuple(params),
-        doc=inspect.getdoc(fn),
+        doc=prose,
         is_async=inspect.iscoroutinefunction(fn),
     )

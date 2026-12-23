@@ -150,6 +150,18 @@ def test_form_field_auto_infers_error_from_bound_child() -> None:
     assert 'role="alert"' in html
 
 
+def test_form_field_finds_the_error_under_a_layout() -> None:
+    """Un champ posé dans une ligne reste le champ de ce ``form_field``."""
+    form = ExpenseForm()
+    form.__dict__["_bz_errors"] = {"amount": "Trop petit"}
+    with render_isolated(), rendering_scope():
+        field = ui.form_field(label="Montant")
+        with field, ui.hstack():
+            ui.number_input(value=form.amount)
+            ui.button("€")
+        assert "Trop petit" in serialize_html(field)
+
+
 def test_form_field_no_error_when_model_clean() -> None:
     form = ExpenseForm()
     with render_isolated(), rendering_scope():

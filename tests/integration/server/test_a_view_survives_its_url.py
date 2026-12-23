@@ -24,14 +24,19 @@ le faux positif que l'écriture de cette gate a rencontré pour de vrai.
 from __future__ import annotations
 
 import re
+from datetime import date
+from enum import Enum
+from urllib.parse import unquote
 
+import pytest
 from fastapi.testclient import TestClient
 
 from bretzel import Bretzel, page, refreshable, ui
 from bretzel.components import DatatableState
 from bretzel.runtime import HEADER_PAGE_ID
 from bretzel.server.handlers import sign_action
-from bretzel.state import PageState, field
+from bretzel.state import PageState, field, validator
+from tests._carriers import carriers_of, post
 from tests._session import session_of, zones_header
 
 _SECRET = "z" * 32
@@ -99,6 +104,48 @@ def remembered_page() -> None:
 
 
 _app.include(issues_page, plain_page, remembered_page)
+
+
+class Status(Enum):
+    ALL = "tous"
+    DONE = "terminé"
+
+
+class View(PageState):
+    """One field per type a view is made of."""
+
+    open: bool = field(default=False)
+    wide: bool = field(default=True)
+    status: Status = field(default=Status.ALL)
+    level: int | None = field(default=None)
+    day: date | None = field(default=None)
+    ratio: float = field(default=1.0)
+
+    URL = {"open": "open", "wide": "wide", "status": "status",
+           "level": "level", "day": "day", "ratio": "ratio"}
+
+    @validator("ratio")
+    def _positive(self, value: float) -> float:
+        if value <= 0:
+            raise ValueError("positive")
+        return value
+
+
+def change_view() -> None:
+    view = View()
+    view.open, view.wide, view.status = True, False, Status.DONE
+    view.level, view.day = 0, date(2026, 12, 21)
+
+
+@page("/view")
+def view_page() -> None:
+    view = View()
+    ui.text(f"view={view.open!s:.5}|{view.wide!s:.5}|{view.status.name}|{view.level}"
+            f"|{view.day}|{view.ratio}|")
+    ui.button("Change", on_click=change_view)
+
+
+_app.include(view_page)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────
@@ -557,3 +604,37 @@ def test_a_table_without_memory_never_corrects() -> None:
     """Et une page sans état adressable ne paie rien du tout."""
     with TestClient(_app) as client:
         assert _envelope_address(client.get("/plain").text) == ""
+
+
+def _view(html: str) -> str:
+    return re.search(r"view=([^<]*)\|<", html).group(1)
+
+
+def test_every_type_comes_back_from_the_address() -> None:
+    """A boolean, an enum, a ``0``, a date: the address pushed is read back
+    as the values it was written from."""
+    with TestClient(_app) as client:
+        html = client.get("/view").text
+        pushed = post(client, carriers_of(html, change_view)[0], headers={
+            "HX-Request": "true", "HX-Current-URL": "http://testserver/view",
+            HEADER_PAGE_ID: _page_id(html)}).headers["HX-Push-Url"]
+    assert unquote(pushed) == (
+        "/view?open=true&wide=false&status=terminé&level=0&day=2026-12-21")
+    with TestClient(_app) as stranger:
+        assert _view(stranger.get(pushed).text) == "True|False|DONE|0|2026-12-21|1.0"
+
+
+@pytest.mark.parametrize(("query", "expected"), [
+    ("open=true", "True|True|ALL|None|None|1.0"),
+    ("open=True&wide=0", "True|False|ALL|None|None|1.0"),
+    ("open=banana&level=x&day=hier", "False|True|ALL|None|None|1.0"),
+    ("status=nope", "False|True|ALL|None|None|1.0"),
+    ("ratio=-1", "False|True|ALL|None|None|1.0"),
+    ("ratio=0.5&level=", "False|True|ALL|None|None|0.5"),
+])
+def test_an_address_typed_by_hand_renders(query: str, expected: str) -> None:
+    """What the field refuses is left out, one parameter at a time."""
+    with TestClient(_app) as client:
+        response = client.get(f"/view?{query}")
+    assert response.status_code == 200, response.text[-800:]
+    assert _view(response.text) == expected

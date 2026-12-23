@@ -16,6 +16,7 @@ from bretzel.components.base.events import cross_check_events
 from bretzel.components.base.reactive_prop import (
     ReactivePropDescriptor,
 )
+from bretzel.components.base.theme_key import refuse_a_taken_theme_key
 from bretzel.components.base.universals import finish_render
 
 if TYPE_CHECKING:
@@ -178,6 +179,8 @@ class _ComponentMeta(type):
                 )
             cls.AUTONAME_FROM = prop  # type: ignore[attr-defined]
 
+        root = next(k for k in reversed(cls.__mro__) if isinstance(k, mcs))
+        refuse_a_taken_theme_key(cls, root, namespace)  # cf. ``base/theme_key``
         derive_display_bindings(cls, name, namespace)  # a displayed content binds (R1)
         # Cross-check declared EVENTS vs ``on_<event>`` parameters in
         # ``__init__``. Skip the abstract base itself (it has no
@@ -209,5 +212,5 @@ class _ComponentMeta(type):
         # parent it registered into — cf. ``adopt_owned_arguments``.
         from bretzel.components.base.arguments import adopt_owned_arguments
 
-        adopt_owned_arguments(cls, next(k for k in reversed(cls.__mro__) if isinstance(k, mcs)))
+        adopt_owned_arguments(cls, root)
         return cls

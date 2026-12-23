@@ -518,8 +518,11 @@ def _warn_idle(handle: RefreshableHandle, changes: dict[type, set[str]]) -> None
     warning per zone and fields, and Python shows the same text once."""
     reads = handle.reads or {}
     moved = sorted(
-        (cls, name) for cls, names in changes.items() if cls in reads
-        for name in (names & reads[cls] if names else reads[cls]))
+        ((cls, name) for cls, names in changes.items() if cls in reads
+         for name in (names & reads[cls] if names else reads[cls])),
+        # Two states may share a field name (every topic has a ``rev``), and
+        # classes do not compare.
+        key=lambda read: (read[1], read[0].__name__))
     if not moved:
         return
     fields = ", ".join(f"{cls.__name__}.{name}" for cls, name in moved)

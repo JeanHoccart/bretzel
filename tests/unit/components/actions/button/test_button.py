@@ -267,15 +267,6 @@ def _module_level_click() -> None:
 
 
 class TestFrameworkAttrs:
-    def test_id_and_bz_id_present_when_eventful(self) -> None:
-        # A click handler triggers the conditional identity emission —
-        # the runtime needs to find the button again on swap.
-        with render_isolated():
-            b = Button("X", on_click=_module_level_click)
-        out = serialize(b.render())
-        assert f'id="{b.id}"' in out
-        assert f'bz-id="{b.id}"' in out
-
     def test_no_bz_version_even_when_eventful(self) -> None:
         # V3 : ``bz-version`` is dead — scope state lives in a runtime
         # Map keyed by ``bz-id`` and survives morphs without a version

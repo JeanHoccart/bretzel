@@ -19,10 +19,15 @@ zone keeps following them) and its stamps are made again for this render
 (``data-bz-ts`` and ``data-bz-sig``: an ``@idempotent`` handler keys on
 them).
 
-A cell is not kept when its build left a trace in the request beyond its
-reads (a shared part, a state obtained for the first time, a zone of its
-own, a header): skipping its build would skip that trace. Nor when it
-read a state whole, or when its row or its column has no stable print.
+What the page must carry for the cell travels with it: the shared parts
+its hosts name (``render/shared_parts.py``) and the client states it is
+bound to are put back in the request when it is taken back — the page may
+show no other cell that needs them.
+
+A cell is not kept when its build left another trace in the request (a
+state obtained for the first time, a zone of its own, a header): skipping
+its build would skip that trace. Nor when it read a state whole or under a
+``key=``, or when its row or its column has no stable print.
 
 A cell is served to every session when all it depends on is the same for
 everyone: the row, the language, the column, fields of an ``AppState``.
@@ -54,6 +59,7 @@ from bretzel.core.serialize import serialize
 from bretzel.core.tracking import TRACKER, Reads
 from bretzel.core.tree import Element, FragmentNode, Node
 from bretzel.render.canon import Canon
+from bretzel.render.shared_parts import PART_ATTR
 from bretzel.runtime.protocol import DATA_BZ_SIG, DATA_BZ_TS, posted_action, posted_args
 from bretzel.state.scopes import AUDIENCES
 from bretzel.state.scopes.client import ClientState
@@ -91,6 +97,8 @@ class _Cell:
     reads: Reads
     node: Node
     sites: tuple[_Site, ...]
+    #: The shared parts its hosts name, by key.
+    parts: tuple[tuple[str, Any], ...] = ()
 
 
 #: The classes a kept cell read whole: none (such a cell is not kept), so
@@ -119,7 +127,8 @@ def _shared(cell: _Cell, canon: Canon) -> _Cell:
         for name, value in attrs.items():
             if type(value) is str and name not in _RESTAMPED:
                 attrs[name] = take(value)
-    return _Cell(cell.inputs, take(cell.values), reads, cell.node, take(cell.sites))
+    return _Cell(cell.inputs, take(cell.values), reads, cell.node, take(cell.sites),
+                 cell.parts)
 
 
 def _held(cell: Any) -> Iterator[Hashable]:
@@ -163,6 +172,9 @@ class RowMemo:
         self._max = max_cells
         self._lock = threading.Lock()
         self._canon = Canon()
+        #: The shared parts the cells name, one copy for all: a key is the
+        #: hash of its content, so a page has a handful, whatever the rows.
+        self._parts: dict[str, Any] = {}
 
     def get(self, key: Hashable) -> Any:
         with self._lock:
@@ -177,6 +189,9 @@ class RowMemo:
         # (``render/canon.py``).
         if isinstance(kept, _Cell):
             kept = _shared(kept, self._canon)
+            if kept.parts:
+                kept = replace(kept, parts=tuple(
+                    (name, self._parts.setdefault(name, part)) for name, part in kept.parts))
         with self._lock:
             gone = [self._cells.get(key)]
             self._cells[key] = kept
@@ -242,7 +257,15 @@ def _shown(value: Any, depth: int = 0) -> str:
         return _shown(fields, deeper)
     dump = getattr(value, "model_dump", None)  # pydantic
     if callable(dump):
-        return type(value).__name__ + _shown(dump(), deeper)
+        # The attributes: a field ``exclude=True`` or a private attribute is
+        # out of the dump, and a cell may show it. The dump costs twice as
+        # much and adds only what the class computes or writes its own way.
+        own = getattr(type(value), "__pydantic_decorators__", None)
+        dumped = dump() if own is None or (
+            own.computed_fields or own.field_serializers or own.model_serializers) else None
+        return type(value).__name__ + _shown(
+            [dumped, dict(vars(value)), getattr(value, "__pydantic_extra__", None),
+             getattr(value, "__pydantic_private__", None)], deeper)
     raise _OpaqueError
 
 
@@ -272,7 +295,7 @@ def columns_print(columns: Any) -> str | None:
                     return None
                 closure = tuple(c.cell_contents for c in (function.__closure__ or ()))
                 parts.append((id(code), _shown(closure), _shown(function.__defaults__),
-                              _shown(held)))
+                              _shown(function.__kwdefaults__), _shown(held)))
             parts.append(repr(replace(col, render=None)))
     except _OpaqueError:
         return None
@@ -322,6 +345,7 @@ def row_cells(
             # A cell that read nothing has nothing to replay.
             if kept.reads.fields or kept.reads.whole or kept.reads.session:
                 TRACKER.replay(kept.reads)
+            _carry_again(kept, ctx)
             node = _stamped_again(kept, ctx)
             if dev:
                 _check(row_id, kept, node, build)
@@ -339,11 +363,32 @@ def row_cells(
             continue
         read = _values_of(reads, values)
         sites = _sites_of(node)
-        if read is not None and sites is not None and traces == before:
+        if (read is not None and sites is not None and traces == before
+                and not reads.keyed):
             private = reads.session or any(
                 AUDIENCES.get(getattr(cls, "__scope__", "")) != "everyone" for cls in reads.fields)
-            memo.put(own if private else shared, _Cell(inputs, read, reads, node, sites))
+            memo.put(own if private else shared, _Cell(inputs, read, reads, node, sites, _parts_of(node, ctx)))
     return tuple(out)
+
+
+def _parts_of(node: Node, ctx: Any) -> tuple[tuple[str, Any], ...]:
+    """The shared parts the hosts of ``node`` name."""
+    shared = getattr(ctx, "shared_parts", None)
+    if not shared:
+        return ()
+    keys = {attrs[PART_ATTR]: None for attrs in _attr_dicts(node) if PART_ATTR in attrs}
+    return tuple((key, shared[key]) for key in keys if key in shared)
+
+
+def _carry_again(kept: _Cell, ctx: Any) -> None:
+    """Put back in the request what the page must carry for ``kept``: its
+    shared parts, and the client states it is bound to (obtaining one is
+    what puts it in the page's envelope)."""
+    for key, part in kept.parts:
+        ctx.shared_parts.setdefault(key, part)
+    for cls in kept.reads.fields:
+        if issubclass(cls, ClientState):
+            cls()
 
 
 def _check(row_id: str, kept: _Cell, node: Node, build: Callable[[], Node]) -> None:

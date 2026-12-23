@@ -20,7 +20,7 @@ from datetime import date, datetime
 from typing import Any
 
 from bretzel.components.base.attrs import ComponentUsageError
-from bretzel.components.charts._svg import Localized
+from bretzel.components.charts._svg import Localized, moment_to_x, x_to_moment
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,10 +45,10 @@ def to_timestamp(x: Any) -> float:
     depend on the host TZ for day-precision inputs.
     """
     if isinstance(x, datetime):
-        return x.timestamp()
+        return moment_to_x(x)
     if isinstance(x, date):
-        return datetime(x.year, x.month, x.day).timestamp()
-    return float(x)
+        return moment_to_x(datetime(x.year, x.month, x.day))
+    return finite(x)
 
 
 def has_points(series: list[Series]) -> bool:
@@ -78,9 +78,9 @@ def x_back(data: Any) -> Any:
     (``2026-09-01``), as a handler's bound values are JSON."""
     sample = first_x(data)
     if isinstance(sample, datetime):
-        return lambda ts: datetime.fromtimestamp(ts).isoformat()
+        return lambda ts: x_to_moment(ts).isoformat()
     if isinstance(sample, date):
-        return lambda ts: datetime.fromtimestamp(ts).date().isoformat()
+        return lambda ts: x_to_moment(ts).date().isoformat()
     # A bare list of numbers: x is the index.
     if sample is None or isinstance(sample, int):
         return lambda x: int(x) if float(x).is_integer() else x
@@ -92,11 +92,27 @@ def x_bound(owner: str, name: str, value: Any) -> float | None:
     anything else said, not raised bare from ``float()``."""
     if value is None:
         return None
-    if isinstance(value, (int, float, date)) and not isinstance(value, bool):
+    if isinstance(value, date) or is_number(value):
         return to_timestamp(value)
     raise ComponentUsageError(
         f"{owner}: {name}={value!r} — expected a number or a date, like the "
         "x values.")
+
+
+def is_number(value: Any) -> bool:
+    """A finite number an axis can place: an ``int``, a ``float``, a
+    ``Decimal``, a numpy scalar — not a bool, a text nor ``nan``."""
+    return (not isinstance(value, (bool, str)) and hasattr(value, "__float__")
+            and math.isfinite(float(value)))
+
+
+def number_given(owner: str, name: str, value: Any) -> float | None:
+    """A number passed to ``name=`` (``y_max``, a ``max``), or ``None``."""
+    if value is None:
+        return None
+    if is_number(value):
+        return float(value)
+    raise ComponentUsageError(f"{owner}: {name}={value!r} — expected a finite number.")
 
 
 def bad_point(owner: str, item: Any, shape: str) -> ComponentUsageError:
@@ -307,14 +323,14 @@ def as_date_formatter(fn):
     On a date axis, the x values are converted to POSIX timestamps
     before being scaled. Without this wrapper ``x_format=`` would receive
     a **float**, and the caller would have to redo
-    ``datetime.fromtimestamp`` before being able to format anything. The
+    the conversion before being able to format anything. The
     component knows it is a date: it is its job to return it.
 
     Applies ONLY when the axis is detected as temporal. On a numeric
     axis, ``x_format=`` still receives the number.
     """
     def _wrapped(ts: float) -> str:
-        out = fn(datetime.fromtimestamp(ts))
+        out = fn(x_to_moment(ts))
         return out if isinstance(out, Localized) else str(out)
     _wrapped.automatic = getattr(fn, "automatic", False)
     return _wrapped

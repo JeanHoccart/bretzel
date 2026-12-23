@@ -43,6 +43,18 @@ def bool_attr(expr: str) -> str:
     return f"({expr}) ? 'true' : 'false'"
 
 
+def lock_attrs(locked: str, *, unlocked: str = "null") -> dict[str, str]:
+    """What a client lock changes on an element with no native ``disabled``
+    (an ``<a>``, a ``<div role="button">``): the state said out loud, which
+    the runtime reads to refuse the click (``$bz._inert``), and the tab
+    order. ``locked`` is the JS expression, ``unlocked`` the ``tabindex``
+    of the free element, as JS."""
+    return {
+        "bz-attr:aria-disabled": bool_attr(locked),
+        "bz-attr:tabindex": f"({locked}) ? '-1' : {unlocked}",
+    }
+
+
 def server_sync_marker(*props: str, enabled: bool) -> str:
     """``_serverSync`` fragment for a component's ``bz-data`` object literal.
 

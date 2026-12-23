@@ -81,10 +81,28 @@ from bretzel.components.base.scope_wiring import scope_literal
 from bretzel.components.inputs.signature_pad.theme import SIGNATURE_PAD_THEME
 from bretzel.core.tree import Element, Node
 from bretzel.render import text
+from bretzel.state.scopes.client import ClientAction
 
 
 class SignaturePad(Component):
-    """Surface de signature — pointeur / doigt → PNG en data-URL."""
+    """A surface to sign with a mouse or a finger; the drawing becomes a PNG data URL.
+
+    Args:
+        value: The signature as a PNG data URL, ``""`` until something is
+            drawn; bind it to a state field to read it, and a saved one is
+            shown again.
+        placeholder: The prompt shown in the empty pad, ``"Sign here"`` in
+            English by default; ``""`` shows none.
+        clear_label: The label of the button that wipes the pad, ``"Clear"``
+            in English by default; ``""`` hides the button.
+        color: The theme color of the Clear button, such as ``"primary"``; the
+            ink always takes the text color, so it follows dark mode.
+        name: The field name the image is sent under in a form. Without it,
+            the name of the state field bound to ``value``.
+        on_change: What runs each time a stroke ends, as the pen lifts: a
+            Python function on the server, a client action in the browser, or
+            a list of them.
+    """
 
     THEME: ClassVar[dict[str, Any]] = SIGNATURE_PAD_THEME
     THEME_KEY: ClassVar[str] = "signature_pad"
@@ -129,7 +147,7 @@ class SignaturePad(Component):
         size: str | None = None,
         color: str | None = None,
         name: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Direct forward: the base layer drops reactive None kwargs.

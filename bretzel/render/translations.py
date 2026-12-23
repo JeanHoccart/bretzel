@@ -174,7 +174,7 @@ def _request_table() -> tuple[str, Mapping[str, Any]]:
 
 
 def t(source: str, /, *, plural: str | None = None, **holes: Any) -> str:
-    """``source`` in the request's language, its holes filled.
+    """Your sentence in the language of the request, its blanks filled in.
 
     ``plural``: the sentence counts ``n`` (a hole it must be given) —
     ``source`` is its singular, ``plural`` the rest, in the language the

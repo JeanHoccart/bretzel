@@ -7,7 +7,6 @@ Save it as `app.py`, run `bretzel dev app:app`, and open http://127.0.0.1:8000 i
 ```python
 """A task list shared by everyone who opens it, live in every window."""
 
-import sys
 from functools import partial
 
 from bretzel import Bretzel, page, refreshable, ui
@@ -77,13 +76,12 @@ def home() -> None:
 
 
 app = Bretzel(title="Shared tasks")
-app.include(sys.modules[__name__])
+app.include(__name__)  # every page and handler of this file
 ```
 
 ## Why it works
 
-- `Tasks` is an `AppState`: one copy on the server for every visitor. The page subscribes to what its zones read, so when another window changes `Tasks`, `task_list` redraws here through the live stream (SSE). There is nothing to publish and no dependency to declare.
-- **The trap: two people writing at once.** Each change rewrites the list inside `Tasks.lock()`, which re-reads it fresh. Without the lock, two deletions at the same moment put back what the other one removed.
-- A list is reassigned, never changed in place: `tasks.items.append(...)` would redraw nothing.
+- `Tasks` is an `AppState`: one copy on the server for every visitor. The page subscribes to what its `@refreshable` parts read, so when another window changes `Tasks`, `task_list` redraws here through the live stream (SSE). There is nothing to publish and no dependency to declare.
+- Two people can write at the same moment. Each change rewrites the list inside `Tasks.lock()`, which re-reads it fresh. Without the lock, two deletions at the same moment put back what the other one removed.
 - `ui.each(items, key="id")` keeps each row's identity when the list moves, so a tick stays on its task.
 - The tasks live in memory, and a restart forgets them; `Bretzel(state_url="sqlite:///tasks.db")` keeps them.

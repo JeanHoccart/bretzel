@@ -35,7 +35,18 @@ from bretzel.core.tree import Element
 
 
 class Image(Component):
-    """Render an image and optionally reserve its layout with ``ratio=``."""
+    """An image, whose space can be kept with ``ratio=`` while it loads.
+
+    Args:
+        src: The address of the image.
+        alt: The text a screen reader says in place of the image; required,
+            ``""`` for a purely decorative image.
+        ratio: Reserves the space before the image loads: ``video`` (16:9),
+            ``square``, ``portrait`` (3:4) or ``wide`` (21:9). Without it,
+            the page shifts once the image arrives.
+        fit: How the image fills the ``ratio``: ``cover`` (the default,
+            cropped to fill) or ``contain`` (the whole image).
+    """
 
     THEME: ClassVar[dict[str, Any]] = IMAGE_THEME
     THEME_KEY: ClassVar[str] = "image"

@@ -49,7 +49,14 @@ from bretzel.components.layout.viewport.theme import VIEWPORT_THEME
 
 
 class Viewport(Flex):
-    """Render a full-screen frame whose regions scroll independently."""
+    """A frame the size of the window, whose regions (``ui.pane``) scroll on their own.
+
+    Args:
+        direction: ``row`` (the default, a side bar beside the content) or
+            ``col`` (a top bar above it), or a dict by screen width.
+        gap: The space between the regions: ``none`` (the default), ``xs``,
+            ``sm``, ``md``, ``lg`` or ``xl``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = VIEWPORT_THEME
     THEME_KEY: ClassVar[str] = "viewport"

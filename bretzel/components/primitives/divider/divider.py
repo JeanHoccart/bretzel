@@ -15,8 +15,15 @@ from bretzel.state.scopes.client import ClientBinding
 
 
 class Divider(Component):
-    """Horizontal or vertical separator. ``orientation="vertical"``
-    flips the axis ; pass ``label="…"`` for the boxed-section look."""
+    """A thin line between sections, with an optional label in its middle.
+
+    Args:
+        label: A text in the middle of the line, between its two halves.
+        orientation: ``horizontal`` (the default) or ``vertical``, for a line
+            between the items of a row.
+        gap: The space on each side of the line: ``none``, ``xs``, ``sm``
+            (the default), ``md``, ``lg`` or ``xl``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = DIVIDER_THEME
     THEME_KEY: ClassVar[str] = "divider"

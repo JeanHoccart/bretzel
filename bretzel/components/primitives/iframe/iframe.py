@@ -62,7 +62,18 @@ SANDBOX_BASELINE: Final[str] = (
 
 
 class Iframe(Component):
-    """Embed a titled document with a secure sandbox by default."""
+    """Another page shown inside this one, such as a map, kept from taking over yours.
+
+    Args:
+        src: The address of the page to show.
+        title: What the frame holds, read by screen readers; required.
+        ratio: Reserves the height: ``video`` (16:9), ``square``,
+            ``portrait`` (3:4) or ``wide`` (21:9). Without it, the browser's
+            small default box.
+        sandbox: What the embedded page may do, as HTML ``sandbox`` words; the
+            default allows scripts, forms and popups, not leaving the page or
+            downloading. ``""`` allows nothing, ``None`` lifts every limit.
+    """
 
     THEME: ClassVar[dict[str, Any]] = IFRAME_THEME
     THEME_KEY: ClassVar[str] = "iframe"

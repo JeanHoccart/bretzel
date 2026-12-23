@@ -105,7 +105,8 @@ class TestItemStyling:
             )
         # coloured row tints with its own colour (no bg-text clash)
         assert "hover:bg-error-wash" in out
-        assert "text-error" in out
+        assert "bz-c-error" in out
+        assert "text-(--bz-text)" in out
 
     def test_disabled_link_is_inert(self) -> None:
         from bretzel.core.serialize import serialize
@@ -158,7 +159,7 @@ class TestItemStyling:
     def test_colored_row_icon_inherits_tint(self) -> None:
         # The icon must inherit the row's tint (a ``color="error"`` row's
         # icon goes red with the label). A hardcoded ``text-text/70`` on the
-        # icon slot beat the inherited ``text-error`` — ``opacity-70`` +
+        # icon slot beat the inherited tint — ``opacity-70`` +
         # the icon's own ``text-current`` lets the tint through instead.
         from bretzel.core.serialize import serialize
 
@@ -168,7 +169,7 @@ class TestItemStyling:
                     label="Delete", color="error", icon_left="trash-2"
                 ).render()
             )
-        assert "text-error" in out          # row tint on the root
+        assert "bz-c-error" in out          # row tint on the root
         assert "opacity-70" in out          # icon dims via opacity, not colour
         assert "text-text/70" not in out    # the hardcoded colour that won
         # L'icône hérite toujours de ``currentColor``, mais par le PONT :

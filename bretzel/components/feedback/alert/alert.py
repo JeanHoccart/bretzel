@@ -39,11 +39,24 @@ from bretzel.components.feedback.alert.theme import ALERT_THEME
 from bretzel.components.primitives.icon import Icon
 from bretzel.core.tree import Element, Node
 from bretzel.render import text
+from bretzel.state.scopes.client import ClientAction
 
 
 class Alert(Component):
-    """Status panel : leading icon, optional title, message body,
-    optional dismiss button on the right."""
+    """A colored panel with a message, such as the result of a save or a warning.
+
+    Args:
+        message: The text of the alert, or a component for richer content
+            such as links.
+        icon: The icon at the start: an icon name, a ``ui.icon``, or
+            ``False`` for none. Without it, ``info``, ``success``,
+            ``warning`` and ``error`` get a matching icon.
+        title: A bold line above the message.
+        dismissible: Adds a × button that hides the alert.
+        on_close: What runs after the × hides the alert: a Python function
+            on the server, a client action, or a list of them. Giving one
+            shows the × even without ``dismissible``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = ALERT_THEME
     THEME_KEY: ClassVar[str] = "alert"
@@ -65,7 +78,7 @@ class Alert(Component):
         icon: str | Component | bool | None = None,
         title: str | Component | None = None,
         dismissible: bool | None = None,
-        on_close: Callable[..., Any] | str | None = None,
+        on_close: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Direct forward: the base layer drops reactive None kwargs (keeps the default).

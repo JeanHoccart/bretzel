@@ -26,7 +26,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
-from bretzel.render.iteration import _extract_key, key_segment
+from bretzel.render.iteration import item_identity, key_segment
 
 
 def drag_each(
@@ -37,19 +37,33 @@ def drag_each(
     handle: bool = False,
     disabled: Callable[[Any], bool] | None = None,
 ) -> Iterator[Any]:
-    """Yield each item inside a ``ui.draggable``. See module docstring.
+    """Loop over items inside a ``ui.dropzone``, each one draggable, so the
+    reader can reorder them or move them to another zone.
 
     ``disabled`` is a predicate rather than a flag : which rows can be
     moved is a property of the row (a locked task, a row the reader may
     not touch), so a single boolean for the whole list would be answering
     a different question.
+
+    Args:
+        items: The items to loop over.
+        group: The kind of item, which another dropzone names in its
+            ``accepts=`` to receive it. Without it, the items move only
+            within their own zone.
+        key: The attribute or dict key, or a function of the item, that
+            identifies it; the move handler receives it as
+            ``Move.item_key``.
+        handle: Adds a grip to each item, and only the grip starts a drag,
+            so links and controls inside the item stay usable.
+        disabled: A function of the item, true for the items that cannot
+            be picked up; they still shift when a neighbour moves.
     """
     from bretzel.components import ui  # lazy : ui namespace is this package
 
     for index, item in enumerate(items):
-        item_key = _extract_key(item, key, index)
-        with key_segment(item_key), ui.draggable(
-            key=str(item_key),
+        segment, item_key = item_identity(item, key, index)
+        with key_segment(segment, item_key), ui.draggable(
+            key=item_key,
             group=group,
             handle=handle,
             disabled=bool(disabled(item)) if disabled else False,

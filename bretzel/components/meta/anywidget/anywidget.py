@@ -129,7 +129,7 @@ class Trait:
 
 
 class AnyWidget(Component):
-    """A widget written in JavaScript: an AFM module the page hosts.
+    """A component written in JavaScript, in a module next to your Python file.
 
     Subclass it; the annotations are the traits::
 
@@ -151,7 +151,13 @@ class AnyWidget(Component):
         } };
 
     ``bretzel describe module:Counter`` lists a widget's traits and what
-    its module listens to."""
+    its module listens to.
+
+    Args:
+        on_message: The Python function the server calls with each
+            message the JavaScript module sends with
+            ``model.send(content)``, once per message, in order.
+    """
 
     THEME: ClassVar[dict[str, Any]] = ANYWIDGET_THEME
     THEME_KEY: ClassVar[str] = "anywidget"

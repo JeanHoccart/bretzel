@@ -22,6 +22,7 @@ from bretzel.components.inputs._checkable import render_checkable
 from bretzel.components.inputs._wiring import CheckedCommands
 from bretzel.components.inputs.checkbox.theme import CHECKBOX_THEME
 from bretzel.core.tree import Element
+from bretzel.state.scopes.client import ClientAction
 
 # Single-stroke checkmark, lucide-style. ``stroke="currentColor"`` so
 # the SVG inherits the text colour the ``icon`` slot sets.
@@ -29,7 +30,21 @@ _CHECK_PATH = "M20 6 9 17l-5-5"
 
 
 class Checkbox(CheckedCommands, FocusCommands, Component):
-    """Boolean toggle input with optional inline label."""
+    """A box to tick or untick, with an optional label beside it.
+
+    Args:
+        label: The text beside the box; a component works too.
+        checked: Whether the box is ticked. Given a state field, each click
+            writes into it, with no handler needed.
+        name: The field name the box is sent under in a form; without it,
+            the name of the state field given to ``checked=``.
+        value: The value a ticked box sends, as in HTML, and an unticked
+            one sends nothing. Without it, the field arrives as ``True`` or
+            ``False``.
+        required: Marks the box as required for screen readers; a
+            ``ui.form`` still sends it unticked unless given
+            ``attrs={"novalidate": False}``.
+    """
 
     #: The element is not the caller's to choose (``tag=`` refused).
     REFUSED_PROPS: ClassVar[dict[str, str]] = {
@@ -66,9 +81,9 @@ class Checkbox(CheckedCommands, FocusCommands, Component):
         required: bool | None = None,
         color: str | None = None,
         size: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
-        on_focus: Callable[..., Any] | str | None = None,
-        on_blur: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_focus: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_blur: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Direct forward: the base layer drops reactive None kwargs (keeps the default).

@@ -14,6 +14,7 @@ user handler is registered, or when the user page itself raises.
 from __future__ import annotations
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from bretzel import Bretzel, abort, error_page, page, ui
@@ -261,3 +262,37 @@ class TestJsonCaller:
             response = client.get("/nope", headers={"HX-Request": "true"})
         assert response.status_code == 404
         assert "text/html" in response.headers["content-type"]
+
+
+class TestHeadersOfTheException:
+    """``WWW-Authenticate``, ``Retry-After``: the page keeps what the
+    exception says, as the JSON answer does."""
+
+    @staticmethod
+    def _headers(own_page: bool, accept: str) -> dict:
+        app = Bretzel(secret_key=_SECRET, mode="prod")
+
+        @app.fastapi.get("/private")
+        def private() -> None:
+            raise HTTPException(401, "Who?", headers={
+                "WWW-Authenticate": "Basic", "cache-control": "no-cache",
+                "Content-Length": "3"})
+
+        @error_page(401)
+        def who() -> None:
+            ui.text("OWN-401")
+
+        if own_page:
+            app.include(who)
+        with TestClient(app) as client:
+            response = client.get("/private", headers={"Accept": accept})
+        assert response.status_code == 401
+        assert ("OWN-401" in response.text) == (own_page and "html" in accept)
+        return response.headers
+
+    @pytest.mark.parametrize("own_page", [True, False])
+    @pytest.mark.parametrize("accept", ["text/html", "application/json"])
+    def test_they_reach_the_caller(self, own_page: bool, accept: str) -> None:
+        headers = self._headers(own_page, accept)
+        assert headers["www-authenticate"] == "Basic"
+        assert headers.get_list("cache-control") == ["no-cache"]

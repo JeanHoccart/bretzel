@@ -33,10 +33,19 @@ def limit_each(
     limit: ClientBinding | int,
     key: str | Callable[[Any], Any] | None = None,
 ) -> Iterator[Any]:
-    """Iterate ``items``, showing only the first ``limit`` client-side.
+    """Iterate ``items``, showing only the first ``limit`` ones, in the
+    browser.
 
     See the module docstring. ``limit`` is a ``ClientBinding`` (reactive)
     or an ``int`` (fixed cap).
+
+    Args:
+        items: The items to loop over.
+        limit: How many items show: an ``int``, or a ``ClientState`` field
+            a button can raise to show more without a request.
+        key: The attribute or dict key, or a function of the item, that
+            identifies each item. Without it, its ``id`` or ``pk``, else
+            its value or its position.
     """
     lref = window_ref(limit)
     yield from shown_while(items, key, lambda index, _: f"{index} < {lref}")

@@ -29,16 +29,33 @@ No reactive support : the document head is SSR-only.
 
 from __future__ import annotations
 
-from typing import Any, ClassVar
+import re
+from typing import Any, ClassVar, Final
 
 from bretzel.components.base import Component, ComponentUsageError
+from bretzel.core.base_path import with_base
 from bretzel.core.tree import Element
 from bretzel.core.tree import FragmentNode as FragmentNode
 from bretzel.render.context import maybe_current_context
 
+#: Where the path starts in a refresh's ``content``: ``30; url=/logout``.
+_REFRESH_PATH: Final[re.Pattern[str]] = re.compile(
+    r"""^([\s\d.]*[;,]\s*(?:url\s*=\s*)?["']?)(//?)""", re.IGNORECASE)
+
 
 class MetaTag(Component):
-    """``<meta>`` element pushed into the request's head_extras."""
+    """Adds a ``<meta>`` tag to the page's head, for search engines, link
+    previews or a refresh; it draws nothing.
+
+    Args:
+        name: The tag's ``name``, such as ``description``, ``robots`` or
+            ``twitter:card``. Give exactly one of ``name``, ``property``
+            and ``http_equiv``.
+        property: The tag's ``property``, for Open Graph link previews,
+            such as ``og:title`` or ``og:image``.
+        http_equiv: The tag's ``http-equiv``, such as ``refresh``.
+        content: The tag's value, a string.
+    """
 
     IS_CONTAINER: ClassVar[bool] = False
     BINDABLE_PROPS: ClassVar[tuple[str, ...]] = ()
@@ -105,9 +122,13 @@ class MetaTag(Component):
         # ``http_equiv`` kwarg → ``http-equiv`` HTML attribute (Python
         # snake_case → HTML kebab-case is the standard Bretzel norm).
         attr_name = self._identifier_key.replace("_", "-")
+        content = self._content
+        if attr_name == "http-equiv" and self._identifier_value.lower() == "refresh":
+            # An address in the middle of a text: no attribute rule sees it.
+            content = _REFRESH_PATH.sub(lambda found: found[1] + with_base(found[2]), content)
         meta_element = Element(
             tag="meta",
-            attrs={attr_name: self._identifier_value, "content": self._content},
+            attrs={attr_name: self._identifier_value, "content": content},
             children=(),
         )
         ctx.head_extras.append(meta_element)

@@ -84,7 +84,16 @@ from bretzel.core.tree import Element
 
 
 class Navbar(Component):
-    """``<header>`` top bar. Owns ``current_path`` for active links."""
+    """A bar across the top of the page, holding the app's name, links and
+    actions.
+
+    Args:
+        sticky: Keeps the bar at the top of the window while the page
+            scrolls, over a blurred background.
+        width: Lines the bar's content up with a ``ui.container`` of the
+            same width: ``sm``, ``md``, ``lg``, ``xl``, ``2xl`` or
+            ``full``. Without it, the bar keeps its own, wider limit.
+    """
 
     THEME: ClassVar[dict[str, Any]] = NAVBAR_THEME
     THEME_KEY: ClassVar[str] = "navbar"
@@ -169,7 +178,13 @@ class Navbar(Component):
 
 
 class NavbarSection(Component):
-    """One of three positional groupings inside a Navbar."""
+    """A group of items on the left, in the center or on the right of a
+    top bar.
+
+    Args:
+        side: Where the group sits in the bar: ``left`` (the default),
+            ``center`` or ``right``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = NAVBAR_THEME
     THEME_KEY: ClassVar[str] = "navbar"
@@ -220,7 +235,8 @@ class NavbarSection(Component):
 
 
 class NavbarItem(NavItem):
-    """Horizontal nav row — icon + label + optional badge.
+    """One link of a top bar: an icon, a label and an optional count, lit
+    when its page is open.
 
     Mirrors :class:`SidebarItem` : same htmx partial-nav wiring (when
     ``href`` is passed inside an ``@layout``), same

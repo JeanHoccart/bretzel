@@ -398,7 +398,7 @@ class ServerState(State):
         from bretzel.state.registry import current_registry
 
         # Like ``cls()``: the zone being rendered follows this state.
-        TRACKER.note_obtained(cls)
+        TRACKER.note_obtained(cls, key)
         registry = current_registry()
         if registry is None:
             return cls(key=key)  # type: ignore[return-value]
@@ -475,6 +475,7 @@ class ServerState(State):
         # (outside render) still read the authoritative clean value.
         raw_overrides = object.__getattribute__(self, "__dict__").get("_bz_raw")
         if raw_overrides is not None and name in raw_overrides:
+            TRACKER.track_access(self, name)  # a read: the zone follows it
             return _stamp(raw_overrides[name], name, self)
 
         raw = object.__getattribute__(self, name)

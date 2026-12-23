@@ -125,7 +125,20 @@ _OVERRIDE = (
 
 
 class Sidebar(Component):
-    """Render a collapsible application sidebar."""
+    """The app's main navigation, a column on the left that can fold to its
+    icons or hide.
+
+    Args:
+        open: Whether the bar is unfolded, ``True`` by default; it also
+            changes with ``.open()``, ``.close()`` and ``.toggle()``. Bound
+            to a ``ClientState`` field, it follows each fold.
+        width: The unfolded width: ``sm`` (12rem), ``md`` (16rem, the
+            default) or ``lg`` (20rem).
+        collapsible: What folding does: ``rail`` (the default) keeps a
+            narrow strip of icons, ``offcanvas`` hides it and lets the page
+            widen, ``overlay`` opens it over the page with a dimmed
+            backdrop (the phone menu), ``none`` never folds.
+    """
 
     THEME: ClassVar[dict[str, Any]] = SIDEBAR_THEME
     THEME_KEY: ClassVar[str] = "sidebar"
@@ -427,7 +440,7 @@ class Sidebar(Component):
         backdrop = _render_backdrop(theme, open_expr) if is_overlay else None
 
         # ── User children : pin header + footer, scroll the middle ───
-        # The aside is a rigid ``flex-col h-screen`` frame ; it does not
+        # The aside is a rigid ``flex-col h-dvh`` frame ; it does not
         # carry the scroll itself, which would scroll the FOOTER away with
         # an overflowing nav list. So we partition the user children by
         # type :
@@ -596,7 +609,18 @@ class Sidebar(Component):
 
 
 class SidebarTrigger(Component):
-    """Render a button that opens or closes a sidebar."""
+    """A button, placed anywhere on the page, that opens or folds a sidebar.
+
+    Args:
+        sidebar: The sidebar it drives. Without it, the page's only
+            sidebar; a page with two must name it.
+        label: The button's name for screen readers, such as ``"Menu"``.
+            Without it, the app's ``sidebar.toggle`` text.
+        icon: The icon on the button: a name, ``panel-left`` by default,
+            or a ``ui.icon(...)``.
+        size: The button's size, as on ``ui.icon_button``: ``xs``, ``sm``,
+            ``md`` (the default), ``lg`` or ``xl``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = SIDEBAR_THEME
     THEME_KEY: ClassVar[str] = "sidebar"
@@ -726,7 +750,12 @@ class SidebarTrigger(Component):
 
 
 class SidebarSection(Component):
-    """Group of items with an optional uppercase label."""
+    """A group of sidebar items under an optional caption.
+
+    Args:
+        label: A short caption above the group, in capitals; when the bar
+            folds to its icons, it turns into a dividing line.
+    """
 
     THEME: ClassVar[dict[str, Any]] = SIDEBAR_THEME
     THEME_KEY: ClassVar[str] = "sidebar"
@@ -797,7 +826,16 @@ class SidebarSection(Component):
 
 
 class SidebarTitle(Component):
-    """Render the sidebar title and optional home link."""
+    """The head of a sidebar: the app's mark and name, linking to its home
+    page, beside the button that folds the bar.
+
+    Args:
+        title: The app's name, hidden when the bar folds to its icons.
+        icon: The mark before the name, the only part left when the bar
+            folds: an icon name (``home`` by default), a ``ui.icon(...)``
+            that keeps its color, or ``""`` for none.
+        href: The page the title links to, ``/`` by default.
+    """
 
     THEME: ClassVar[dict[str, Any]] = SIDEBAR_THEME
     THEME_KEY: ClassVar[str] = "sidebar"
@@ -949,9 +987,9 @@ class SidebarTitle(Component):
         # nothing would announce the gesture, and the logo would change
         # job depending on the bar's state.
         #
-        # The collapse has its EDGE (``Sidebar._render_rail_edge``),
-        # visible in both states, so the logo has only one job:
-        # leading to ``href=``.
+        # The collapse has the title's fold button, which stays in the
+        # rail, and the EDGE (``Sidebar._render_rail_edge``), so the logo
+        # has only one job: leading to ``href=``.
         # ⚠️ **No rail mark WITHOUT a glyph.** An ``<a>`` with no child
         # is not "invisible": on a collapsed rail, it occupies a square
         # at the head of the bar and takes the FIRST focus — the first
@@ -959,8 +997,8 @@ class SidebarTitle(Component):
         #
         # With no glyph, the rail
         # therefore starts at its items — it fills entirely, which is
-        # what it offered — and the reopening affordance stays the EDGE
-        # (``_render_rail_edge``), which is visible in both states.
+        # what it offered — and it reopens by the fold button or the EDGE
+        # (``_render_rail_edge``), both visible in both states.
         rail_brand = Element(
             tag="a",
             attrs={
@@ -1002,7 +1040,15 @@ class SidebarTitle(Component):
 
 
 class SidebarItem(NavItem):
-    """One nav row : icon + label + optional badge."""
+    """One link of a sidebar: an icon, a label and an optional count, lit
+    when its page is open.
+
+    Args:
+        label: The text of the item. When the bar folds to its icons, it
+            shows in a tooltip on hover.
+        icon: An icon before the label, all that is left when the bar
+            folds: a name such as ``"home"``, or a ``ui.icon(...)``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = SIDEBAR_ITEM_THEME
     THEME_KEY: ClassVar[str] = "sidebar_item"
@@ -1168,7 +1214,19 @@ def _is_image_source(avatar: str) -> bool:
 
 
 class SidebarFooter(Component):
-    """Render the footer region of a sidebar."""
+    """The bottom row of a sidebar, showing the signed-in account; a click
+    opens the menu written inside it.
+
+    Args:
+        name: The person's name, beside the avatar.
+        subtitle: A second, smaller line under the name, such as an email
+            or a role.
+        avatar: What fills the avatar chip: an image path or URL, initials
+            as text, or a ``ui.avatar(...)``. Without it, the initials of
+            ``name``.
+        color: The color of the initials chip, ``primary`` by default; any
+            color of the theme.
+    """
 
     THEME: ClassVar[dict[str, Any]] = SIDEBAR_FOOTER_THEME
     THEME_KEY: ClassVar[str] = "sidebar_footer"
@@ -1367,6 +1425,24 @@ class SidebarFooterItem(MenuItem):
                                    href="/me")
             ui.sidebar_footer_item(label="Log out", icon_left="log-out",
                                    color="error", on_click=auth.logout())
+
+    Args:
+        label: The text of the row.
+        icon_left: An icon before the label: a name such as ``"settings"``,
+            or a ``ui.icon(...)``.
+        icon_right: An icon at the end of the row; not with ``checked=``,
+            whose check mark takes that place.
+        shortcut: A keyboard shortcut written at the right end, such as
+            ``"Ctrl+K"``; it is only shown, no key is bound.
+        href: The page the row leads to; the row becomes a link.
+        checked: Makes the row one choice of a set, with a check mark when
+            ``True``. Without it, a plain action row; a ``ClientState``
+            field keeps it live.
+        color: Tints the row's text and highlight: ``error``, ``warning`` or
+            ``success``, for a destructive or notable action. Without it, a
+            plain row.
+        disabled: Greys the row out; it neither navigates nor runs its
+            action until it is enabled again.
     """
 
     THEME: ClassVar[dict[str, Any]] = SIDEBAR_FOOTER_ITEM_THEME

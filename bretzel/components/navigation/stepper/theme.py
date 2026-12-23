@@ -115,7 +115,7 @@ STEPPER_THEME: dict[str, Any] = {
             "transition-colors duration-200 ease-out "
             "group-data-[status=current]/step:text-text "
             "group-data-[status=done]/step:text-text "
-            "group-data-[status=error]/step:text-error "
+            "group-data-[status=error]/step:text-(--bz-text) "
             "data-[clickable]:cursor-pointer"
         ),
         "description": "text-muted truncate",

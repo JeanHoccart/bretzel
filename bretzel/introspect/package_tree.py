@@ -108,7 +108,7 @@ def _docstring_of(path: Path) -> str:
     return ast.get_docstring(tree) or ""
 
 
-def _first_line(doc: str) -> str:
+def first_paragraph(doc: str) -> str:
     """The first PARAGRAPH, lines re-joined — not the first line.
 
     ⚠️ **The difference is not cosmetic.** Taking the first *line* would
@@ -131,7 +131,16 @@ def _first_line(doc: str) -> str:
         if not line.strip():
             break
         block.append(line.strip())
-    return " ".join(block)
+    summary = " ".join(block)
+    # reStructuredText's "::" announces the code that follows, which a
+    # summary leaves out: "an example::" reads "an example:", and a
+    # detached " ::" goes, and the sentence ends where it stood.
+    if summary.endswith(" ::"):
+        summary = summary.removesuffix(" ::").rstrip()
+        return summary if summary.endswith((".", "!", "?", ")")) else summary + "."
+    if summary.endswith("::"):
+        summary = summary[:-1]
+    return summary
 
 
 def _is_package(path: Path) -> bool:
@@ -174,10 +183,10 @@ def _module_info(path: Path) -> ModuleInfo:
                 continue
             symbol_lines.append(SymbolLine(
                 name=n.name, kind=kind,
-                summary=_first_line(ast.get_docstring(n) or ""),
+                summary=first_paragraph(ast.get_docstring(n) or ""),
             ))
     return ModuleInfo(
-        name=path.stem, summary=_first_line(doc_module),
+        name=path.stem, summary=first_paragraph(doc_module),
         symbols=tuple(symbol_lines),
     )
 
@@ -241,7 +250,7 @@ def _build(name: str, path: Path) -> PackageNode:
         if p.name != "__init__.py"
     )
     return PackageNode(
-        name=name, summary=_first_line(doc), doc=doc,
+        name=name, summary=first_paragraph(doc), doc=doc,
         children=enfants, modules=modules,
     )
 

@@ -54,7 +54,44 @@ _DONUT_INNER_FRAC = 0.62
 
 
 class PieChart(Component):
-    """Pie or donut chart."""
+    """A pie or donut chart showing how a total splits into parts.
+
+    Args:
+        data: The slices: a list of ``(label, value)`` pairs; zero and
+            negative values are left out.
+        colors: The slices' colors in order, theme color names such as
+            ``primary``, repeated when there are more slices. Without it,
+            the theme's palette.
+        size: The diameter and text size, from ``xs`` (140 px) to ``xl``
+            (440 px); ``md`` (280 px) by default.
+        variant: The shape: ``pie``, a full disc (the default), or
+            ``donut``, a ring with a hollow centre.
+        show_labels: Writes each slice's percentage on it, except on
+            slices too thin to hold it.
+        show_legend: Shows a legend under the chart, a dot and a label
+            per slice, when there are several slices.
+        show_data: Adds a "Show the data" toggle under the chart that
+            opens a table of its values. Without it, the table is there
+            for screen readers only.
+        center_text: A short text in the hole of a ``donut``, such as the
+            total; a plain pie ignores it.
+        value_format: How values are written in the tooltip and the data
+            table: ``"abbreviated"`` (1.2k), ``"percent"``, ``"currency"``,
+            or a function from the number to its text.
+        value_unit: A unit written after each value, such as ``"€"``;
+            ignored with ``"percent"`` or a formatting function.
+        on_item_click: What runs when a slice is clicked: a Python
+            function that receives its ``label`` and ``value``, a client
+            action, or a list of them.
+        empty_text: The title shown when there is no data. Without it,
+            "No data" in the page's language.
+        empty_icon: The icon shown when there is no data, an icon name or
+            a component; ``None`` shows no icon.
+        empty_description: A line under the empty title, saying why there
+            is no data or what to do.
+        empty: A function returning what to show instead of the empty
+            message, such as an import button.
+    """
 
     THEME: ClassVar[dict[str, Any]] = PIE_CHART_THEME
     THEME_KEY: ClassVar[str] = "pie_chart"

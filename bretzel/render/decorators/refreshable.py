@@ -781,7 +781,7 @@ def refreshable(
     *,
     name: str | None = None,
 ) -> Any:
-    """Wrap ``fn`` as a refreshable page region.
+    """Mark a part of a page that is drawn again when its data changes.
 
     The region redraws itself when a typed state it reads changes —
     every ``MyState()`` it calls while it renders, directly or through a
@@ -822,7 +822,8 @@ def after_the_response() -> Iterator[None]:
 
 
 def refresh(target: RefreshableHandle | Topic) -> None:
-    """Force a refresh of a zone — the single imperative trigger.
+    """Draw a ``@refreshable`` function again, when Bretzel can't tell it
+    changed.
 
     Takes the zone itself (``refresh(my_zone)``). Enqueues it for the
     end-of-action OOB drain with the same identity dedup as the automatic

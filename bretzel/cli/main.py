@@ -42,7 +42,9 @@ import argparse
 import dataclasses
 import json
 import sys
+import traceback
 from pathlib import Path
+from types import TracebackType
 
 #: The two installs ``bretzel probe`` needs, once per machine — said in
 #: full wherever one is missing, so the next command is the right one.
@@ -504,13 +506,33 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _from_the_app(exc: BaseException) -> TracebackType | None:
+    """The traceback from the first line of the app's own code on, or
+    ``None`` when the command itself raised (a wrong target, a folder that
+    exists): there, the sentence is the whole story."""
+    # The first frame is `main`, named `__main__` under `python -m`.
+    tb = exc.__traceback__ and exc.__traceback__.tb_next
+    while tb is not None:
+        package = tb.tb_frame.f_globals.get("__name__", "").partition(".")[0]
+        if package != "bretzel" and package not in sys.stdlib_module_names:
+            return tb
+        tb = tb.tb_next
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     _force_utf8_output()
     args = build_parser().parse_args(argv)
     try:
         return int(args.func(args))
     except (NotImplementedError, KeyError, ValueError, ImportError) as exc:
-        print(str(exc).strip("\"'"), file=sys.stderr)
+        if (tb := _from_the_app(exc)) is not None:
+            # `KeyError: 'X'` alone says neither the file nor the line.
+            traceback.print_exception(type(exc), exc, tb)
+        else:
+            # ``str`` of a KeyError is its key's repr, quotes included.
+            said = exc.args[0] if isinstance(exc, KeyError) and exc.args else exc
+            print(said, file=sys.stderr)
         return 2
 
 

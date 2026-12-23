@@ -11,10 +11,30 @@ from typing import Any, ClassVar
 
 from bretzel.components.base import Component, reactive_prop
 from bretzel.components.navigation._wiring import capture_layout
+from bretzel.state.scopes.client import ClientAction
 
 
 class NavItem(Component):
-    """A navigation row: icon, label, optional badge, link or action."""
+    """A navigation row: icon, label, optional badge, link or action.
+
+    Args:
+        label: The text of the item.
+        icon: An icon before the label: a name such as ``"home"``, or a
+            ``ui.icon(...)``.
+        href: The page it leads to. Inside a layout a click swaps only the
+            page's content; an address on another site opens in a new tab.
+        active: Lights the item as the current page. Without it, the item
+            lights by itself when the address is its ``href`` or a page
+            below it; ``True`` or ``False`` force it, a ``ClientState``
+            field follows it live.
+        badge: A count or short text in a small chip, such as unread
+            items; bound to a ``ClientState`` field it stays live and hides
+            at ``0``. A ``ui.badge(...)`` keeps its own look.
+        disabled: Greys the item out; it neither navigates nor runs its
+            action until it is enabled again.
+        color: The color that marks the active item, ``primary`` by
+            default; any color of the theme.
+    """
 
     IS_CONTAINER: ClassVar[bool] = False
     #: An item that navigates is an anchor (the socle switches it).
@@ -44,7 +64,7 @@ class NavItem(Component):
         badge: str | int | Component | None = None,
         disabled: bool | None = None,
         color: str | None = None,
-        on_click: Callable[..., Any] | str | None = None,
+        on_click: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(

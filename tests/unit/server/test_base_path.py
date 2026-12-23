@@ -13,7 +13,18 @@ import pytest
 from fastapi.testclient import TestClient
 
 from bretzel import PWA, Bretzel, layout, page, redirect, refreshable, ui
-from bretzel.core.base_path import normalize, same_host, strip, with_base, without_base
+from bretzel.core.base_path import (
+    activate,
+    attr_with_base,
+    css_with_base,
+    deactivate,
+    normalize,
+    same_host,
+    strip,
+    with_base,
+    without_base,
+)
+from bretzel.core.sanitize import clean_html
 from bretzel.server.config import ConfigError
 from bretzel.server.navigation import _validate
 from bretzel.state import AppState, field
@@ -147,6 +158,53 @@ def test_with_base_leaves_what_is_not_a_path_of_this_site() -> None:
     for url in ("https://x.fr/a", "//x.fr/a", "#top", "data:,", "mailto:a@b.c", "relatif"):
         assert with_base(url, "/app") == url
     assert with_base("/a?b=1", "/app") == "/app/a?b=1"
+
+
+@pytest.mark.parametrize("css, expected", [
+    ('url("/a.png")', 'url("/app/a.png")'),
+    ("url('/a.png')", "url('/app/a.png')"),
+    ("url(/a.png) URL( /b.png )", "url(/app/a.png) URL( /app/b.png )"),
+    ('url("//x.fr/a.png")', None),
+    ("url(https://x.fr/a.png)", None),
+    ('url("data:image/svg+xml,%3Csvg/%3E")', None),
+    ("url(#gradient) url(a.png) url(../a.png)", None),
+    (r".bg-\[url\(\/a\.png\)\] { color: red }", None),
+])
+def test_css_with_base_only_changes_a_path_of_this_site(css: str, expected: str | None) -> None:
+    assert css_with_base(css, "/app") == (expected or css)
+    assert css_with_base(css, "") == css
+
+
+@pytest.mark.parametrize("name, value, expected", [
+    ("href", "/a", "/app/a"),
+    ("srcset", "/a.png 1x, /b.png 2x", "/app/a.png 1x, /app/b.png 2x"),
+    ("srcset", " /a.png 480w,/b.png 800w", " /app/a.png 480w,/app/b.png 800w"),
+    ("srcset", "/a.png, //x.fr/b.png 2x", "/app/a.png, //x.fr/b.png 2x"),
+    ("srcset", "/w_200,h_100/a.png 1x", "/app/w_200,h_100/a.png 1x"),
+    ("srcset", "data:image/jpeg;base64,/9j/4AAQ 1x", None),
+    ("style", "background: url(/a.png)", "background: url(/app/a.png)"),
+    ("style", "fill: url(#g)", None),
+    ("title", "/a", None),
+    ("alt", "url(/a.png)", None),
+])
+def test_attr_with_base_changes_the_addresses_an_attribute_holds(
+        name: str, value: str, expected: str | None) -> None:
+    assert attr_with_base(name, value, "/app") == (expected or value)
+
+
+def test_a_remembered_markup_does_not_keep_the_prefix_of_another_app() -> None:
+    """``clean_html`` se souvient de ce qu'il a nettoyé : deux apps d'un même
+    processus lui passent le même texte."""
+    def under(base: str) -> str:
+        token = activate(base)
+        try:
+            return clean_html('<a href="/x">x</a>')
+        finally:
+            deactivate(token)
+
+    assert [under(b) for b in ("/a", "/b", "", "/a")] == [
+        '<a href="/a/x">x</a>', '<a href="/b/x">x</a>', '<a href="/x">x</a>',
+        '<a href="/a/x">x</a>']
 
 
 def test_without_base_only_takes_a_whole_segment() -> None:

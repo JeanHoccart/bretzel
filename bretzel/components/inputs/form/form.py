@@ -40,6 +40,7 @@ from bretzel.components.base.field_wiring import trigger_event
 from bretzel.components.inputs.form.theme import FORM_THEME
 from bretzel.core.tree import Element, Node
 from bretzel.render.context import maybe_current_context
+from bretzel.state.scopes.client import ClientAction
 
 #: ``type=file`` in RAW HTML, however it is quoted. It is the only
 #: branch that reads markup the framework did not produce: requiring
@@ -106,7 +107,7 @@ def named_controls(nodes: tuple[Node, ...] | list[Node]) -> set[str]:
     for node in nodes:
         attrs = getattr(node, "attrs", None) or {}
         name = attrs.get("name")
-        if attrs.get("disabled") is True:
+        if attrs.get("disabled") is True and "bz-attr:disabled" not in attrs:
             continue
         if isinstance(name, str) and name and not name.startswith("_"):
             names.add(name)
@@ -127,7 +128,7 @@ def rendered_actions(attrs: dict[str, Any], nodes: tuple[Node, ...] | list[Node]
 
 
 class Form(Component):
-    """HTML form wrapper. Children are added via ``with`` block.
+    """A form that sends the fields placed inside it to ``on_submit`` when submitted.
 
     What ``on_submit`` receives — the handler takes what it names:
 
@@ -152,6 +153,11 @@ class Form(Component):
         with ui.form(on_submit=save):
             ui.input(value=draft.title)
             ui.button("Save", type="submit")
+
+    Args:
+        on_submit: What runs when the form is submitted: a server function
+            receives the fields its parameters name, or a state filled from
+            them; or a client action.
     """
 
     THEME: ClassVar[dict[str, Any]] = FORM_THEME
@@ -163,7 +169,7 @@ class Form(Component):
     def __init__(
         self,
         *,
-        on_submit: Callable[..., Any] | str | None = None,
+        on_submit: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(on_submit=on_submit, **kwargs)

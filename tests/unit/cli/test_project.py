@@ -112,6 +112,33 @@ def test_every_command_of_the_ai_guide_runs_on_the_new_project(
         assert main(argv) == 0, (argv, capsys.readouterr())
 
 
+def test_the_readme_activates_the_environment_it_creates(tmp_path: Path) -> None:
+    """Without it, ``pip install`` fills the system's Python, and
+    ``bretzel dev`` is not found."""
+    create_project(tmp_path / "hello", display_name="Hello")
+    readme = (tmp_path / "hello" / "README.md").read_text(encoding="utf-8")
+    created, windows, unix, install = (readme.index(line) for line in (
+        "python -m venv .venv", ".venv\\Scripts\\activate", "source .venv/bin/activate",
+        "pip install -e ."))
+    assert created < windows < unix < install, readme
+
+
+def test_an_error_of_the_app_says_its_file_and_line(tmp_path: Path, monkeypatch, capsys) -> None:
+    """``KeyError: 'GOOGLE_CLIENT_ID'`` was reported as that one word."""
+    (tmp_path / "keyless_app.py").write_text(
+        'import os\n\nCLIENT = os.environ["NO_SUCH_KEY_HERE"]\n', encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    assert main(["features", "keyless_app:app"]) == 2
+    said = capsys.readouterr().err
+    assert "keyless_app.py" in said and "line 3" in said, said
+    assert "KeyError: 'NO_SUCH_KEY_HERE'" in said and "bretzel/cli" not in said.replace("\\", "/"), said
+
+    # The command's own refusals stay one sentence.
+    assert main(["features", "no_such_module_here:app"]) == 2
+    said = capsys.readouterr().err
+    assert "No module named 'no_such_module_here'\n" in said and "Traceback" not in said, said
+
+
 @pytest.fixture(autouse=True)
 def forget_scaffold_modules() -> None:
     yield

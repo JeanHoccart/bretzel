@@ -68,9 +68,9 @@ NOTE = "hidden-branch-rendered"
 _HINT = (
     "If the branches are heavy (an app, a panel, the tab of a heavy screen), "
     "choose WHICH to render on the server: an addressable `PageState` "
-    "(`field(url=...)`) or a `UserState` preference, and render only that one "
-    "— choisir-etat-et-composant.md. Light branches (a menu, two small cards) "
-    "stay as they are; `bretzel probe` measures the hidden share of the page."
+    "(`field(url=...)`) or a `UserState` preference, and render only that one. "
+    "Light branches (a menu, two small cards) stay as they are; `bretzel "
+    "probe` measures the hidden share of the page."
 )
 
 #: ``(line, column, end line, end column)`` — where a node sits.

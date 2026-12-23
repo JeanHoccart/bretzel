@@ -221,14 +221,6 @@ class TestFilterEmission:
         # spreads it in.
         assert "$bz.combobox.common" in out
 
-    def test_norm_function_uses_nfd_strip(self) -> None:
-        with render_isolated():
-            out = serialize(_build_basic().render())
-        # The _norm recipe (lowercase + NFD + strip diacritics) lives in
-        # the shared $bz.combobox.common factory.
-        assert "$bz.combobox.common" in out
-
-
 # ───────────────────────────────────────────────────────────────────────────
 # C. Single vs multiple mode
 # ───────────────────────────────────────────────────────────────────────────
@@ -529,10 +521,9 @@ class TestHeaderBar:
         assert "bz-attr:disabled" not in out
 
     def test_select_all_hides_when_everything_picked(self) -> None:
-        """Select all hides when the picked count already reaches the
-        visible-options count (nothing left to add), and on a list
-        filtered to empty. ``_visibleCount()`` is hoisted into a single
-        call to avoid scanning the option list twice per reactive tick."""
+        """Nothing left to add among the options the query shows, or none
+        shown: judged on the options, not on a count — picks the query hides
+        made « 3 picked, 2 shown » read as everything picked."""
         with render_isolated():
             cb = Combobox(
                 options=[("a", "A"), ("b", "B")],
@@ -541,10 +532,8 @@ class TestHeaderBar:
                 bulk_actions=True,
             )
             out = serialize(cb.render())
-        assert (
-            "bz-show=\"!(((c) =&gt; c === 0 || _picked().length &gt;= c)"
-            "(_visibleCount()))\"" in out
-        )
+        assert ('bz-show="!(_visibleIndices().every((i) =&gt; '
+                '_isPicked(_options[i].value)))"') in out
         # Everything is picked at SSR : pre-stamped hidden.
         assert "display:none" in opening_tag(out, "button", ">Select all<")
 
@@ -646,10 +635,11 @@ class TestFilterShape:
                 bulk_actions=True,
             )
             out = serialize(cb.render())
-        assert "text-(--bz-text)" in out
+        assert "font-medium text-(--bz-text)" in out
         assert "bz-c-primary" in out
         assert "text-muted" in out
-        assert "hover:text-error" in out
+        assert "bz-c-error" in out
+        assert "hover:text-(--bz-text)" in out
         assert "hover:bg-error-wash" in out
 
 
@@ -946,7 +936,7 @@ class TestMethodShorthandScope:
         with render_isolated():
             out = serialize(_build_basic(value=binding).render())
         assert (
-            'bz-attr:value="String($bz.state.UI.default.picked)"' in out
+            'bz-attr:value="String($bz.state.UI.default.picked ?? \'\')"' in out
             or 'bz-attr:value="JSON.stringify(' in out
         )
 

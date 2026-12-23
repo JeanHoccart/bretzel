@@ -63,8 +63,21 @@ def filter_each(
     key: str | Callable[[Any], Any] | None = None,
     empty: Callable[[], Any] | None = None,
 ) -> Iterator[Any]:
-    """Iterate ``items``, wrapping each body in a client-side ``bz-show``
-    matching ``query`` against ``text(item)``. See module docstring."""
+    """Iterate ``items``, showing only the rows whose ``text(item)``
+    matches ``query``, in the browser.
+
+    Args:
+        items: The items to loop over.
+        query: The ``ClientState`` field holding the search text, usually
+            bound to a ``ui.input``. Empty, every item shows.
+        text: A function giving each item's searchable text; the match
+            ignores case and accents.
+        key: The attribute or dict key, or a function of the item, that
+            identifies each item. Without it, its ``id`` or ``pk``, else
+            its value or its position.
+        empty: A function with no argument drawing what shows when the
+            query matches nothing, such as a ``ui.empty_state``.
+    """
     from bretzel.components import ui  # lazy : ui namespace is this package
 
     qjs = _query_js(query)
@@ -79,12 +92,14 @@ def filter_each(
 
     # The generator's terminal ``next()`` runs here, still inside the
     # caller's list container — so the empty state lands as the list's
-    # last child, shown only when the query excludes every row.
+    # last child, shown only when the query excludes every row. It speaks for
+    # the whole list: in a grid it spans every column, not the first cell
+    # (outside a grid, ``col-span-full`` does nothing).
     if empty is not None:
         texts = json.dumps([fold(str(text(i))) for i in rows])
         none_match = ClientExpression(
             f"{qjs} && {texts}.every(function (t) {{ "
             f"return t.indexOf({qjs}) < 0; }})"
         )
-        with ui.vstack(visible=none_match, gap="none"):
+        with ui.vstack(visible=none_match, gap="none", classes="col-span-full"):
             empty()

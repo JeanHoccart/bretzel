@@ -38,7 +38,7 @@ MESSAGE_THEME: dict[str, Any] = {
         "plain": "whitespace-pre-wrap break-words",
         "writing": "flex items-center gap-2 text-muted",
         "foot": "flex items-center gap-1 text-xs text-muted",
-        "error": "font-medium text-error",
+        "error": "bz-c-error font-medium text-(--bz-text)",
     },
 }
 

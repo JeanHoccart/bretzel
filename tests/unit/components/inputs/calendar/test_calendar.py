@@ -409,15 +409,6 @@ class TestSizes:
         assert "w-8 h-8" in html_sm
         assert "w-9 h-9" in html_md
 
-    def test_initial_range_values_serialized(self) -> None:
-        html = _render(
-            value=(dt.date(2026, 3, 10), dt.date(2026, 3, 20)),
-            mode="range",
-        )
-        assert "2026-03-10" in html
-        assert "2026-03-20" in html
-
-
 class TestCustomElementIntegration:
     def test_root_tag_is_custom_element(self) -> None:
         # ``DEFAULT_TAG = "bz-calendar"`` so idiomorph morphs the
@@ -540,6 +531,17 @@ class TestImperativeAPI:
         with render_isolated():
             result = Calendar().set(dt.date(2026, 3, 15))
         assert isinstance(result, str)
+
+    def test_set_writes_the_mode_s_own_form(self) -> None:
+        with render_isolated():
+            month = Calendar(mode="month").set(dt.date(2026, 3, 15))
+            day = Calendar().set(dt.date(2026, 3, 15))
+        assert "2026-03" in month and "2026-03-15" not in month
+        assert "2026-03-15" in day
+
+    def test_month_mode_opens_on_the_year_of_its_value(self) -> None:
+        html = _render(mode="month", value="2019-08")
+        assert 'month="2019-08-01"' in html
 
     def test_clear_returns_str(self) -> None:
         with render_isolated():

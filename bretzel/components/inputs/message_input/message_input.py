@@ -86,7 +86,36 @@ TEXT_FIELD = "message"
 
 
 class MessageInput(ValueCommands, FocusCommands, Component):
-    """A box to write a message in: text, files, voice, tools, send and stop."""
+    """A box to write a message in: text, files, voice, tools, send and stop.
+
+    Args:
+        value: The text being written; bind it to a state field to read it in
+            ``on_submit``. The box empties itself once the message is sent.
+        placeholder: The hint shown while the box is empty.
+        loading: Says an answer is being written: the send button becomes a
+            stop button that runs ``on_stop``, and nothing more is sent.
+        voice: Adds a microphone button for the browser's dictation, in the
+            page's language; it shows in Chrome, Edge and Safari only.
+        echo: Shows the sent message at once in the page's
+            ``ui.message_list``, before the server answers, for a handler that
+            adds that message to the list.
+        files: The kinds of file one may join, such as ``(".pdf", "image/*")``;
+            adds a paperclip button, and the files travel with the message
+            under the field name ``files``.
+        max_files: The most files one message may carry.
+        max_size_mb: The largest file one may join, in megabytes.
+        max_length: The most characters the message may have; a counter in
+            the bar shows how many are typed.
+        name: The field name the text is sent under. Without it, the name of
+            the state field bound to ``value``, else ``"message"``.
+        on_submit: What runs when the message is sent, by Enter or the send
+            button: a Python function on the server, which reads the text and
+            files like any field, a client action in the browser, or a list
+            of them.
+        on_stop: What runs when the stop button is pressed while ``loading``
+            is on: a Python function on the server, a client action in the
+            browser, or a list of them.
+    """
 
     THEME: ClassVar[dict[str, Any]] = MESSAGE_INPUT_THEME
     THEME_KEY: ClassVar[str] = "message_input"
@@ -133,8 +162,8 @@ class MessageInput(ValueCommands, FocusCommands, Component):
         max_length: int | None = None,
         disabled: bool | None = None,
         name: str | None = None,
-        on_submit: Callable[..., Any] | str | None = None,
-        on_stop: Callable[..., Any] | str | None = None,
+        on_submit: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_stop: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         if isinstance(files, str):
@@ -332,7 +361,15 @@ class MessageInput(ValueCommands, FocusCommands, Component):
 
 
 class MessageInputTool(Component):
-    """A button of one's own in the bar of a :class:`MessageInput`."""
+    """A button of one's own in the bar of a :class:`MessageInput`.
+
+    Args:
+        label: The tool's name, shown as its tooltip and read by screen
+            readers; the button itself shows only the icon.
+        icon: The icon on the button, by name such as ``"folder-open"``.
+        disabled: Greys it out; it takes no click until it is enabled again,
+            and it is off whenever the field it sits in is.
+    """
 
     #: The element is not the caller's to choose (``tag=`` refused).
     REFUSED_PROPS: ClassVar[dict[str, str]] = {
@@ -356,7 +393,7 @@ class MessageInputTool(Component):
         *,
         icon: str,
         disabled: bool | None = None,
-        on_click: Callable[..., Any] | str | None = None,
+        on_click: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # ``icon`` may be a binding (R1), which refuses a truth test: only a

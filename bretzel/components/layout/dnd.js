@@ -585,11 +585,15 @@
 
   /* Cancel = put the node back exactly where it came from. Used by
      Escape and by `pointercancel` — NEVER by a server refusal, which
-     goes through the morph (cf. this file's header). */
+     goes through the morph (cf. this file's header). A redraw during the
+     gesture may have removed the item, or its zone: nothing to put back
+     then, but the gesture still ends. */
   function cancel() {
     if (!active) return;
     stay(active);
-    active.originParent.insertBefore(active.item, active.originNext);
+    if (active.item.isConnected && active.originParent.isConnected) {
+      backToOrigin(active);
+    }
     cleanup();
   }
 

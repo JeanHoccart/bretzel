@@ -220,6 +220,10 @@ _STATIC: Final[dict[str, tuple[str, ...]]] = {
     "shrink": ("flex-shrink",),
     "transition": ("transition-duration", "transition-property", "transition-timing-function"),
     "transition-none": ("transition-property",),
+    **dict.fromkeys(("transition-discrete", "transition-normal"), ("transition-behavior",)),
+    "duration-initial": ("--tw-duration",),
+    "ease-initial": ("--tw-ease",),
+    "overflow-ellipsis": ("text-overflow",),
     **dict.fromkeys(("border-solid", "border-dashed", "border-dotted", "border-double",
                      "border-hidden", "border-none"), ("--tw-border-style", "border-style")),
     **dict.fromkeys(("border-collapse", "border-separate"), ("border-collapse",)),
@@ -239,7 +243,9 @@ _STATIC: Final[dict[str, tuple[str, ...]]] = {
     "field-sizing-fixed": ("field-sizing",),
 }
 
-#: Prefixes whose every value sets the same properties.
+#: Prefixes whose every value sets the same properties. A longer prefix
+#: is read first, so one that means something else (``scale-x`` beside
+#: ``scale``, ``list-image`` beside ``list``) needs its own entry.
 _PLAIN: dict[str, tuple[str, ...]] = {
     "p": ("padding",), "px": ("padding-inline",), "py": ("padding-block",),
     "pt": ("padding-top",), "pr": ("padding-right",), "pb": ("padding-bottom",),
@@ -251,7 +257,7 @@ _PLAIN: dict[str, tuple[str, ...]] = {
     "w": ("width",), "h": ("height",), "size": ("height", "width"),
     "min-w": ("min-width",), "max-w": ("max-width",),
     "min-h": ("min-height",), "max-h": ("max-height",),
-    "inset": ("inset",), "inset-x": ("inset-inline",), "inset-y": ("inset-block",),
+    "inset-x": ("inset-inline",), "inset-y": ("inset-block",),
     "top": ("top",), "right": ("right",), "bottom": ("bottom",), "left": ("left",),
     "start": ("inset-inline-start",), "end": ("inset-inline-end",),
     "gap": ("gap",), "gap-x": ("column-gap",), "gap-y": ("row-gap",),
@@ -268,6 +274,8 @@ _PLAIN: dict[str, tuple[str, ...]] = {
     "ease": ("--tw-ease", "transition-timing-function"),
     "delay": ("transition-delay",),
     "rotate": ("rotate",),
+    **{f"rotate-{axis}": (f"--tw-rotate-{axis}", "transform") for axis in "xyz"},
+    **{f"scale-{axis}": (f"--tw-scale-{axis}", "scale") for axis in "xyz"},
     "translate-x": ("--tw-translate-x", "translate"),
     "translate-y": ("--tw-translate-y", "translate"),
     "line-clamp": ("-webkit-box-orient", "-webkit-line-clamp", "display", "overflow"),
@@ -283,12 +291,13 @@ _PLAIN: dict[str, tuple[str, ...]] = {
     "justify-items": ("justify-items",), "justify-self": ("justify-self",),
     "place-items": ("place-items",), "place-content": ("place-content",),
     "place-self": ("place-self",),
-    "list": ("list-style-type",), "align": ("vertical-align",),
+    "list": ("list-style-type",), "list-image": ("list-style-image",), "align": ("vertical-align",),
     "origin": ("transform-origin",), "blur": ("--tw-blur", "filter"),
     "brightness": ("--tw-brightness", "filter"),
     "backdrop-blur": ("--tw-backdrop-blur", "-webkit-backdrop-filter", "backdrop-filter"),
-    "drop-shadow": ("--tw-drop-shadow", "--tw-drop-shadow-size", "filter"),
     "border-spacing": ("--tw-border-spacing-x", "--tw-border-spacing-y", "border-spacing"),
+    **{f"border-spacing-{axis}": (f"--tw-border-spacing-{axis}", "border-spacing")
+       for axis in "xy"},
     "transition": ("transition-duration", "transition-property", "transition-timing-function"),
 }
 
@@ -361,9 +370,23 @@ def _ring_offset(value: str) -> _Props:
 
 
 def _shadow(value: str | None) -> _Props:
-    if value is None or value in _SHADOW_SIZES:
+    # A bare variable is a whole shadow here, not its colour.
+    if value is None or value in _SHADOW_SIZES or _BARE_VAR.match(value):
         return ("--tw-shadow", "box-shadow")
     return ("--tw-shadow-color",) if _is_color(value) else None
+
+
+def _inset(value: str) -> _Props:
+    # ``inset-ring-2`` and ``inset-shadow-sm`` are shadows, not positions.
+    return None if value.startswith(("ring", "shadow")) else ("inset",)
+
+
+def _drop_shadow(value: str) -> _Props:
+    if value == "none":
+        return ("--tw-drop-shadow", "filter")
+    if _is_color(value) and not _BARE_VAR.match(value):
+        return ("--tw-drop-shadow", "--tw-drop-shadow-color")
+    return ("--tw-drop-shadow", "--tw-drop-shadow-size", "filter")
 
 
 def _outline(value: str | None) -> _Props:
@@ -401,7 +424,7 @@ def _decoration(value: str) -> _Props:
 
 
 def _scale(value: str) -> _Props:
-    if _ARBITRARY.match(value):
+    if value in ("none", "3d") or _ARBITRARY.match(value) or _BARE_VAR.match(value):
         return ("scale",)
     return ("--tw-scale-x", "--tw-scale-y", "--tw-scale-z", "scale")
 
@@ -431,6 +454,8 @@ _BY_VALUE: Final[dict[str, Callable[[str], _Props]]] = {
     "ring": _ring,
     "ring-offset": _ring_offset,
     "shadow": _shadow,
+    "drop-shadow": _drop_shadow,
+    "inset": _inset,
     "outline": _outline,
     "font": _font,
     "fill": _fill,

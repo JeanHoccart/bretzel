@@ -145,7 +145,7 @@ def judge_loads(check: Check, name: str, loads: list[tuple[str, dict[str, Any]]]
             f"{_kb(hidden)} of {_kb(page)} hidden by a visible= "
             f"({100 * hidden // max(page, 1)} %, {_kb(seen['hidden'])} under display:none "
             f"in all) — biggest: {biggest}. Heavy content is chosen on the server "
-            f"(PageState field(url=...) or UserState) — choisir-etat-et-composant.md",
+            f"(PageState field(url=...) or UserState)",
         )
 
 

@@ -80,9 +80,10 @@
     share(data) {
       const charge = data || {};
       // A RELATIVE address (« /partage/x ») is resolved against the
-      // page: copied as is, it would be a dead link for whoever receives
-      // it, and a page has no public way to know its own origin.
-      charge.url = charge.url ? new URL(String(charge.url), window.location.href).href
+      // app, then the page: copied as is, it would be a dead link for
+      // whoever receives it, and a page has no public way to know its own
+      // origin.
+      charge.url = charge.url ? new URL($bz._withBase(String(charge.url)), window.location.href).href
         : window.location.href;
       if (navigator.share) {
         // A refusal by the user (they close the sheet) rejects the

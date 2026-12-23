@@ -8,7 +8,9 @@ each chart depends on.
 from __future__ import annotations
 
 import math
+from datetime import date, datetime, time
 
+import pytest
 
 from bretzel.components.charts._svg import (
     arc_path,
@@ -17,8 +19,11 @@ from bretzel.components.charts._svg import (
     format_value,
     line_path,
     linear_scale,
+    moment_to_x,
     nice_domain,
     smooth_path,
+    tick_decimals,
+    x_to_moment,
 )
 
 
@@ -251,3 +256,20 @@ class TestArcPath:
         # fill rule to cut the hole correctly).
         path = arc_path(50, 50, 40, 0, 2 * math.pi, inner_radius=20)
         assert path.count("M") == 2
+
+
+class TestSmallAndOldValues:
+    def test_a_fine_axis_says_each_of_its_ticks(self) -> None:
+        for top in (0.004, 0.0003, 0.05, 2e-7):
+            ticks = compute_ticks(0, top)
+            said = [format_value(t, None, decimals=tick_decimals(ticks)) for t in ticks]
+            assert len(set(said)) == len(ticks), said
+
+    def test_a_small_value_is_not_said_zero(self) -> None:
+        assert float(format_value(0.0042, None)) == 0.0042
+        assert format_value(-0.0, None) == "0"
+
+    @pytest.mark.parametrize("moment", [date(1969, 7, 20), date(1901, 1, 1), date(2026, 12, 21)])
+    def test_a_date_before_1970_makes_the_round_trip(self, moment: date) -> None:
+        start = datetime.combine(moment, time())
+        assert x_to_moment(moment_to_x(start)) == start

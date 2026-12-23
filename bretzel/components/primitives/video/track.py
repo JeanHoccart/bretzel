@@ -88,7 +88,17 @@ def track(
     kind: str = "captions",
     default: bool = False,
 ) -> Track:
-    """Build a timed media track for ``ui.audio`` or ``ui.video``."""
+    """A subtitle, caption or chapter file for the ``tracks=`` of ``ui.video``.
+
+    Args:
+        src: The address of the ``.vtt`` file.
+        srclang: The language of the track, such as ``"fr"`` or ``"en"``.
+        label: The name shown in the player's subtitle menu.
+        kind: ``captions`` (the default), ``subtitles``, ``descriptions`` or
+            ``chapters``.
+        default: Turns this track on when the video starts; one per ``kind``
+            at most.
+    """
     return Track(
         src=src, srclang=srclang, label=label, kind=kind, default=default,
     )

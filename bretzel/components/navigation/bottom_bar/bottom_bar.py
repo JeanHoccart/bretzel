@@ -99,6 +99,7 @@ from bretzel.components.navigation.bottom_bar.theme import (
     BOTTOM_BAR_THEME,
 )
 from bretzel.core.tree import Element
+from bretzel.state.scopes.client import ClientAction
 
 # ───────────────────────────────────────────────────────────────────────────
 # BottomBar — root container
@@ -113,7 +114,8 @@ _OVERRIDE = (
 
 
 class BottomBar(Component):
-    """Render a bottom navigation bar that tracks the current path."""
+    """A row of tabs stuck to the bottom of the screen, the main navigation
+    of an app on a phone."""
 
     THEME: ClassVar[dict[str, Any]] = BOTTOM_BAR_THEME
     THEME_KEY: ClassVar[str] = "bottom_bar"
@@ -185,7 +187,20 @@ class BottomBar(Component):
 
 
 class BottomBarItem(NavItem):
-    """Render a bottom-bar item with an icon, label, and optional badge."""
+    """One tab of a bottom bar: an icon over a short label, leading to a
+    page or running an action.
+
+    Args:
+        label: The short text under the icon.
+        icon: The icon above the label: a name such as ``"home"``, drawn
+            one size larger for the finger, or a ``ui.icon(...)`` that
+            keeps its own size.
+        badge: A count or short text in a red chip at the icon's corner;
+            bound to a ``ClientState`` field it stays live and hides at
+            ``0``. A ``ui.badge(...)`` keeps its own look.
+        color: The color of the active tab's icon and label, ``primary``
+            by default; any color of the theme.
+    """
 
     THEME: ClassVar[dict[str, Any]] = BOTTOM_BAR_ITEM_THEME
     THEME_KEY: ClassVar[str] = "bottom_bar_item"
@@ -199,7 +214,7 @@ class BottomBarItem(NavItem):
         badge: str | int | Component | None = None,
         disabled: bool | None = None,
         color: str | None = None,
-        on_click: Callable[..., Any] | str | None = None,
+        on_click: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # The ``icon="home"`` shortcut is wrapped one size above the

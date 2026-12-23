@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from bretzel.introspect._signature import default_label
 from bretzel.introspect._target import load_target
 
 
@@ -74,7 +75,7 @@ def describe_widget(target: str) -> WidgetDetail:
         esm=esm.relative_to(folder).as_posix(),
         css=cls.__bz_css__.relative_to(folder).as_posix() if cls.__bz_css__ else None,
         traits=tuple(
-            TraitLine(t.name, t.type_name, None if t.required else repr(t.default))
+            TraitLine(t.name, t.type_name, None if t.required else default_label(t.default))
             for t in describe_traits(cls)
         ),
         listens_to=facts.listens_to,

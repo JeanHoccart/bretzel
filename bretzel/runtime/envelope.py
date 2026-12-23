@@ -39,6 +39,7 @@ from bretzel.core.form_fields import FormFields, every_value
 from bretzel.runtime import protocol
 from bretzel.state.persistence.client_bridge import full_field_dict, instance_key
 from bretzel.state.scopes.client import ClientState
+from bretzel.state.types import encode_value
 
 __all__ = [
     "Envelope",
@@ -166,9 +167,10 @@ def _wire_json(payload: Any) -> str:
     envelope unreadable — no client state for ANY state of the page, no
     CSRF token, no page id, no live updates — and a patch carrying one was
     dropped whole. JSON has no such numbers: they reach the browser as
-    ``null``, like a missing value.
+    ``null``, like a missing value. A ``date``, a ``Decimal``, an ``Enum``
+    go as the store writes them, which the field reads back.
     """
-    return json.dumps(_finite(payload), ensure_ascii=False, separators=(",", ":"),
+    return json.dumps(_finite(encode_value(payload)), ensure_ascii=False, separators=(",", ":"),
                       allow_nan=False)
 
 

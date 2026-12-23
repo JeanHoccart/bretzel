@@ -262,6 +262,13 @@
    * realtime until a reload. So we reopen it ourselves, doubling the
    * delay from 1 s to 30 s; a successful ``open`` resets it.
    *
+   * A stream belongs to the SESSION that opened it, and a sign-in or a
+   * sign-out gives the browser another one: the leader, opened before,
+   * would stay on the old one and the new session's changes would reach
+   * no tab. So a tab says its session when it joins (``$bz._csrf``, one
+   * token per session), and the leader reopens the stream when it is not
+   * the one it holds. No refetch: the tab that joins has just been drawn.
+   *
    * ``_sseWasDown``: whatever was broadcast during the gap is lost — the
    * broker does not replay. On the ``open`` that ends a gap, every
    * subscribed zone of every tab refetches once, through the same
@@ -273,6 +280,9 @@
   let _sseLeading = false;
   let _sseLive = false;
   let _sseChannel = null;
+  let _sseSource = null;
+  let _sseRetry = 0;
+  let _sseSession = null;
 
   function refetchSubscribedZones(qualname) {
     for (const zone of document.querySelectorAll("[data-bz-subscribe-state]")) {
@@ -341,7 +351,9 @@
   }
 
   function openStream() {
-    const source = new EventSource(_sseUrl);
+    clearTimeout(_sseRetry);
+    if (_sseSource) _sseSource.close();
+    const source = _sseSource = new EventSource(_sseUrl);
     source.addEventListener("open", function () {
       _sseRetryMs = SSE_RETRY_MIN_MS;
       _sseLive = true;
@@ -357,7 +369,7 @@
       share({ connected: false });
       if (source.readyState !== EventSource.CLOSED) return;
       source.close();
-      setTimeout(openStream, _sseRetryMs);
+      _sseRetry = setTimeout(openStream, _sseRetryMs);
       _sseRetryMs = Math.min(_sseRetryMs * 2, SSE_RETRY_MAX_MS);
     });
     source.addEventListener("state-dirty", function (event) {
@@ -390,7 +402,11 @@
       const message = event.data || {};
       if (typeof message.dirty === "string") onDirty(message.dirty);
       else if (message.ask) {
-        if (_sseLeading) share({ connected: _sseLive });
+        const moved = message.session !== _sseSession;
+        _sseSession = message.session;
+        if (!_sseLeading) return;
+        if (moved) openStream();
+        else share({ connected: _sseLive });
       } else if (typeof message.connected === "boolean") onStatus(message);
     });
     navigator.locks.request(name, function () {
@@ -400,7 +416,8 @@
       return new Promise(function () {});
     });
     // A tab joining late asks the leader where the stream stands.
-    share({ ask: true });
+    _sseSession = $bz._csrf;
+    share({ ask: true, session: _sseSession });
   }
   $bz._ensureSse = ensureSse;
 
@@ -704,7 +721,9 @@
  *   effect(fn) → { dispose }
  *     runs now, re-runs whenever any signal it read changes. A per-tick
  *     dirty queue + microtask flush coalesce multiple writes into one
- *     re-run. Re-entering a running effect throws (cycle detection).
+ *     re-run. Re-entering a running effect throws (cycle detection); one
+ *     that keeps waking itself, or another that wakes it back, is stopped
+ *     after ``MAX_RERUNS`` and reported: the page stays usable.
  *
  *   computed(fn) → { get, peek, dispose }
  *     memoized derivation, recomputed when a dependency changes.
@@ -719,6 +738,12 @@
   const pending = new Set();
   let flushScheduled = false;
 
+  // Runs of each effect in one chain of flushes — a flush that schedules
+  // the next, with nothing in between. A chain that settles takes a
+  // handful; one that does not would never give the page back.
+  const MAX_RERUNS = 100;
+  const reruns = new Map();
+
   function scheduleFlush() {
     if (flushScheduled) return;
     flushScheduled = true;
@@ -730,13 +755,21 @@
       // the batch: without this, a typo in one expression stops every
       // effect waiting in the same flush.
       for (const eff of batch) {
+        const runs = (reruns.get(eff) || 0) + 1;
+        reruns.set(eff, runs);
         try {
+          if (runs > MAX_RERUNS) {
+            throw new Error("bz: an effect rewrites what it reads and never settles");
+          }
           eff._run();
         } catch (err) {
           $bz.reportError("an effect", err);
         }
       }
-      if (!flushScheduled) $bz._serverWriting = false;
+      if (!flushScheduled) {
+        reruns.clear();
+        $bz._serverWriting = false;
+      }
     });
   }
 
@@ -960,7 +993,7 @@
   const exprCache = new Map();
   function compile(expr, mode) {
     // mode: "get" (return expr) | "run" (statements) | "set" (expr = $value)
-    const key = mode + " " + expr;
+    const key = mode + "\0" + expr;
     let fn = exprCache.get(key);
     if (!fn) {
       let body;
@@ -1203,10 +1236,12 @@
           if (idlValue) { if (el.value !== "") el.value = ""; }
           else if (idlChecked) el.checked = false;
         } else {
-          const str = v === true ? "" : String(v);
+          let str = v === true ? "" : String(v);
           // A script URL is not set where the browser follows or
           // loads one: the server leaves it out the same way.
           if (URL_ATTRS.has(name) && scriptUrl(str)) { el.removeAttribute(name); return; }
+          // The server prefixed the value it knew; this one replaces it.
+          str = $bz._attrWithBase(name, str);
           el.setAttribute(name, str);
           if (idlValue) { if (el.value !== str) el.value = str; }
           else if (idlChecked) el.checked = !!v;
@@ -1359,12 +1394,19 @@
   // (focus trap, autofocus), so a picker's hidden carrier is left out
   // there too.
   $bz._FOCUSABLE = FOCUSABLE;
+  // In a part that is closed but keeps its box (an accordion's body, a
+  // panel put away, an overlay): it takes no focus, in silence. The ONE
+  // rule, for whoever picks an element to focus.
+  function inClosed(el) {
+    return !!el.closest("[inert], [hidden]");
+  }
+  $bz._inClosed = inClosed;
   function handFocusOn(hidden) {
     setTimeout(function () {
       const now = document.activeElement;
       if (now && now !== document.body && !hidden.contains(now)) return;
       const shown = function (c) {
-        return !hidden.contains(c) && c.getClientRects().length > 0;
+        return !hidden.contains(c) && c.getClientRects().length > 0 && !inClosed(c);
       };
       for (let box = hidden.parentElement; box; box = box.parentElement) {
         const all = Array.from(box.querySelectorAll(FOCUSABLE)).filter(shown);
@@ -2245,6 +2287,10 @@
  * saves that one field: tabs sharing localStorage each write only what
  * they changed, so none erases another's field. A tab sees what another
  * wrote at its next load.
+ *
+ * Storage the browser refuses (site data blocked) or that is full costs
+ * the persistence, never the page: the value lives in memory, and the
+ * console says so.
  */
 (function () {
   "use strict";
@@ -2252,9 +2298,14 @@
 
   const storages = new Map(); // instancePath → Storage
 
+  // Reading ``window.localStorage`` is itself what a browser refuses.
   function storageFor(mode) {
-    if (mode === "session") return window.sessionStorage;
-    if (mode === "local") return window.localStorage;
+    try {
+      if (mode === "session") return window.sessionStorage;
+      if (mode === "local") return window.localStorage;
+    } catch (e) {
+      console.warn("bz: browser storage refused, nothing persists —", e);
+    }
     return null;
   }
 
@@ -2296,7 +2347,11 @@
     if (!storage) return;
     const saved = readSnapshot(storage, path);
     saved[fullPath.slice(cut + 1)] = value;
-    storage.setItem(storageKey(path), JSON.stringify(saved));
+    try {
+      storage.setItem(storageKey(path), JSON.stringify(saved));
+    } catch (e) {
+      console.warn("bz: browser storage full,", fullPath, "not saved —", e);
+    }
   }
 
   $bz._persistence = { register: register, notify: notify };
@@ -2573,9 +2628,31 @@
 
   /* The address bar's path as the app knows it: what ``current_path`` holds
    * and what the menu entries are compared with. */
-  $bz._localPath = function () {
-    const p = window.location.pathname;
-    return BASE && (p === BASE || p.startsWith(BASE + "/")) ? p.slice(BASE.length) || "/" : p;
+  $bz._localPath = function () { return $bz._withoutBase(window.location.pathname); };
+
+  /* An address the page shows, as the app writes it: ``without_base``. */
+  $bz._withoutBase = function (url) {
+    return BASE && (url === BASE || url.startsWith(BASE + "/")) ? url.slice(BASE.length) || "/" : url;
+  };
+
+  /* The way back: an address written from the app's own root, as the
+   * browser must ask for it. The mirror of ``with_base``
+   * (core/base_path.py), for one only the client knows: the server
+   * prefixes what it writes itself. */
+  $bz._withBase = function (url) {
+    return BASE && /^\/(?!\/)/.test(url) ? BASE + url : url;
+  };
+
+  /* The same for a bound attribute, ``bz-attr:``: the mirror of
+   * ``attr_with_base``, whose list and pattern are substituted at build
+   * time. No component binds a ``srcset``. */
+  const BASED_ATTRS = new Set("action data-bz-href formaction href hx-delete hx-get hx-patch hx-post hx-push-url hx-put poster src xlink:href".split(" "));
+  const CSS_URL = /(\burl\(\s*["']?)([^"')\s]+)/gi;
+  $bz._attrWithBase = function (name, value) {
+    if (!BASE) return value;
+    if (BASED_ATTRS.has(name)) return $bz._withBase(value);
+    if (name !== "style") return value;
+    return value.replace(CSS_URL, function (_, head, url) { return head + $bz._withBase(url); });
   };
 
   /* The THIRD key, reserved: "a navigation is in flight". The shell's
@@ -2782,7 +2859,9 @@
    * ``render/shell.py``), its ``<script>`` tags included: htmx and this
    * runtime would boot a SECOND time in the same window at each Back,
    * every listener doubled. A page with no outlet is reloaded: one boot,
-   * always.
+   * always. Between two entries of the SAME page that differ by their
+   * ``#anchor``, nothing is fetched: what was typed there stays, as in
+   * any page.
    *
    * ``scrollIntoViewOnBoost`` is turned off: htmx scrolls a boosted
    * link's target into view — the outlet's top, under the pane's
@@ -2793,6 +2872,8 @@
   const SCROLL_KEPT = 50;
   const scrollPositions = new Map();
   let scrollEntry = null;
+  //: The address of the entry shown, to tell where a Back came from.
+  let shownAddress = "";
   //: The navigation swap awaited: its target, and the positions to set
   //: back (``null``: the top, or the anchor).
   let scrollPending = null;
@@ -2803,6 +2884,7 @@
 
   function stampScrollEntry(key) {
     scrollEntry = key;
+    shownAddress = window.location.href;
     const state = Object.assign({}, window.history.state);
     state[SCROLL_KEY] = key;
     try {
@@ -2943,11 +3025,20 @@
     }
     function onPopstate(e) {
       rememberScroll();
+      const from = new URL(shownAddress);
+      const to = window.location;
       const key = e.state && e.state[SCROLL_KEY];
       if (key) scrollEntry = key;
       else stampScrollEntry(newScrollKey());
+      shownAddress = to.href;
       if (!(e.state && e.state.htmx)) {
         if (htmxPopstate) htmxPopstate.call(window, e);
+        return;
+      }
+      if (from.hash !== to.hash && from.pathname === to.pathname
+          && from.search === to.search) {
+        const pos = scrollPositions.get(scrollEntry);
+        if (pos) setScrollBack(pos);
         return;
       }
       const outlet = pageOutlet();
@@ -3596,6 +3687,29 @@
       }
     }, true);
 
+    /* htmx tells a request's end on the element that sent it: one taken out
+     * of the page meanwhile — a toast that left with its action, a row a
+     * live refresh removed — tells nobody, and a failure stays silent, a
+     * spinner on. Its events are said on ``<body>`` instead. One removed by
+     * its OWN answer is htmx's: it tells a surviving ancestor. Gate:
+     * ``tests/runtime_js/test_the_page_outlives_its_accidents.py``. */
+    const ENDINGS = ["htmx:beforeOnLoad", "htmx:afterRequest", "htmx:responseError",
+      "htmx:sendError", "htmx:timeout"];
+    const inPageAtAnswer = new WeakSet();
+    function tellThePage(e) {
+      const xhr = e.detail && e.detail.xhr;
+      if (e.target !== e.currentTarget || !xhr) return;
+      if (e.target.isConnected) {
+        if (e.type === "htmx:beforeOnLoad") inPageAtAnswer.add(xhr);
+        return;
+      }
+      if (inPageAtAnswer.has(xhr)) return;
+      document.body.dispatchEvent(new CustomEvent(e.type, { detail: e.detail, bubbles: true }));
+    }
+    document.body.addEventListener("htmx:beforeRequest", function (e) {
+      for (const name of ENDINGS) e.detail.elt.addEventListener(name, tellThePage);
+    });
+
     /* What a choice sent (``scope.js``, ``choiceSent``), per request:
      * confirmed when the server answers it, put back when it fails. */
     const choicesSent = new WeakMap();
@@ -3776,7 +3890,8 @@
  *                              scroll lock, paint and Escape order
  *   settleModals()             after a swap: drop the gone modals,
  *                              repaint the layers
- *   floating(anchor, el, opts) position el relative to anchor
+ *   boxOf(el)                  el, or the first box inside it when el has none
+ *   floating(anchor, el, opts) position el relative to anchor's box
  *                              (fixed-position, viewport-aware flip) ;
  *                              returns dispose (stops tracking)
  */
@@ -3787,10 +3902,12 @@
   // ``directives.js`` owns the list (it loads first).
   const FOCUSABLE = $bz._FOCUSABLE;
 
-  /* A focusable that is not displayed takes no focus, in silence. */
+  /* A focusable that is not displayed takes no focus, in silence, nor does
+   * one in a closed part of ``el``: taken for the last one, it would let
+   * Tab out of the trap. */
   function shownFocusables(el) {
     return Array.from(el.querySelectorAll(FOCUSABLE)).filter(function (n) {
-      return n.offsetParent !== null;
+      return n.offsetParent !== null && !$bz._inClosed(n);
     });
   }
 
@@ -3893,10 +4010,11 @@
     if (el && active && el.contains(active)) active.blur();
   }
 
-  // ``focus()`` on an element that is not rendered, or in
-  // ``visibility: hidden`` (a closed dialog), is a silent no-op.
+  // ``focus()`` on an element that is not rendered, in ``visibility:
+  // hidden`` (a closed dialog) or in a closed part (a folded accordion) is
+  // a silent no-op.
   function shown(t) {
-    return t.isConnected && t.getClientRects().length > 0 &&
+    return t.isConnected && t.getClientRects().length > 0 && !$bz._inClosed(t) &&
       getComputedStyle(t).visibility !== "hidden";
   }
 
@@ -3918,13 +4036,14 @@
     return giving;
   }
 
-  // The first marked target inside ``box`` (an overlay's panel).
+  // The first marked target inside ``box`` (an overlay's panel), a folded
+  // accordion's left out: the panel would open with the focus outside.
   function autofocusIn(box) {
     const marked = Array.from(box.querySelectorAll("[" + AUTOFOCUS + "]"));
     if (box.hasAttribute(AUTOFOCUS)) marked.unshift(box);
     for (const el of marked) {
       const t = focusTarget(el);
-      if (t) return t;
+      if (t && !$bz._inClosed(t)) return t;
     }
     return null;
   }
@@ -4068,7 +4187,8 @@
   }
 
   function onEscape(e) {
-    if (e.key !== "Escape" || e.defaultPrevented) return;
+    // During a composition, Escape drops the word being composed (IME).
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
     const round = escapes.slice().sort(deeperFirst);
     for (const entry of round) {
       if (entry.handler(e) === true && entry.el) {
@@ -4240,7 +4360,20 @@
     });
   }
 
-  /* Position `el` (fixed) relative to `anchor`. placement = "<side>"
+  /* `el`, or the first element down its first children that has a box: a trigger's
+   * wrapper has none when it is `display:contents`, or when its child left
+   * the flow (`fixed`, `absolute`). Wrappers nest, hence the loop. No box
+   * anywhere, or a virtual anchor: `el`. */
+  function boxOf(el) {
+    for (let at = el; at instanceof Element; at = at.firstElementChild) {
+      const r = at.getBoundingClientRect();
+      if (r.width && r.height) return at;
+    }
+    return el;
+  }
+
+  /* Position `el` (fixed) relative to `anchor`'s box (`boxOf`, read again at
+   * each reposition). placement = "<side>"
    * or "<side>-<align>" with side ∈ {auto,top,bottom,left,right}, align
    * ∈ {start,center,end} (default center).
    *
@@ -4295,7 +4428,7 @@
       // a leftover `fixed` is still set. Measuring while fixed is consistent
       // on every open.
       el.style.position = "fixed";
-      const a = anchor.getBoundingClientRect();
+      const a = boxOf(anchor).getBoundingClientRect();
       if (matchWidth) {
         // The floor applies to the ANCHOR, not to the result: above
         // `MIN_MATCHED_WIDTH`, `mw === a.width` and the behaviour is
@@ -4401,6 +4534,14 @@
     return function dispose() {
       window.removeEventListener("scroll", position, true);
       window.removeEventListener("resize", position);
+      // Closed from the keyboard with the focus inside: back to what opens
+      // it, or the next Tab would start from the top of the page.
+      const held = document.activeElement;
+      if (el.style.display !== "none" || !el.contains(held)
+          || !held.matches(":focus-visible") || !anchor.isConnected) return;
+      const opener = anchor.matches(FOCUSABLE) ? anchor
+        : anchor.querySelector("button[aria-expanded]") || shownFocusables(anchor)[0];
+      if (opener) opener.focus({ preventScroll: true });
     };
   }
 
@@ -4514,6 +4655,7 @@
     modal: modal,
     settleModals: settleModals,
     clickOutside: clickOutside,
+    boxOf: boxOf,
     floating: floating,
     prefersReducedMotion: prefersReducedMotion,
 
@@ -4598,8 +4740,16 @@
    * refreshable zone, or by another one, belong to the same menu. The
    * winner is computed once per menu and path, not once per entry. */
   const NAV_WINNERS = new WeakMap();
+  /* An entry naming a query (``/tickets?tab=mine``) also waits for each of
+   * its parameters; one that names none ignores the address's. */
   function navMatches(path, href) {
-    return href === "/" ? path === "/" : path === href || path.startsWith(href + "/");
+    const at = path.split("#")[0].split("?"), entry = href.split("#")[0].split("?");
+    if (!entry[0] && !entry[1]) return false;
+    if (entry[0] === "/" ? at[0] !== "/"
+        : at[0] !== entry[0] && !at[0].startsWith(entry[0] + "/")) return false;
+    const asked = new URLSearchParams(at[1]);
+    return Array.from(new URLSearchParams(entry[1]))
+      .every(function (p) { return asked.getAll(p[0]).includes(p[1]); });
   }
   $bz._navActive = function (path, href, el) {
     if (!navMatches(path, href)) return false;
@@ -5046,6 +5196,7 @@
     weekdayLongNames: function () {
       return names(this.tag()).weekdaysLong;
     },
+    digits: plainDigits,
   };
 
   /* ── $bz.dates — THE date arithmetic and the ONE reader of a typed date ──
@@ -5091,45 +5242,106 @@
   }
 
   /* What the person TYPED, as an ISO day — or `""` when it is empty or
-   * names no day (the field then clears). A clean ISO day passes. A
-   * numeric date (`02/07/2027`, `2.7.27`, `2-7-2027`) is read in the order
-   * of `<html lang>`: `new Date()` reads `MM/DD/YYYY` whatever the
-   * language, so in French « 02/07/2027 » would become 7 February. The
-   * order is asked of `Intl.DateTimeFormat` —
-   * the day's place before or after the month's in that language's own
-   * short date — so no table of locales; a day that does not exist
-   * (`31/02/2027`) is refused, not rolled over. Anything else is free-form
-   * (`July 19 2018`) and goes to `new Date()`. */
+   * names no day (the field then clears). A clean ISO day passes. Digits
+   * (`02/07/2027`, `2.7.27`, `05. 08. 2027`) are read back in the form the
+   * field SHOWS: the order, the separators, the digits and the calendar of
+   * the page's own `Intl` format — no table of locales, and never
+   * `new Date(text)`, which reads month first whatever the language and
+   * puts a date without a year in 2001. Else a named month (`byName`). A
+   * date without its year is this year's, as in a spreadsheet; a day that
+   * does not exist (`31/02/2027`) is refused, not rolled over. */
   function typed(text) {
-    const s = String(text || "").trim();
+    const s = plainDigits(String(text || "").trim());
     if (!s) return "";
-    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return fromIso(s) ? s : "";
-    const n = s.match(/^(\d{1,2})[\/.\- ](\d{1,2})[\/.\- ](\d{4}|\d{2})$/);
-    if (n) {
-      const parts = new Intl.DateTimeFormat(document.documentElement.lang || undefined)
-        .formatToParts(new Date(2000, 10, 22));
-      const at = function (k) { return parts.findIndex(function (p) { return p.type === k; }); };
-      const dayFirst = at("day") < at("month");
-      const d = +n[dayFirst ? 1 : 2];
-      const mo = +n[dayFirst ? 2 : 1];
-      let y = +n[3];
-      if (y < 100) y += 2000;
-      const c = new Date(y, mo - 1, d);
-      if (c.getFullYear() !== y || c.getMonth() !== mo - 1 || c.getDate() !== d) return "";
-      return iso(c);
+    const clean = /^(\d{4}-\d{2}-\d{2})(?:T.*)?$/.exec(s);
+    if (clean) {
+      const day = fromIso(clean[1]);
+      return day && iso(day) === clean[1] ? clean[1] : "";
+    }
+    const parts = format(NUMERIC).formatToParts(new Date(2000, 10, 22));
+    // What the language writes beside the numbers (« г. », a direction mark).
+    let bare = s.replace(/[\u200e\u200f\u061c]/g, "");
+    // The longest first: « г. » holds the « . » that parts the numbers.
+    parts.filter(function (p) { return p.type === "literal" || p.type === "era"; })
+      .map(function (p) { return p.value.replace(/[\u200e\u200f\u061c]/g, "").trim(); })
+      .filter(Boolean).sort(function (a, b) { return b.length - a.length; })
+      .forEach(function (word) { bare = bare.split(word).join("/"); });
+    if (/^[\d\s\/.,\-]+$/.test(bare)) {
+      const n = bare.match(/\d+/g) || [];
+      if (n.length < 2 || n.length > 3) return "";
+      const order = parts.map(function (p) { return p.type; })
+        .filter(function (t) { return t === "day" || t === "month" || t === "year"; });
+      const dayMonth = order.filter(function (t) { return t !== "year"; });
+      const read = n.length === 2 ? dayMonth
+        : n[0].length > 2 ? ["year", "month", "day"]
+          : n[2].length > 2 ? dayMonth.concat("year") : order;
+      const got = {};
+      read.forEach(function (t, i) { got[t] = +n[i]; });
+      if (got.year === undefined) got.year = shownYear(new Date());
+      else if (got.year < 100) got.year += Math.floor(shownYear(new Date()) / 100) * 100;
+      const date = fromShown(got.year, got.month, got.day);
+      return date ? iso(date) : "";
     }
     const named = byName(s);
-    if (named) return named.day ? iso(named.date) : "";
-    const c = new Date(s);
-    return isNaN(c.getTime()) ? "" : iso(c);
+    return named && named.day ? iso(named.date) : "";
   }
 
-  /* A month named in the page's language — « 4 nov. 2026 », « novembre
-   * 2026 », « Nov 4, 2026 », « mer. 4 nov. 2026 » —: the words are
-   * compared, accents and dots aside, to the month names `Intl` gives for
-   * `<html lang>`, short and long; a weekday name matches none (« mar. »
-   * is Tuesday, « mars » March). `null` when no word names a month;
-   * `{date, day}` else, `day` false when no day was written. */
+  /* The digits of the page's language as 0-9 (Arabic, Persian, Bengali). */
+  const digits = {};
+  function ownDigits() {
+    const tag = document.documentElement.lang || "";
+    if (!(tag in digits)) {
+      let own = [];
+      try {
+        own = Array.from(new Intl.NumberFormat(tag || undefined, { useGrouping: false })
+          .format(9876543210)).reverse();
+      } catch (e) { /* an unknown language keeps 0-9 */ }
+      digits[tag] = own.length === 10 && own[1] !== "1" ? own : null;
+    }
+    return digits[tag];
+  }
+  function plainDigits(text) {
+    const own = ownDigits();
+    if (!own) return text;
+    return Array.from(text).map(function (c) {
+      const i = own.indexOf(c);
+      return i < 0 ? c : String(i);
+    }).join("");
+  }
+  /* Whether the language counts its years as an ISO date does: Thai writes
+   * the Buddhist one (2570), Persian has its own months too. */
+  function gregorian() {
+    return plainDigits(format({ year: "numeric" }).format(new Date(2000, 5, 15))).includes("2000");
+  }
+  function shownParts(date) {
+    const got = {};
+    format({ day: "numeric", month: "numeric", year: "numeric" }).formatToParts(date)
+      .forEach(function (p) { got[p.type] = parseInt(plainDigits(p.value), 10); });
+    return got;
+  }
+  function shownYear(date) {
+    return gregorian() ? date.getFullYear() : shownParts(date).year || date.getFullYear();
+  }
+  /* The day shown as (year, month, day), or null when there is none.
+   * `Intl` only writes: in another calendar the day is looked for among
+   * those of the year around it. */
+  function fromShown(y, mo, d) {
+    if (gregorian()) {
+      const c = new Date(y, mo - 1, d);
+      c.setFullYear(y, mo - 1, d);  // a year under 100 stays itself
+      return c.getFullYear() === y && c.getMonth() === mo - 1 && c.getDate() === d ? c : null;
+    }
+    const now = new Date();
+    const near = new Date(now.getFullYear() + y - shownYear(now), 6, 1);
+    near.setFullYear(near.getFullYear() + y - shownYear(near));
+    for (let n = 0; n <= 800; n++) {
+      const c = new Date(near.getFullYear(), near.getMonth(), near.getDate() + (n % 2 ? 1 : -1) * (n >> 1));
+      const p = shownParts(c);
+      if (p.year === y && p.month === mo && p.day === d) return c;
+    }
+    return null;
+  }
+
   /* The ONE form a search compares, twin of Python's ``fold``
    * (``bretzel/core/text.py``) — the two must give the same string: the
    * server bakes folded options, the browser folds what is typed. The
@@ -5145,48 +5357,87 @@
   function plain(word) {
     return fold(word).replace(/\./g, "");
   }
+  /* Every way the page's language names a month: short and long, alone and
+   * beside a day (« srpen », « 5. srpna »), then the English names, which
+   * people type in any language. */
   function months() {
     const tag = document.documentElement.lang || "";
     if (!monthWords[tag]) {
       const found = {};
-      ["short", "long"].forEach(function (width) {
-        const f = new Intl.DateTimeFormat(tag || undefined, { month: width });
-        for (let m = 0; m < 12; m++) found[plain(f.format(new Date(2000, m, 1)))] = m;
+      [tag || undefined, "en"].forEach(function (language) {
+        ["short", "long"].forEach(function (width) {
+          [{ month: width }, { month: width, day: "numeric" },
+            { month: width, year: "numeric" }].forEach(function (options) {
+            const f = new Intl.DateTimeFormat(language, options);
+            for (let m = 0; m < 12; m++) {
+              const date = new Date(2000, m, 15);
+              const name = f.formatToParts(date).find(function (p) { return p.type === "month"; });
+              const number = language === "en" ? m + 1 : shownParts(date).month;
+              const word = name ? plain(name.value) : "";
+              if (word && !(word in found)) found[word] = number;
+            }
+          });
+        });
       });
       monthWords[tag] = found;
     }
     return monthWords[tag];
   }
+  /* A month named in the page's language — « 4 nov. 2026 », « novembre
+   * 2026 », « Nov 4, 2026 », « mer. 4 nov. » —: the words are compared,
+   * accents and dots aside, to the names of `months`; a weekday name
+   * matches none (« mar. » is Tuesday, « mars » March). `null` when no word
+   * names a month; `{date, day}` else, `day` false when no day was
+   * written or when the month does not hold it. */
   function byName(text) {
     const words = months();
-    let month = -1, year = 0, day = 0;
+    let month = 0, year = 0, day = 0;
     String(text).split(/[\s,\u2013\u2014\-]+/).forEach(function (token) {
       if (!token) return;
-      if (/^\d{4}$/.test(token)) { year = +token; return; }
-      if (/^\d{1,2}$/.test(token)) { if (!day) day = +token; return; }
-      const m = words[plain(token)];
-      if (m !== undefined && month < 0) month = m;
+      if (/^\d{4}\.?$/.test(token)) { year = parseInt(token, 10); return; }
+      const n = /^(\d{1,2})(?:er|st|nd|rd|th|\.)?$/i.exec(token);
+      if (n) { if (!day) day = +n[1]; return; }
+      const word = plain(token);
+      if (!month && Object.prototype.hasOwnProperty.call(words, word)) month = words[word];
     });
-    if (month < 0 || !year) return null;
-    const date = new Date(year, month, day || 1);
-    if (day && date.getDate() !== day) return { date: date, day: false };
-    return { date: date, day: !!day };
+    if (!month) return null;
+    year = year || shownYear(new Date());
+    const date = day ? fromShown(year, month, day) : null;
+    return { date: date || fromShown(year, month, 1), day: !!date };
+  }
+
+  /* The month of the value whose FIRST day falls in the month shown, which
+   * begins on `date`: what `shownMonth` writes. The same month in the
+   * Gregorian calendar; in the Persian one, the next. */
+  function monthHeld(date) {
+    if (!date) return "";
+    return iso(date.getDate() === 1 ? date
+      : new Date(date.getFullYear(), date.getMonth() + 1, 1)).slice(0, 7);
   }
 
   /* A typed month, as ``YYYY-MM`` — or `""`. Digits (`2026-08`,
    * `08/2026`), or the month's name (« novembre 2026 »). */
   function typedMonth(text) {
-    const s = String(text || "").trim();
+    let s = plainDigits(String(text || "").trim());
     if (!s) return "";
-    const m = s.match(/^(\d{1,4})[^\d](\d{1,4})$/);
+    // What the language writes around the numbers (« tháng 8 năm 2027 »).
+    // Both must be left: elsewhere the word taken out is this month's name.
+    if (/^\D+\d/.test(s)) {
+      const words = plainDigits(shownMonth(iso(new Date()).slice(0, 7))).split(/[\d\s]+/);
+      const bare = words.reduce(function (left, w) { return w ? left.split(w).join(" ") : left; }, s);
+      if (/^\s*\d+\s+\d+\s*$/.test(bare)) s = bare.trim();
+    }
+    const m = s.match(/^(\d{1,4})[^\d]+(\d{1,4})[^\d]*$/);
     if (m) {
       const y = m[1].length === 4 ? +m[1] : +m[2];
       const mo = m[1].length === 4 ? +m[2] : +m[1];
       if (mo < 1 || mo > 12 || y < 1) return "";
-      return String(y).padStart(4, "0") + "-" + String(mo).padStart(2, "0");
+      // ``2026-08`` is the value itself, in any calendar.
+      return /^\d{4}-\d{2}$/.test(s) ? s : monthHeld(fromShown(y, mo, 1));
     }
     const named = byName(s);
-    return named ? iso(named.date).slice(0, 7) : "";
+    if (!named) return "";
+    return named.day ? iso(named.date).slice(0, 7) : monthHeld(named.date);
   }
 
   /* What a field SHOWS of its value, in the page's language — the value
@@ -5612,6 +5863,11 @@
 //   .set(value), .clear(), .focus(), .blur(),
 //   .prevMonth(), .nextMonth()
 //
+// Keyboard: the ARIA « grid » pattern. The grid is ONE tab stop; the
+// arrows move it by a day or a week (a month, a row of months in
+// ``month`` mode), Home / End to the ends of the row, PageUp / PageDown
+// by a month (Shift: a year). Enter picks, and the focus stays there.
+//
 // Custom events dispatched :
 //   change       — { value: string | [start, end] }
 //   month-change — { year: int, month: 1..12 }
@@ -5644,6 +5900,7 @@
     // functions.
     var iso = window.$bz.dates.iso;
     var addDays = window.$bz.dates.addDays;
+    var addMonths = window.$bz.dates.addMonths;
     var weekStartOf = window.$bz.dates.weekStartOf;
 
     // The header a picker's calendar SHARES with the page is one of the
@@ -5658,6 +5915,31 @@
     // The runtime's one escaper (helpers.js), read when a cell is built.
     function escapeAttr(s) {
         return $bz.helpers.escapeHtml(s);
+    }
+
+    // A cell of either grid, and what it stands for: a day
+    // (``YYYY-MM-DD``) or a month (``YYYY-MM``).
+    function cells(suffix) {
+        return '[data-bz-day-cell]' + suffix + ',[data-bz-month-cell]' + suffix;
+    }
+    var CELL = cells('');
+    function keyOf(cell) {
+        return cell.getAttribute('data-bz-date') || cell.getAttribute('data-bz-value');
+    }
+
+    // The rows and cells a screen reader walks. ``contents``: they lay
+    // nothing out, the buttons stay the items of the theme's grid.
+    var ROW = '<div role="row" class="contents">';
+    function gridCell(selected) {
+        return '<div role="gridcell" class="contents" aria-selected="' + selected + '">';
+    }
+
+    // The same day ``n`` months away, or that month's last day.
+    function sameDayIn(isoStr, n) {
+        var first = addMonths(isoStr, n);
+        var last = addDays(addMonths(first, 1), -1);
+        var day = first.slice(0, 8) + isoStr.slice(8);
+        return day < last ? day : last;
     }
 
     class BzCalendar extends HTMLElement {
@@ -5713,6 +5995,12 @@
             // buffer of transient state. ``_hoverDate`` already had
             // exactly that status, hence the neighbourhood.
             this._pendingStart = null;
+            // The day the arrows are on: the grid's tab stop. ``null``
+            // before anybody went there, or once the page moved the grid.
+            this._activeKey = null;
+            // The focus was in the grid when a redraw took its cell out.
+            this._held = false;
+            this._quiet = false;
             this._initialized = false;
             this._renderScheduled = false;
         }
@@ -5757,7 +6045,10 @@
             // value back does NOT come through here (the ``oldVal ===
             // newVal`` guard above), so a pending state never dies of a
             // mere rescan — which is exactly the invariant sought.
-            if (name === 'value') this._pendingStart = null;
+            if (name === 'value') {
+                this._pendingStart = null;
+                this._activeKey = null;
+            }
 
             // Sync the displayed month if the external observer (e.g.
             // a ClientBinding) wrote back through ``month=``.
@@ -5770,6 +6061,7 @@
                      m !== this._displayedMonth)) {
                     this._displayedYear = y;
                     this._displayedMonth = m;
+                    this._activeKey = null;
                 }
             }
 
@@ -5880,6 +6172,10 @@
         // know where to navigate.
         _selectedDate() {
             var mode = this.getAttribute('mode') || 'picker';
+            if (mode === 'month') {
+                var ym = this.getAttribute('value');
+                return (ym && /^\d{4}-\d{2}$/.test(ym)) ? ym : null;
+            }
             // ``week`` returns a scalar DATE like ``picker`` (the
             // week's first day), not a pair — so the same reading.
             if (mode === 'picker' || mode === 'week') {
@@ -5895,57 +6191,110 @@
                 && /^\d{4}-\d{2}-\d{2}$/.test(arr[0])) ? arr[0] : null;
         }
 
+        // The SELECTED date, brought into view if the grid shows another
+        // month; without one, the grid's tab stop (today, else the first
+        // day one can pick).
         focus() {
-            // If a date is SELECTED but sits outside the displayed month,
-            // navigate the grid to it FIRST — otherwise its cell doesn't
-            // exist in the DOM and ``.focus()`` silently lands on the
-            // current view's first cell (no visible movement). This is
-            // what makes ``.focus()`` truly "focus the selected date".
-            var self = this;
             var sel = this._selectedDate();
-            if (sel) {
-                var y = +sel.slice(0, 4);
-                var m = +sel.slice(5, 7) - 1;
-                if (y !== this._displayedYear || m !== this._displayedMonth) {
-                    this._displayedYear = y;
-                    this._displayedMonth = m;
-                    // Sync the Python header scope + any ``month`` binding.
-                    // ``_dispatchMonthChange`` sets the ``month`` attr, which
-                    // schedules a microtask ``_render`` — so DON'T render
-                    // synchronously here (that cell would be blown away and
-                    // focus stolen). Defer the focus one microtask so it runs
-                    // AFTER that render rebuilds the grid.
-                    this._dispatchMonthChange();
-                    queueMicrotask(function () { self._focusBestCell(); });
-                    return;
-                }
-            }
-            this._focusBestCell();
-        }
-
-        // Focus the SELECTED date, then TODAY, then the first focusable
-        // cell in the CURRENT view. ``data-selected`` / ``data-today`` are
-        // stamped per cell in ``_render`` ; each falls through gracefully
-        // (querySelector → null) to the next candidate.
-        _focusBestCell() {
-            var target =
-                this.querySelector(
-                    '[data-bz-day-cell][data-selected="true"]'
-                    + ':not([aria-disabled="true"])'
-                ) ||
-                this.querySelector(
-                    '[data-bz-day-cell][data-today="true"]'
-                    + ':not([aria-disabled="true"])'
-                ) ||
-                this.querySelector(
-                    '[data-bz-day-cell]:not([aria-disabled="true"])'
-                );
-            if (target) target.focus();
+            if (sel) this._goTo(sel);
+            else this._focusCell(null);
         }
 
         blur() {
-            var focused = this.querySelector('[data-bz-day-cell]:focus');
+            var focused = this.querySelector(cells(':focus'));
             if (focused) focused.blur();
+        }
+
+        // ── Keyboard ─────────────────────────────────────────────────
+
+        _cell(key) {
+            return key && this.querySelector(
+                '[data-bz-date="' + key + '"],[data-bz-value="' + key + '"]'
+            );
+        }
+
+        // Focus a day, or the tab stop when the grid does not show it.
+        _focusCell(key) {
+            var cell = this._cell(key) || this.querySelector(cells('[tabindex="0"]'));
+            if (cell) cell.focus();
+        }
+
+        // ONE cell of the grid is in the tab order.
+        _setTabStop(cell) {
+            this.querySelectorAll(cells('[tabindex="0"]')).forEach(function (c) {
+                c.setAttribute('tabindex', '-1');
+            });
+            if (cell) cell.setAttribute('tabindex', '0');
+        }
+
+        _defaultTabStop() {
+            var open = ':not([aria-disabled="true"])';
+            return this._cell(this._activeKey)
+                || this.querySelector(cells('[data-selected="true"]' + open))
+                || this.querySelector(
+                    '[data-bz-day-cell][data-today="true"][data-outside="false"]' + open
+                    + ',[data-bz-month-cell][data-current="true"]' + open)
+                || this.querySelector(
+                    '[data-bz-day-cell][data-outside="false"]' + open
+                    + ',[data-bz-month-cell]' + open)
+                || this.querySelector(CELL);
+        }
+
+        // Where a key leads from ``at``, or ``null``.
+        _keyTarget(key, shift, at) {
+            var fwd = getComputedStyle(this).direction === 'rtl' ? -1 : 1;
+            if (at.length === 7) {
+                var col = (+at.slice(5) - 1) % 3;
+                var months = {
+                    ArrowLeft: -fwd, ArrowRight: fwd, ArrowUp: -3, ArrowDown: 3,
+                    Home: -col, End: 2 - col, PageUp: -12, PageDown: 12,
+                }[key];
+                return months === undefined
+                    ? null : addMonths(at + '-01', months).slice(0, 7);
+            }
+            var days = {
+                ArrowLeft: -fwd, ArrowRight: fwd, ArrowUp: -7, ArrowDown: 7,
+            }[key];
+            if (days) return addDays(at, days);
+            var pages = { PageUp: -1, PageDown: 1 }[key];
+            if (pages) return sameDayIn(at, shift ? 12 * pages : pages);
+            if (key !== 'Home' && key !== 'End') return null;
+            return addDays(weekStartOf(at, this._weekstart()), key === 'End' ? 6 : 0);
+        }
+
+        // Show a day (kept within ``min`` / ``max``) and focus it. A day
+        // of ``disabled-dates`` takes the focus too — one hears why it is
+        // skipped — but is not picked.
+        _goTo(key) {
+            var lo = (this.getAttribute('min') || '').slice(0, key.length);
+            var hi = (this.getAttribute('max') || '').slice(0, key.length);
+            if (hi && key > hi) key = hi;
+            if (lo && key < lo) key = lo;
+            this._activeKey = key;
+            if (this._pendingStart) this._hoverDate = key;
+            var year = +key.slice(0, 4);
+            var month = +key.slice(5, 7) - 1;
+            if (year !== this._displayedYear
+                || (key.length > 7 && month !== this._displayedMonth)) {
+                this._displayedYear = year;
+                this._displayedMonth = month;
+                this._dispatchMonthChange();
+                this._render();
+            }
+            this._focusCell(key);
+        }
+
+        _onKeydown(e) {
+            if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
+            var cell = e.target.closest(CELL);
+            var to = cell && this._keyTarget(e.key, e.shiftKey, keyOf(cell));
+            if (!to) return;
+            e.preventDefault();
+            this._goTo(to);
+        }
+
+        _weekstart() {
+            return (parseInt(this.getAttribute('weekstart') || '1', 10) % 7 + 7) % 7;
         }
 
         prevMonth() {
@@ -5955,6 +6304,7 @@
             } else {
                 this._displayedMonth -= 1;
             }
+            this._activeKey = null;
             this._dispatchMonthChange();
             this._scheduleRender();
         }
@@ -5966,6 +6316,7 @@
             } else {
                 this._displayedMonth += 1;
             }
+            this._activeKey = null;
             this._dispatchMonthChange();
             this._scheduleRender();
         }
@@ -6041,9 +6392,7 @@
             return {
                 mode: this.getAttribute('mode') || 'picker',
                 value: this.getAttribute('value') || '',
-                weekstart:
-                    (parseInt(this.getAttribute('weekstart') || '1', 10)
-                        % 7 + 7) % 7,
+                weekstart: this._weekstart(),
                 min: this.getAttribute('min') || '',
                 max: this.getAttribute('max') || '',
                 disabled: this.hasAttribute('disabled'),
@@ -6112,23 +6461,25 @@
             var hi = cfg.max ? cfg.max.slice(0, 7) : '';
             var html = '';
             for (var m = 0; m < 12; m++) {
+                if (m % 3 === 0) html += (m ? '</div>' : '') + ROW;
                 var ym = this._displayedYear + '-' +
                     String(m + 1).padStart(2, '0');
                 var dis = (lo && ym < lo) || (hi && ym > hi);
-                html +=
+                html += gridCell(ym === selected) +
                     '<button type="button" data-bz-month-cell ' +
                     'class="' + cellCls + '" ' +
                     'data-bz-value="' + ym + '" ' +
                     'data-selected="' + (ym === selected) + '" ' +
                     'data-current="' + (ym === currentYm) + '" ' +
                     'aria-disabled="' + dis + '" ' +
-                    'tabindex="' + (dis ? -1 : 0) + '"' +
+                    'tabindex="-1"' +
                     (cfg.disabled ? ' disabled' : '') +
                     '><span>' + escapeAttr(cfg.monthNames[m]) + '</span>' +
-                    '</button>';
+                    '</button></div>';
             }
-            return '<div data-bz-cal-months class="' +
-                escapeAttr(theme.month_grid || '') + '">' + html + '</div>';
+            return '<div data-bz-cal-months role="grid" aria-label="' +
+                this._displayedYear + '" class="' +
+                escapeAttr(theme.month_grid || '') + '">' + html + '</div></div>';
         }
 
         _render() {
@@ -6231,6 +6582,7 @@
             var theme = cfg.theme || {};
             var cellsHTML = '';
             for (var w = 0; w < 6; w++) {
+                cellsHTML += ROW;
                 for (var c = 0; c < 7; c++) {
                     var d = new Date(
                         this._displayedYear, this._displayedMonth,
@@ -6257,7 +6609,7 @@
                                   .replace('{n}', mark)
                           ) + '"'
                         : '';
-                    cellsHTML +=
+                    cellsHTML += gridCell(isSelected(s) || isInRange(s)) +
                         '<button type="button" data-bz-day-cell ' +
                         'class="' + escapeAttr(theme.day_cell || '') + '" ' +
                         'data-bz-date="' + s + '" ' +
@@ -6269,10 +6621,11 @@
                         'data-range-start="' + isRangeStart(s) + '" ' +
                         'data-range-end="' + isRangeEnd(s) + '" ' +
                         'aria-disabled="' + isDis + '" ' +
-                        'tabindex="' + (isDis ? -1 : 0) + '"' +
+                        'tabindex="-1"' +
                         (cfg.disabled ? ' disabled' : '') +
-                        '><span>' + day + '</span>' + markHTML + '</button>';
+                        '><span>' + day + '</span>' + markHTML + '</button></div>';
                 }
+                cellsHTML += '</div>';
             }
 
             var chevronCls = escapeAttr(theme.chevron_class || '');
@@ -6308,7 +6661,8 @@
                 '<div data-bz-cal-weekdays class="' + weekdayRowCls + '">' +
                   weekdaysHTML +
                 '</div>' +
-                '<div data-bz-cal-grid class="' + weekRowCls + '">' +
+                '<div data-bz-cal-grid role="grid" aria-label="' +
+                  escapeAttr(label) + '" class="' + weekRowCls + '">' +
                   cellsHTML +
                 '</div>';
 
@@ -6325,10 +6679,19 @@
          * renders a TOTALLY different grid but must preserve exactly the
          * same two children. Copying the loop would have guaranteed that
          * one of the two modes forgets one of them one day.
+         *
+         * The focus goes back to the day it was on — or was on when a
+         * morph emptied the grid (``_held``) — with no ``focus`` /
+         * ``blur`` told: for the page, it never left.
          */
         _replaceBody(html) {
             var hidden = this.querySelector('input[type="hidden"]');
             var pyHeader = this.querySelector('[data-bz-cal-header]');
+            var active = document.activeElement;
+            var inGrid = active && this.contains(active) && active.closest(CELL);
+            var back = !!inGrid || (this._held && (!active || active === document.body));
+            var key = inGrid ? keyOf(inGrid) : this._activeKey;
+            this._quiet = true;
             var children = Array.from(this.childNodes);
             for (var i = 0; i < children.length; i++) {
                 var child = children[i];
@@ -6338,6 +6701,9 @@
             }
             this.insertAdjacentHTML('beforeend', html);
             this._wireListeners();
+            this._setTabStop(this._defaultTabStop());
+            if (back) this._focusCell(key);
+            this._quiet = false;
         }
 
         _paintHoverPreview() {
@@ -6453,7 +6819,24 @@
                 this.addEventListener('bz-next-month', function () {
                     self.nextMonth();
                 });
+                this.addEventListener('keydown', function (e) {
+                    self._onKeydown(e);
+                });
+                // Relayed when the focus ENTERS or LEAVES the calendar:
+                // an arrow going from one day to the next is neither, and
+                // a server ``on_focus=`` would post at each.
                 this.addEventListener('focusin', function (e) {
+                    var cell = e.target.closest(CELL);
+                    self._held = !!cell;
+                    if (cell) {
+                        self._activeKey = keyOf(cell);
+                        self._setTabStop(cell);
+                        if (self._pendingStart) {
+                            self._hoverDate = self._activeKey;
+                            self._paintHoverPreview();
+                        }
+                    }
+                    if (self._quiet || self.contains(e.relatedTarget)) return;
                     // Only relay child focus, not focus on the root
                     // itself (which would be ambiguous and rare).
                     if (e.target !== self) {
@@ -6464,6 +6847,16 @@
                     }
                 });
                 this.addEventListener('focusout', function (e) {
+                    // A cell taken out by a redraw loses the focus too:
+                    // only one still there a moment later was left.
+                    if (self._quiet) return;
+                    setTimeout(function () {
+                        if (e.target.isConnected
+                            && !self.contains(document.activeElement)) {
+                            self._held = false;
+                        }
+                    }, 0);
+                    if (self.contains(e.relatedTarget)) return;
                     if (e.target !== self) {
                         self.dispatchEvent(new CustomEvent('blur', {
                             detail: { target: e.target },
@@ -6491,10 +6884,7 @@
                 // Without that snapping, two clicks in the same week
                 // would produce two different values for the same
                 // selection.
-                var ws = (parseInt(
-                    this.getAttribute('weekstart') || '1', 10
-                ) % 7 + 7) % 7;
-                var start = weekStartOf(s, ws);
+                var start = weekStartOf(s, this._weekstart());
                 this.setAttribute('value', start);
                 this._syncHiddenAndFireChange(start, start);
                 return;
@@ -6731,13 +7121,6 @@
                     this.errors = this.errors.concat([say('only_one', 'Only one file allowed.')]);
                     incoming = [incoming[0]];
                 }
-                if (!multiple && this.files.length > 0) {
-                    // Replace mode — drop the previous one (and its preview).
-                    this.files.forEach((f) => {
-                        if (f._url) URL.revokeObjectURL(f._url);
-                    });
-                    this.files = [];
-                }
                 if (multiple && maxFiles) {
                     const room = maxFiles - this.files.length;
                     if (room <= 0) {
@@ -6787,6 +7170,16 @@
                                   { count: rejected, reason: reason });
                     }
                     this.errors = this.errors.concat([msg]);
+                }
+
+                if (!multiple && accepted.length > 0) {
+                    // Replace mode — the new file takes the place of the
+                    // previous one (and its preview); a refused one takes
+                    // nothing.
+                    this.files.forEach((f) => {
+                        if (f._url) URL.revokeObjectURL(f._url);
+                    });
+                    this.files = [];
                 }
 
                 // Build the new entries then reassign ``files`` once (V3
@@ -6860,18 +7253,15 @@
             // and ``ui.message_input`` once its message has left
             // (message_input.js). It notifies, as a removal does.
             clear() {
-                this._reset();
+                this._letGo(this.files.map((e) => e.id));
                 this.dispatch('change', { files: [], count: 0 });
             },
 
-            // The same, without telling anyone: the files have LEFT (a
-            // handler took them), so a ``change`` would post again — an
-            // empty list, to the handler that has just stored them.
-            _reset() {
-                this.files.forEach((e) => {
-                    if (e._url) URL.revokeObjectURL(e._url);
-                });
-                this.files = [];
+            // These files out, without telling anyone.
+            _letGo(ids) {
+                const gone = this.files.filter((e) => ids.indexOf(e.id) !== -1);
+                gone.forEach((e) => { if (e._url) URL.revokeObjectURL(e._url); });
+                this.files = this.files.filter((e) => ids.indexOf(e.id) === -1);
                 this.errors = [];
                 this.syncInput();
             },
@@ -6986,13 +7376,20 @@
             // ``on_change``, which posts its files multipart. Otherwise a
             // sent file would keep its pill, and a second send would ship
             // it again. A refusal (4xx, 5xx) keeps what was picked. The
-            // emptying is silent (``_reset``): the files have left, a
-            // ``change`` would post again, empty.
+            // emptying is silent (``_letGo``): the files have left, a
+            // ``change`` would post again, empty. Only the files that LEFT
+            // go: one added while the request was on its way is still to
+            // be sent.
             watchSend() {
                 const self = this;
                 const root = self._el;
                 if (!root) return;
                 const host = root.closest('form') || root;
+                const sent = new WeakMap();  // request → ids it carries
+                self._listen(host, 'htmx:beforeSend', (evt) => {
+                    const d = evt.detail || {};
+                    if (d.elt === host && d.xhr) sent.set(d.xhr, self.files.map((e) => e.id));
+                });
                 self._listen(host, 'htmx:afterRequest', (evt) => {
                     const d = evt.detail || {};
                     // The root's own request is its files only when it is
@@ -7000,7 +7397,7 @@
                     const fired = d.requestConfig && d.requestConfig.triggeringEvent;
                     const carried = host !== root || (fired && fired.type === 'change');
                     if (d.elt === host && carried && d.successful && self.files.length) {
-                        self._reset();
+                        self._letGo(sent.get(d.xhr) || []);
                     }
                 });
             },
@@ -7682,19 +8079,27 @@
   "use strict";
   const $bz = (window.$bz = window.$bz || {});
 
-  /* The decimal mark of the page's language — « 2,5 » in French. The
-   * field SHOWS its number with it and reads it back; the value carried
-   * in the form stays « 2.5 ». */
-  const marks = {};
-  function decimalMark() {
+  /* The marks of the page's language: the decimal one — « 2,5 » in
+   * French — and the thousands one — « 1.234 » in German. The field SHOWS
+   * its number with the first and reads both back; the value carried in
+   * the form stays « 2.5 ». */
+  const known = {};
+  function marks() {
     const tag = document.documentElement.lang || "";
-    if (!(tag in marks)) {
-      const part = new Intl.NumberFormat(tag || undefined).formatToParts(1.5)
-        .find(function (p) { return p.type === "decimal"; });
-      marks[tag] = part ? part.value : ".";
+    if (!(tag in known)) {
+      const parts = new Intl.NumberFormat(tag || undefined).formatToParts(1234567.5);
+      const mark = function (type, fallback) {
+        const part = parts.find(function (p) { return p.type === type; });
+        return part ? part.value : fallback;
+      };
+      known[tag] = { decimal: mark("decimal", "."), group: mark("group", "") };
     }
-    return marks[tag];
+    return known[tag];
   }
+
+  // « 1.234 », « 12.345.678 »: a point before exactly three digits. « 0.125 »
+  // and « 2.5 » are not: a point typed for the comma.
+  const POINT_THOUSANDS = /^[-+]?[1-9]\d{0,2}(\.\d{3})+$/;
 
   $bz.numberInput = {
     scope: {
@@ -7725,7 +8130,7 @@
       },
       // A number as the field shows it: the language's decimal mark.
       _shown(n) {
-        return String(n).replace(".", decimalMark());
+        return String(n).replace(".", marks().decimal);
       },
       _displayValue() {
         const v = this._read();
@@ -7738,11 +8143,21 @@
         if (v == null || v === "") return "";
         return String(this._round(Number(v)));
       },
-      // What was typed, as a number's text: the language's mark read as
-      // the point — a comma elsewhere is a thousands mark, dropped.
+      // What was typed, as a number's text: the language's decimal mark
+      // read as the point, its thousands marks dropped. Where the comma is
+      // the decimal, a point before it is a thousands mark; alone, it is
+      // one only where the language writes it so, else it stands for the
+      // comma (a numeric pad).
       _typed(text) {
-        const s = String(text || "").trim().replace(/\s/g, "");
-        return decimalMark() === "," ? s.replace(/,/g, ".") : s.replace(/,/g, "");
+        let s = $bz.locale.digits(String(text || "").replace(/\s/g, ""));
+        const mark = marks();
+        // Persian writes « ۱۲٫۵ »: marks no other language types.
+        if (mark.decimal !== "," && mark.decimal !== ".") {
+          s = s.split(mark.group).join("").replace(mark.decimal, ".");
+        }
+        if (mark.decimal !== ",") return s.replace(/,/g, "");
+        const thousands = mark.group === "." && POINT_THOUSANDS.test(s);
+        return s.replace(thousands ? /\./g : /\.(?=.*,)/g, "").replace(/,/g, ".");
       },
       _commitDraft(final) {
         const raw = this._typed(this._draft);
@@ -7853,12 +8268,22 @@
       },
       _startDrag(target, e) {
         if (this._disabledState()) return;
-        this._dragging = target;
+        // Two handles on one value: only the way the pointer goes says
+        // which one leaves. The one on top alone would stick both at a bound.
+        const cur = this._picked();
+        this._dragging = this._range && cur[0] === cur[1] ? "both" : target;
         $bz.helpers.capturePointer(this._track, e);
-        this._setHandle(target, this._pointerToValue(e));
+        this._drag(e);
       },
       _drag(e) {
-        if (this._dragging) this._setHandle(this._dragging, this._pointerToValue(e));
+        if (!this._dragging) return;
+        const v = this._pointerToValue(e);
+        if (this._dragging === "both") {
+          const at = this._picked()[0];
+          if (v === at) return;
+          this._dragging = v < at ? "start" : "end";
+        }
+        this._setHandle(this._dragging, v);
       },
       _endDrag(e) {
         $bz.helpers.releasePointer(this._track, e);
@@ -8297,9 +8722,11 @@
         const cur = this._picked();
         if (cur.length) { this._write(cur.slice(0, -1)); }
       },
+      // What the query shows is ADDED: a pick it hides stays.
       _selectAll() {
-        const vis = this._visibleIndices();
-        this._write(vis.map((i) => this._options[i].value));
+        const cur = this._picked();
+        const vis = this._visibleIndices().map((i) => String(this._options[i].value));
+        this._write([...cur, ...vis.filter((v) => !cur.includes(v))]);
       },
       // The mixin empties the selection without closing; Combobox ADDS
       // the query reset (Select has no search field).
@@ -8325,6 +8752,7 @@
 (function () {
   "use strict";
   const $bz = (window.$bz = window.$bz || {});
+  const own = Object.prototype.hasOwnProperty;
   // What separates two values typed or pasted at once.
   const SEPARATORS = /[;,\n\r\t]+/;
 
@@ -8345,8 +8773,9 @@
       // change with each search, a tag keeps its name.
       _labelOf(v) {
         const s = String(v);
-        if (this._labels[s]) return this._labels[s];
-        if (this._known[s]) return this._known[s];
+        for (const map of [this._labels, this._known]) {
+          if (own.call(map, s) && map[s]) return map[s];
+        }
         const hit = this._options.find((o) => o.value === s);
         return hit ? hit.label : s;
       },
@@ -10014,11 +10443,15 @@
 
   /* Cancel = put the node back exactly where it came from. Used by
      Escape and by `pointercancel` — NEVER by a server refusal, which
-     goes through the morph (cf. this file's header). */
+     goes through the morph (cf. this file's header). A redraw during the
+     gesture may have removed the item, or its zone: nothing to put back
+     then, but the gesture still ends. */
   function cancel() {
     if (!active) return;
     stay(active);
-    active.originParent.insertBefore(active.item, active.originNext);
+    if (active.item.isConnected && active.originParent.isConnected) {
+      backToOrigin(active);
+    }
     cleanup();
   }
 
@@ -10250,6 +10683,10 @@
   //: no touch screen.
   const KEY_STEP = 2;
 
+  //: At or under this weight a panel is put away (``_PUT_AWAY``,
+  //: ``resizable.py``).
+  const PUT_AWAY = 0.01;
+
   $bz.resizable = {
     scope: {
       // ── Reading the DOM ──────────────────────────────────────────
@@ -10313,6 +10750,9 @@
           // express it — and an assembled class would not exist in
           // production's compiled CSS.
           panels[i].style.flexGrow = String(w);
+          // Put away, the panel has no width left but its content is
+          // still there: Tab must not walk into it.
+          panels[i].toggleAttribute("inert", w <= PUT_AWAY);
         }
         // ``aria-valuenow`` is set back HERE, in the single reactive
         // pass, and not only in the gestures. It is what makes the FOUR
@@ -10552,7 +10992,7 @@
           sizes[i] = want;
           sizes[j] = pair - want;
           delete memo[i];
-        } else if (sizes[i] <= 0.01) {
+        } else if (sizes[i] <= PUT_AWAY) {
           // Collapsed WITH NO memory: the case of a split restored
           // from localStorage, where a panel was at zero before the F5.
           // Without that branch, double-clicking would do nothing at all
@@ -11019,9 +11459,10 @@
     share(data) {
       const charge = data || {};
       // A RELATIVE address (« /partage/x ») is resolved against the
-      // page: copied as is, it would be a dead link for whoever receives
-      // it, and a page has no public way to know its own origin.
-      charge.url = charge.url ? new URL(String(charge.url), window.location.href).href
+      // app, then the page: copied as is, it would be a dead link for
+      // whoever receives it, and a page has no public way to know its own
+      // origin.
+      charge.url = charge.url ? new URL($bz._withBase(String(charge.url)), window.location.href).href
         : window.location.href;
       if (navigator.share) {
         // A refusal by the user (they close the sheet) rejects the
@@ -11784,14 +12225,6 @@
     }
   }
 
-  function anchorOf(root) {
-    // Same probe as the anchored panels: a `display:contents` wrapper has
-    // no box, its first child is the trigger's.
-    return getComputedStyle(root).display === "contents"
-      ? root.firstElementChild || root
-      : root;
-  }
-
   const FOCUSABLE = "a[href],button,input,select,textarea,[tabindex]";
 
   function controlOf(root) {
@@ -11805,7 +12238,7 @@
   // The extra gap that puts the panel beside an ancestor's edge rather
   // than the anchor's own.
   function besideGap(anchor, ancestor, placement) {
-    const a = anchor.getBoundingClientRect();
+    const a = $bz.helpers.boxOf(anchor).getBoundingClientRect();
     const b = ancestor.getBoundingClientRect();
     const side = placement.split("-")[0];
     if (side === "right") return b.right - a.right;
@@ -11912,7 +12345,7 @@
   function showRoot(root) {
     if (current !== root || !root.isConnected) return;
     if (popupOpen(root) || switchedOff(root)) return;
-    open(anchorOf(root), optionsOf(root));
+    open(root, optionsOf(root));
     // A bound text keeps changing while the panel shows.
     watcher = new MutationObserver(function () {
       const p = panel();
@@ -12496,6 +12929,8 @@
         },
       },
       marks: {
+        // The mark holds the app's own address, as the Markdown does; the
+        // DOM holds the one the browser follows, opens in a tab or copies.
         link: {
           attrs: { href: {}, title: { default: null } },
           inclusive: false,
@@ -12504,11 +12939,11 @@
             getAttrs: function (dom) {
               const href = dom.getAttribute("href");
               if (!href || unsafe(href)) return false;
-              return { href: href, title: dom.getAttribute("title") };
+              return { href: $bz._withoutBase(href), title: dom.getAttribute("title") };
             },
           }],
           toDOM: function (mark) {
-            return ["a", { href: mark.attrs.href, title: mark.attrs.title,
+            return ["a", { href: $bz._withBase(mark.attrs.href), title: mark.attrs.title,
               rel: "noopener noreferrer nofollow", target: "_blank" }, 0];
           },
         },
@@ -13628,6 +14063,9 @@
       this.elements = new Set();
       this.listeners = new Map();
       this.values = copy(parse(el, "data-bz-traits", {})) || {};
+      // What the server holds, as far as this page knows: what it drew,
+      // and what was sent to it since.
+      this.served = copy(this.values);
       this.dirty = new Set();
       this.controller = new AbortController();
       this.queue = [];
@@ -13693,6 +14131,16 @@
       }
     }
 
+    // A trait set here since the last save left: the answer to that save,
+    // or an unchanged value, must not undo it. A value the server CHANGED
+    // wins over one that was set and never saved.
+    newer(name, arrived) {
+      if (this.queue.some(function (q) { return q.kind === "save" && name in q.payload; })) {
+        return true;
+      }
+      return this.dirty.has(name) && (this.inflight || same(arrived, this.served[name]));
+    }
+
     // A redraw: the traits the server sent, compared with the model's.
     receive(el) {
       const client = parse(el, "data-bz-client", {});
@@ -13700,7 +14148,9 @@
       const traits = parse(el, "data-bz-traits", {});
       for (const name of Object.keys(traits)) {
         if (name in this.client) continue;
-        if (same(traits[name], this.values[name])) continue;
+        const newer = this.newer(name, traits[name]);
+        this.served[name] = copy(traits[name]);
+        if (newer || same(traits[name], this.values[name])) continue;
         this.values[name] = copy(traits[name]);
         this.dirty.delete(name);
         this.emit("change:" + name, []);
@@ -13754,7 +14204,11 @@
         return;
       }
       const values = { _args: action.args };
-      if (kind === "save") values.bz_values = JSON.stringify(Object.assign.apply(null, [{}].concat(batch)));
+      if (kind === "save") {
+        const saved = Object.assign.apply(null, [{}].concat(batch));
+        values.bz_values = JSON.stringify(saved);
+        Object.assign(this.served, copy(saved));
+      }
       else values._bz_messages = JSON.stringify(batch);
       el.setAttribute("data-bz-sig", action.sig);
       el.setAttribute("data-bz-ts", action.ts || "");

@@ -152,9 +152,15 @@ _SCAN_SKIP: frozenset[str] = frozenset({
 #: other (``features/archive/``).
 _ROOT_SKIP: frozenset[str] = frozenset({"archive"})
 
-#: The extensions a class can live in. A `.py` carries some (component
-#: themes are Python), an `.html` does too.
-_SCAN_SUFFIXES: frozenset[str] = frozenset({".py", ".html", ".js", ".md"})
+#: The extensions a class can live in: Python (component themes),
+#: templates, scripts, and the text files an app reads its markup from.
+#: Tailwind reads every text file; a class written in another one enters
+#: the sheet at the next change of these.
+_SCAN_SUFFIXES: frozenset[str] = frozenset({
+    ".py", ".html", ".htm", ".jinja", ".jinja2", ".j2", ".tmpl", ".mako",
+    ".js", ".mjs", ".ts", ".jsx", ".tsx", ".vue", ".svelte",
+    ".md", ".mdx", ".txt", ".svg", ".xml", ".json", ".yaml", ".yml", ".toml",
+})
 
 
 def _pruned(folder: Path, name: str) -> bool:

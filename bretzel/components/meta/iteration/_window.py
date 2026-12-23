@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
-from bretzel.render.iteration import _extract_key, key_segment
+from bretzel.render.iteration import item_identity, key_segment
 from bretzel.state.scopes.client import ClientBinding, ClientExpression
 
 
@@ -45,7 +45,7 @@ def shown_while(
 
     for index, item in enumerate(items):
         expr = ClientExpression(condition(index, item))
-        with key_segment(_extract_key(item, key, index)), ui.vstack(visible=expr, gap="none"):
+        with key_segment(*item_identity(item, key, index)), ui.vstack(visible=expr, gap="none"):
             yield item
 
 

@@ -60,7 +60,7 @@ from bretzel.theme import Theme
 
 
 class Bretzel:
-    """The Bretzel application instance.
+    """Your app: its pages, its settings and the server that runs it.
 
     Construction populates the resolved :class:`BretzelConfig` and
     wires an internal :class:`FastAPI`, reachable as ``app.fastapi``:
@@ -193,6 +193,9 @@ class Bretzel:
         # ``_state_backend`` is wired at startup from ``state_url``
         # (memory by default).
         self._state_backend: Any = None
+        # Armed at startup when logouts are kept in memory in production;
+        # ``auth`` says it at the first signed-in request, once.
+        self._logouts_to_say = False
         # ``_sse_broker`` is wired at startup too — MemoryBroker for
         # single-worker, Redis-backed in phase 2 for multi-worker. The
         # fan-out to the other tabs reads it from here ;

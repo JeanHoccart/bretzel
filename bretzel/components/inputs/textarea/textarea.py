@@ -28,10 +28,39 @@ from bretzel.components.inputs._wiring import (
 from bretzel.components.inputs.textarea.theme import TEXTAREA_THEME
 from bretzel.core.tree import Element
 from bretzel.core.tree import TextNode as TextNode
+from bretzel.state.scopes.client import ClientAction
+from bretzel.state.types import wire_text
 
 
 class Textarea(ValueCommands, FocusCommands, Component):
-    """Multi-line text input."""
+    """A text field of several lines, for notes, comments or descriptions.
+
+    Args:
+        name: The field name the text is sent under in a form. Without it, the
+            name of the state field bound to ``value``.
+        placeholder: The hint shown while the field is empty.
+        value: The text in the field; bind it to a state field to read it
+            back.
+        rows: The height of the field in lines of text, 4 by default; it does
+            not grow as one types.
+        readonly: Shows the text but lets no one change it; unlike
+            ``disabled``, it is still sent with the form.
+        required: Marks the field as one that must be filled; screen readers
+            announce it, and checking it is left to your server code.
+        minlength: The fewest characters the text must have (the HTML
+            ``minlength`` attribute).
+        maxlength: The most characters one can type; the browser stops the
+            typing there.
+        variant: ``"surface"`` (the default) draws the framed field;
+            ``"ghost"`` has no background or frame, for a field inside a
+            container that already frames it.
+        on_change: What runs when one leaves the field after changing its
+            text: a Python function on the server, a client action in the
+            browser, or a list of them.
+        on_input: What runs at each keystroke: a Python function on the server
+            (pair it with ``debounce=``), a client action in the browser, or a
+            list of them.
+    """
 
     THEME: ClassVar[dict[str, Any]] = TEXTAREA_THEME
     THEME_KEY: ClassVar[str] = "textarea"
@@ -82,12 +111,12 @@ class Textarea(ValueCommands, FocusCommands, Component):
         color: str | None = None,
         size: str | None = None,
         variant: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
-        on_input: Callable[..., Any] | str | None = None,
-        on_focus: Callable[..., Any] | str | None = None,
-        on_blur: Callable[..., Any] | str | None = None,
-        on_keydown: Callable[..., Any] | str | None = None,
-        on_keyup: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_input: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_focus: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_blur: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_keydown: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_keyup: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         reject_component(
@@ -135,12 +164,8 @@ class Textarea(ValueCommands, FocusCommands, Component):
         if binding is not None:
             initial_text: Any = ""
         else:
-            raw = self._reactive_values.get("value")
-            if isinstance(raw, str):
-                attrs.pop("value", None)
-                initial_text = raw
-            else:
-                initial_text = ""
+            attrs.pop("value", None)
+            initial_text = wire_text(self._reactive_values.get("value"))
 
         # Local + interactive : internal ``value`` scope on the <textarea>
         # so typed text survives a @refreshable morph (same model as
@@ -156,5 +181,9 @@ class Textarea(ValueCommands, FocusCommands, Component):
         # cf. ``inputs/_wiring.py``.
         attrs.update(value_command_listeners())
 
+        # The HTML parser drops a newline right after ``<textarea>``: one
+        # more in front keeps the text's own.
+        if initial_text.startswith("\n"):
+            initial_text = "\n" + initial_text
         children = (TextNode(initial_text),) if initial_text else ()
         return Element(tag=self._tag, attrs=attrs, children=children)

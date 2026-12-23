@@ -36,7 +36,7 @@ from bretzel.state.scopes.client import ClientState
 
 
 class LiveConnection(ClientState, persist="memory", send_to_server=False):
-    """Expose the state of the page's link to its server."""
+    """Whether the page is still connected to its server, to show it on screen."""
 
     connected: bool = field(default=False)
     offline: bool = field(default=False)

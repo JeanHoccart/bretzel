@@ -78,6 +78,7 @@ from bretzel.core.base_path import with_base
 from bretzel.core.tree import Element, HtmlNode, Node
 from bretzel.render import prosemirror_asset, route_for, text
 from bretzel.runtime.protocol import DATA_BZ_CLIENT_DOM
+from bretzel.state.scopes.client import ClientAction
 
 #: The formatting commands of the bar, in their order: the name the
 #: runtime runs (its tooltip is the text ``editor.<name>``) and the icon.
@@ -120,7 +121,22 @@ def preview_html(markdown: str) -> str:
 
 
 class Editor(ValueCommands, FocusCommands, Component):
-    """A text field that formats — bold, italic, lists, links — and whose value is Markdown."""
+    """A text field that formats — bold, italic, lists, links — and whose value is Markdown.
+
+    Args:
+        value: The text, as Markdown; bound to a state field, it reaches the
+            server with the form's submit or an ``on_change=`` handler, not at
+            each keystroke.
+        placeholder: The hint shown while the editor is empty.
+        name: The field name the Markdown is sent under in a form. Without it,
+            the name of the state field bound to ``value``.
+        variant: ``"surface"`` (the default) draws the framed box; ``"ghost"``
+            has no background or frame, for an editor inside a container that
+            already frames it.
+        on_change: What runs at each edit of the text, so a server function
+            goes with ``debounce=`` (in milliseconds): a Python function on
+            the server, a client action in the browser, or a list of them.
+    """
 
     THEME: ClassVar[dict[str, Any]] = EDITOR_THEME
     THEME_KEY: ClassVar[str] = "editor"
@@ -155,7 +171,7 @@ class Editor(ValueCommands, FocusCommands, Component):
         disabled: bool | None = None,
         name: str | None = None,
         variant: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(value=value, placeholder=placeholder, disabled=disabled, name=name,

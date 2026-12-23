@@ -19,6 +19,7 @@ from bretzel.render.decorators import (
     refresh,
     refreshable,
 )
+from bretzel.render.decorators.page import PageAlreadyMarkedError
 
 # ───────────────────────────────────────────────────────────────────────────
 # Fake app fixture
@@ -239,6 +240,19 @@ class TestError:
         def nf() -> str: return "not found"
 
         assert nf() == "not found"
+
+    def test_a_second_code_is_refused(self) -> None:
+        """Stacked, the outer mark erased the inner one: the first error
+        kept the default page, without a word."""
+        def broken() -> None: ...
+
+        with pytest.raises(PageAlreadyMarkedError, match="error 500; marked for 404"):
+            error_page(404)(error_page(500)(broken))
+
+    def test_the_same_code_twice_passes(self) -> None:
+        def nf() -> None: ...
+
+        assert error_page(404)(error_page(404)(nf))._bz_error_page.status_code == 404  # type: ignore[attr-defined]
 
 
 # ───────────────────────────────────────────────────────────────────────────

@@ -1,117 +1,102 @@
-"""Accueil public de la documentation Bretzel."""
+"""HOME — ``/``: where to go, then the first guide, with its app running.
 
-import re
-from importlib.metadata import metadata
+The text is ``guides/index.md``, like any guide (raw at ``/index.md``). The
+page adds what a file can't hold: the website's cloth and pretzel, the four
+ways in, and the small app itself, under the code the reader has just read.
+"""
 
-from bretzel import __version__, page, ui
-from examples.docs.features.mockup import repair_jobs
+from __future__ import annotations
+
+from bretzel import page, refreshable, ui
+from bretzel.state import PageState, SessionState, field
 from examples.docs.features.shell import shell
+from examples.docs.guides import GUIDES
+from examples.docs.lib.article import Article, link_row, prose
+from examples.shared.frame import CLOTH, COLUMN, page_title, sheet
+
+PATH = "/"
+GUIDE = GUIDES["index"]
+#: Where the running app goes: after the code and the command that starts it.
+AFTER = "## What you just wrote"
+if GUIDE.text.count(AFTER) != 1:
+    raise ValueError(f"index.md: the home page puts its app before one {AFTER!r} heading")
+TEXT = GUIDE.text.replace(AFTER, f"[[groceries]]\n\n{AFTER}")
+
+#: What the page keeps of a visitor's list. It is a public page.
+LONGEST, MOST = 40, 8
+
+#: (title, what one finds there, address, icon)
+WAYS_IN: tuple[tuple[str, str, str, str], ...] = (
+    ("Tutorial", "A small equipment tracker with a database and a test, then online.",
+     "/tutorial", "graduation-cap"),
+    ("Recipes", "Complete apps for common requests, to copy and change.",
+     "/recipes", "book-open"),
+    ("Components", "Each one at work, with its code and its parameters.",
+     "/components", "shapes"),
+    ("With an AI agent", "Ask for a screen, check it, then let the agent wire it.",
+     "/mockup", "pencil-ruler"),
+)
 
 
-def python_range() -> str:
-    """The Python versions the installed package declares — read, never written."""
-    minors = sorted(
-        int(c.rsplit(".", 1)[1]) for c in metadata("bretzel").get_all("Classifier") or []
-        if re.fullmatch(r"Programming Language :: Python :: 3\.\d+", c)
-    )
-    return f"Python 3.{minors[0]}–3.{minors[-1]}"
+class Groceries(SessionState):
+    """The guide's list. The guide shares it with everyone (``AppState``); on
+    a public page each visitor's browser has its own."""
+
+    items: list[str] = field(default_factory=lambda: ["Flour", "Salt"])
 
 
-@page("/", layout=shell, title="Bretzel docs — describe a screen, see it, ship it",
-      description="Documentation for Bretzel, the Python web framework where the mockup is the app: built with an AI agent, every file checked, typed state, 100+ components and no npm toolchain.")
-def home_page() -> None:
-    with ui.container(width="xl"):
-        with ui.vstack(gap="xl"):
-            with ui.hstack(align="center", gap="sm", wrap=True):
-                ui.badge("Documentation", color="primary", variant="soft")
-                ui.badge(f"v{__version__} · Early alpha", color="warning", variant="outline")
+class New(PageState):
+    item: str = field(default="")
 
-            with ui.vstack(gap="md", classes="max-w-3xl"):
-                ui.heading(
-                    "The mockup is the app.",
-                    level=1, size="4xl",
-                )
-                ui.text(
-                    "Ask your AI agent for a screen: it mocks it fast, a throwaway "
-                    "page on invented data made of the components the finished "
-                    "screen ships. You approve it on screenshots, then say “Build "
-                    "it”: the same code is wired to typed state — in Python only, "
-                    "with no JavaScript project or npm toolchain to maintain.",
-                    color="muted", size="lg",
-                )
-                with ui.hstack(gap="sm", wrap=True):
-                    ui.button(
-                        "Start with your agent", href="/mockup",
-                        icon_right="arrow-right", size="lg",
-                    )
-                    ui.button(
-                        "Start without an agent", href="/quickstart",
-                        variant="outline", size="lg",
-                    )
 
-            with ui.vstack(gap="sm"):
-                with ui.hstack(align="center", justify="between", gap="md", wrap=True):
-                    ui.text("A live mockup, not a screenshot", weight="bold")
-                    ui.link("How it was made", href="/mockup")
-                with ui.card(padding="lg"):
-                    repair_jobs()
+def add(new: New) -> None:
+    item = new.item.strip()[:LONGEST]
+    if item:
+        with Groceries.lock() as groceries:
+            groceries.items = [*groceries.items, item][-MOST:]
+    new.item = ""
 
-            with ui.card(color="surface"):
-                with ui.vstack(gap="sm"):
-                    with ui.hstack(align="center", justify="between", gap="md", wrap=True):
-                        ui.text("Try the early alpha", weight="bold")
-                        ui.badge(python_range(), color="muted", variant="outline")
-                    ui.code(
-                        "python -m pip install bretzel\n"
-                        "bretzel new hello-bretzel\n"
-                        "cd hello-bretzel\n"
-                        "python -m pip install -e .\n"
-                        "bretzel dev",
-                        lang="bash",
-                    )
 
-            ui.heading("The mental model", level=2, size="2xl")
-            with ui.grid(cols=3, gap="md", classes="max-lg:grid-cols-1"):
-                with ui.card():
-                    with ui.vstack(gap="sm"):
-                        ui.icon("database", color="primary", size="xl")
-                        ui.heading("Typed state", level=3)
-                        ui.text(
-                            "The server owns the source of truth in explicit, "
-                            "testable Python objects.",
-                            color="muted",
-                        )
-                with ui.card():
-                    with ui.vstack(gap="sm"):
-                        ui.icon("mouse-pointer-click", color="secondary", size="xl")
-                        ui.heading("Python actions", level=3)
-                        ui.text(
-                            "Interactions call handlers without writing a second "
-                            "application on the client.",
-                            color="muted",
-                        )
-                with ui.card():
-                    with ui.vstack(gap="sm"):
-                        ui.icon("zap", color="warning", size="xl")
-                        ui.heading("Reactive UI", level=3)
-                        ui.text(
-                            "When state changes, Bretzel updates only the fragments "
-                            "that depend on it.",
-                            color="muted",
-                        )
+@refreshable
+def shopping_list() -> None:
+    with ui.vstack(gap="sm"):
+        for item in Groceries().items:
+            ui.text(item)
+        with ui.form(on_submit=add), ui.hstack():
+            ui.input(value=New().item, placeholder="Something to buy",
+                     maxlength=LONGEST, required=True)
+            ui.button("Add", type="submit")
 
-            with ui.card(color="primary"):
-                with ui.vstack(gap="sm"):
-                    ui.heading("Underneath: UI = f(state)", level=2)
-                    ui.text(
-                        "Describe the interface, change the state, and let "
-                        "Bretzel keep the browser current.",
-                        size="lg",
-                    )
-                    ui.button(
-                        "See how Bretzel works",
-                        href="/how",
-                        icon_right="arrow-right",
-                        color="background",
-                        size="sm",
-                    )
+
+def running_app() -> None:
+    with ui.vstack(gap="md"):
+        ui.text("Here it is, running on this page. Open the page in a second window "
+                "of your browser, and add something:", classes="leading-7 text-text/80")
+        with ui.card(padding="lg"), ui.vstack(gap="md", classes="max-w-md"):
+            ui.heading("Groceries", level=3, size="2xl")
+            shopping_list()
+
+
+def cover(article: Article) -> None:
+    """The website's hero, smaller: the sheet, the pretzel, the ways in."""
+    with ui.flex(classes=f"{CLOTH} overflow-hidden"), ui.flex(
+            classes=f"{COLUMN} relative items-center py-9 max-md:pb-48"):
+        with sheet("w-full max-w-[34rem] -rotate-1 relative z-10"):
+            page_title(article.title, article.lead)
+        ui.image("/static/pretzel.webp", alt="A salted pretzel on the tablecloth.",
+                 classes="absolute z-0 right-2 top-4 w-[25rem] rotate-[9deg] bg-transparent "
+                         "drop-shadow-[0_18px_18px_rgba(10,15,40,.4)] "
+                         "max-md:w-64 max-md:top-auto max-md:-bottom-2")
+    with ui.grid(cols={"base": 1, "sm": 2, "lg": 4}, gap="lg", classes=f"{COLUMN} pt-10"):
+        for title, about, href, icon in WAYS_IN:
+            with link_row(href, "border-t-2 border-text pt-1", gap="xs"):
+                with ui.hstack(gap="sm"):
+                    ui.icon(icon, color="primary")
+                    ui.text(title, size="lg", weight="bold", classes="tracking-tight")
+                ui.text(about, size="sm", color="muted")
+
+
+@page(PATH, layout=shell, title="Bretzel docs", description=GUIDE.description)
+def home() -> None:
+    prose(TEXT, PATH, markdown=GUIDE.markdown_path, cover=cover,
+          drawn={"groceries": running_app})

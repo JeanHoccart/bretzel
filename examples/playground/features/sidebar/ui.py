@@ -6,10 +6,10 @@ controls / Client events.
 
 ⚠️ **Every demo sidebar is mounted in a fixed-height frame, and carries
 ``slots=FIT``.** It is not decorative. The theme's ``root`` slot is
-``h-screen`` (100vh): placed as it is in a card, the sidebar measures the
+``h-dvh`` (100dvh): placed as it is in a card, the sidebar measures the
 viewport's height and its ``mt-auto`` footer goes outside the frame
 (measured: a 720px sidebar in a 380px box, footer at y=649, invisible).
-``h-screen`` is also the reason the visual harness had to mount the
+``h-dvh`` is also the reason the visual harness had to mount the
 sidebar "bare", with no container — the workaround went with the visual
 suite on 2026-08-16, the constraint did not.
 
@@ -19,7 +19,7 @@ the last in the compiled sheet, not the last in the ``class`` attribute.
 Measured: a bare ``h-full`` loses (720px), ``h-full!`` wins (378px in a
 380px box, footer visible).
 
-The day ``h-screen`` leaves the theme — the sidebar today only mounts in
+The day ``h-dvh`` leaves the theme — the sidebar today only mounts in
 a ``fixed inset-0`` + ``align="stretch"`` parent, where the height
 already comes from the flex, so the utility serves nothing there —
 ``FIT`` disappears from here in one line.
@@ -271,7 +271,7 @@ def page() -> None:
             ui.text(
                 'Two things to know to read this page. Every demo lives '
                     "in a fixed-height frame and carries ``slots={'root': "
-                    "'h-full!'}``: the theme puts ``h-screen`` on the root, "
+                    "'h-full!'}``: the theme puts ``h-dvh`` on the root, "
                     'so without the override the sidebar measures 100vh and '
                     'its footer falls out of the frame. And the entries carry'
                     ' real playground ``href``s — a click really navigates.',

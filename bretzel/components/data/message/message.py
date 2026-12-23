@@ -71,7 +71,34 @@ STATUSES = ("sending", "error")
 
 
 class Message(Component):
-    """One message of a conversation: where it sits, who said it, what it says."""
+    """One message of a conversation: where it sits, who said it, what it says.
+
+    Args:
+        text: The words of the message. Bound to a ``ClientState`` field,
+            it follows the field, as plain text.
+        side: ``start`` for the others' messages, ``end`` for mine, on
+            the far side and in the accent's tint.
+        author: The name shown above the words, and read out with the
+            message. Not repeated on the next message of the same author.
+        avatar: Who says it, beside the words: a photo's address
+            (``https://``, ``/``, ``data:``), initials, an icon, or any
+            component.
+        variant: ``bubble``, a tinted box sized to the words, or
+            ``plain``, the full width with no box, for a long answer.
+        markdown: Reads the text as markdown. Without it, the text is
+            shown as typed.
+        files: File names shown as small chips above the words.
+        time: The time shown under the message, as a string you format.
+        status: ``sending`` shows "Sending…" under the message, ``error``
+            shows "Not sent" in red.
+        writing: Shows a spinner while the message is being written:
+            ``True``, a string shown beside it (``"Reading the report…"``),
+            or a ``ClientState`` field the spinner follows.
+        copyable: Adds a button under the message that copies its text.
+        on_retry: Adds a "Retry" button under the message, and what runs
+            when it is pressed: a Python function on the server, a client
+            action in the browser, or a list of them.
+    """
 
     THEME: ClassVar[dict[str, Any]] = MESSAGE_THEME
     THEME_KEY: ClassVar[str] = "message"
@@ -109,7 +136,7 @@ class Message(Component):
         status: str | None = None,
         writing: bool | str | ClientBinding | None = None,
         copyable: bool | None = None,
-        on_retry: Callable[..., Any] | str | None = None,
+        on_retry: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(text=text, side=side, author=author, avatar=avatar, variant=variant,

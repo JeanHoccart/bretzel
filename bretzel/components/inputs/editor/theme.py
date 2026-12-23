@@ -36,7 +36,7 @@ EDITOR_THEME: dict[str, Any] = {
         "toolbar": (
             "flex flex-wrap items-center gap-0.5 px-1.5 py-1 "
             "[&_[aria-pressed=true]]:bg-(--bz-bg) "
-            "[&_[aria-pressed=true]]:text-(--bz-solid)"
+            "[&_[aria-pressed=true]]:text-(--bz-text)"
         ),
         # A thin rule between the formatting commands and the app's tools.
         "separator": "mx-1 h-5 w-0 border-l-(length:--bz-stroke) border-line",
@@ -54,7 +54,7 @@ EDITOR_THEME: dict[str, Any] = {
             # (traps.md, "Un `* + *`"). ``:where`` keeps one class's weight.
             "[&>:where(:not(:first-child))]:mt-[0.75lh] "
             "[&_ul]:list-disc [&_ol]:list-decimal [&_ul]:ps-6 [&_ol]:ps-6 "
-            "[&_a]:text-(--bz-solid) [&_a]:underline [&_a]:underline-offset-2 [&_a]:cursor-pointer "
+            "[&_a]:text-(--bz-text) [&_a]:underline [&_a]:underline-offset-2 [&_a]:cursor-pointer "
             "[&_strong]:font-semibold "
             # The placeholder: the runtime marks the empty surface.
             "data-empty:before:pointer-events-none data-empty:before:absolute "

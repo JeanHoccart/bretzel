@@ -51,6 +51,7 @@ from pathlib import Path
 from typing import Any
 
 from bretzel.core.errors import BretzelError
+from bretzel.state.persistence.base import encode_json
 
 #: The scheme of a ``state_url`` that names a SQLite file.
 SCHEME = "sqlite"
@@ -185,15 +186,7 @@ class SqliteBackend:
             ) from exc
 
     def _put(self, scope: str, key: str, doc: dict[str, Any], expires: float | None) -> None:
-        try:
-            encoded = json.dumps(doc)
-        except (TypeError, ValueError) as exc:
-            raise BretzelError(
-                f"State at {scope}:{key} is not JSON-serialisable: {exc}. "
-                "Bretzel does NOT fall back to pickle (RCE risk). Make sure "
-                "your fields hold JSON-friendly types (str, int, float, "
-                "bool, None, list, dict)."
-            ) from exc
+        encoded = encode_json(doc, f"{scope}:{key}")
         self._db.execute(
             "INSERT INTO bretzel_state (scope, key, doc, expires) VALUES (?, ?, ?, ?)"
             " ON CONFLICT (scope, key) DO UPDATE"

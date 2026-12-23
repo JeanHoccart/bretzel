@@ -33,6 +33,7 @@ from bretzel.introspect.model import (
     ModuleSection,
     SurfaceSymbol,
 )
+from bretzel.introspect.package_tree import first_paragraph
 
 #: A decorator is recognised by its use, not by its signature — the list
 #: is short and stable, so naming it beats guessing it badly.
@@ -93,6 +94,10 @@ _TOPLEVEL: dict[str, str] = {
     # class an app subclasses, not a ``ui.`` component it calls — so it
     # sits beside ``ui``, like ``Feature`` beside ``Bretzel``.
     "AnyWidget": "render",
+    # The app's OWN component, in Python, built like the framework's: what
+    # an app writes when no ``ui.*`` does the job. Same door as AnyWidget.
+    "Component": "render",
+    "reactive_prop": "render",
     "state": "declare state",
     # The resolved language of THIS request — read from a render body,
     # like ``Screen()`` just below.
@@ -117,7 +122,7 @@ _TOPLEVEL: dict[str, str] = {
     "BretzelError": _ERROR,
     "AuthRequiredError": _ERROR,
     "FeatureError": _ERROR,
-    "__version__": "package metadata",
+    "__version__": "know the version",
 }
 
 _STATE: dict[str, str] = {
@@ -567,7 +572,7 @@ def describe_module(name: str) -> ModuleSection:
     )
     return ModuleSection(
         name=name,
-        doc=first_doc_line(module),
+        doc=first_doc_paragraph(module),
         symbols=tuple(sorted(symbols, key=_reading_order(categories))),
         covered=bool(categories),
     )
@@ -638,9 +643,10 @@ def kind_of(value: object, name: str) -> str:
     return "value"
 
 
-def first_doc_line(value: object) -> str | None:
+def first_doc_paragraph(value: object) -> str | None:
+    """The docstring's first paragraph: a wrapped sentence, whole."""
     doc = inspect.getdoc(value)
-    return doc.strip().splitlines()[0] if doc else None
+    return first_paragraph(doc) if doc else None
 
 
 def value_summary(value: object) -> str | None:
@@ -672,4 +678,4 @@ def value_summary(value: object) -> str | None:
 def summarize(value: object) -> str | None:
     """A symbol's index line: its value when it is one, otherwise the
     first line of its docstring."""
-    return value_summary(value) or first_doc_line(value)
+    return value_summary(value) or first_doc_paragraph(value)

@@ -36,7 +36,8 @@ from bretzel.core.tree import FragmentNode
 
 
 class Fragment(Component):
-    """Wrap-less container — children render flat into the parent."""
+    """Groups components without adding an element: they land directly in
+    the parent's layout, as if written there."""
 
     # No ``DEFAULT_TAG`` — render() returns a :class:`FragmentNode`,
     # not an :class:`Element`. The serializer sees the Fragment node

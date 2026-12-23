@@ -1,202 +1,192 @@
 """REFERENCE — Config & run.
 
-How the application is configured and how it is launched. The parameter
-tables for ``Bretzel()`` and ``run()`` are read live from the code
-through ``callable_signature`` — they cannot diverge from the real API.
+How the application is configured and how it is launched. The parameters
+of ``Bretzel()`` and ``run()`` are read from their signatures when the page
+is drawn; what each one does is written here, in ``ABOUT_BRETZEL`` and
+``ABOUT_RUN``, and ``test_docs_coverage`` holds both to the signatures.
 """
 
-from bretzel import Bretzel, page, ui
-
+from bretzel import Bretzel, page
 from examples.docs.features.shell import shell
-from examples.docs.lib.blocks import callable_signature
+from examples.docs.lib.article import prose
+from examples.docs.lib.blocks import signature_table, table
 
 PATH = "/config"
 
+#: What each parameter of ``Bretzel(...)`` does, in the reader's words.
+ABOUT_BRETZEL = {
+    "title": "The app's name: the browser tab shows it on a page that sets no "
+             "title=, and so do the API docs.",
+    "description": "The description search engines and link previews show, on a "
+                   "page that sets no description=.",
+    "theme": "Colors, fonts and the look of each component: see [Theme](/theme).",
+    "secret_key": "Signs the sessions, the clicks and the forms; at least 16 "
+                  "characters. Without it: BRETZEL_SECRET_KEY, else a key "
+                  "generated once in .bretzel/secret_key.",
+    "state_url": "Where server state is kept: in memory (None), in a SQLite file "
+                 "(sqlite:///state.db) or in Redis (redis://…).",
+    "workers": "How many processes app.run() starts. More than one needs a "
+               "redis:// state_url.",
+    "session_max_age_days": "How long a browser's session lasts, in days.",
+    "action_max_age": "Refuse a click on a page drawn more than this many seconds "
+                      "ago: the page reloads. None: no limit.",
+    "mobile_breakpoint": "Below this width, in CSS pixels, Screen().is_mobile "
+                         "is true.",
+    "base_path": 'The path the app lives under when it isn\'t at the root of '
+                 'its site, like "/tools".',
+    "nav_progress": "The thin bar at the top of the screen while a page loads.",
+    "offline_indicator": "The sign that shows when the connection to the server "
+                         "is lost.",
+    "pwa": "A PWA(...) to make the app installable. None: no manifest.",
+    "lang": 'The language of the pages ("fr", "pt-BR"): dates, numbers and '
+            "Bretzel's own words follow it.",
+    "languages": "The languages the app can show, chosen per visitor. Empty: "
+                 "one language. See [Languages](/languages).",
+    "translations": "Your sentences, and Bretzel's, in each language.",
+    "static_dir": "A folder served at /static: images, files to download. It "
+                  "must exist.",
+    "favicon": "The tab icon: None for Bretzel's, a URL for yours, False for "
+               "none.",
+    "cors_origins": 'Other sites allowed to call the app from a browser. "*" is '
+                    "refused.",
+    "trusted_hosts": "The host names the app answers to. Empty: local names in "
+                     "dev, any name in prod.",
+    "security_headers": "Sends nosniff, Referrer-Policy and X-Frame-Options.",
+    "csp": 'The Content Security Policy: False, "report-only" (reports, blocks '
+           "nothing) or True.",
+    "csp_sources": "The origins your app adds to that policy, by directive "
+                   "(font-src, frame-src…).",
+    "api_docs": "Serves /docs and /openapi.json for the app's JSON API.",
+    "mode": '"dev" or "prod": the defaults of expose_errors, debug and css. '
+            "None: BRETZEL_MODE, else prod.",
+    "secure_cookies": "Forces the cookies' Secure flag. None: it follows the "
+                      "request, https or not.",
+    "expose_errors": "Puts an error's detail in the response. None: on in dev, "
+                     "off in prod.",
+    "debug": "More warnings in the log. None: on in dev, off in prod.",
+    "css": 'How the CSS is made: "build" at startup, "browser" in the page, '
+           '"auto" for build in prod and browser in dev.',
+}
 
-@page(PATH, layout=shell, title="Config & run · Bretzel docs",
-      description="Configure and run a Bretzel app: the Bretzel(...) options, dev and prod modes, hot reload and run(), read from the code.")
+#: What each parameter of ``app.run(...)`` does.
+ABOUT_RUN = {
+    "host": "The address the server listens on.",
+    "port": "The port it listens on.",
+    "log_level": "uvicorn's log level.",
+    "reload": "Restart the server when a file changes.",
+    "target": 'The app as an import string ("main:app"), when run() can\'t '
+              "find it by itself.",
+    "uvicorn_kwargs": "Any other uvicorn setting, passed as it is.",
+}
+
+
+@page(PATH, layout=shell, title="Configuration · Bretzel docs",
+      description="Configure and run a Bretzel app: every Bretzel(...) setting, "
+                  "dev and prod modes, the CSS, the security headers and run().")
 def config_page() -> None:
-    with ui.container(width="xl"):
-        with ui.vstack(gap="lg"):
-            ui.heading("Config & run", level=1, size="3xl")
-            ui.text(
-                'The `Bretzel(...)` instance carries the configuration; '
-                '`run(...)` starts the dev server. The tables below are '
-                'read from the code at render time — they follow the API '
-                'with no editing.',
-                color="muted", size="lg",
-            )
+    prose(f"""# Configuration
 
-            with ui.card():
-                with ui.vstack(gap="sm"):
-                    ui.heading("The instance", level=2)
-                    ui.code(
-                        'from bretzel import Bretzel\n\napp = Bretzel(\n    title="My App",\n    secret_key="…",   # required, ≥ 16 chars\n)\n# The mode is chosen by the command, not written here:\n#   bretzel dev main:app   -> dev\n#   uvicorn main:app       -> prod (the default)\n',
-                        lang="python",
-                    )
-                    callable_signature(Bretzel.__init__, title="Bretzel(...)")
+You set everything when you create the app: `Bretzel(...)` takes the settings
+below, all by name.
 
-            with ui.card():
-                with ui.vstack(gap="sm"):
-                    ui.heading("Running", level=2)
-                    ui.text(
-                        '`mode` (dev/prod) and `reload` (hot reload) are '
-                        'independent: `mode` picks a profile, `reload` '
-                        'restarts the server when a file changes.',
-                        color="muted", size="sm",
-                    )
-                    callable_signature(Bretzel.run, title="app.run(...)")
+```python
+from bretzel import Bretzel
 
-            with ui.card():
-                with ui.vstack(gap="sm"):
-                    ui.heading('What `mode` decides — and does not decide',
-                               level=2)
-                    ui.text(
-                        '`mode` is a PRESET: it sets the defaults of '
-                        'independent settings, which you can override one '
-                        'by one.',
-                        color="muted", size="sm",
-                    )
-                    ui.table(
-                        columns=[
-                            ui.column("reglage", label='Setting'),
-                            ui.column("question", label='The question asked'),
-                            ui.column("dev", label="dev"),
-                            ui.column("prod", label="prod"),
-                        ],
-                        rows=[
-                            {"reglage": "expose_errors=",
-                             "question": 'does the detail of exceptions go'
-                                         ' into the response?',
-                             "dev": "True", "prod": "False"},
-                            {"reglage": "debug=",
-                             "question": 'should the framework be '
-                                         'talkative (warnings, readable '
-                                         'IDs)?',
-                             "dev": "True", "prod": "False"},
-                            {"reglage": "css=",
-                             "question": 'who compiles the CSS?',
-                             "dev": "browser", "prod": "build"},
-                        {"reglage": "—",
-                             "question": 'cache headers',
-                             "dev": "no-store", "prod": "immutable"},
-                        ],
-                        size="sm",
-                    )
-                    ui.text(
-                        'The two set themselves independently: '
-                        '`mode="prod", debug=True` gives a talkative '
-                        'production that exposes nothing, and `mode="dev",'
-                        ' expose_errors=False` lets you see your real '
-                        'error pages locally.',
-                        color="muted", size="sm",
-                    )
+app = Bretzel(title="Equipment")
 
-                    ui.heading('The CSS pipeline', level=3)
-                    ui.text(
-                        '`css="build"` compiles a sheet at startup and '
-                        'serves it as a `<link>`: the CSS is there at the '
-                        'first paint. `css="browser"` lets the Tailwind '
-                        'compiler work inside the page — no binary to '
-                        'install, but the CSS arrives after the first '
-                        'paint. `"auto"` (the default) picks `build` in '
-                        'production and `browser` in dev.',
-                        color="muted", size="sm",
-                    )
-                    ui.text(
-                        "To develop in production's exact conditions, ask "
-                        'for `css="build"` — it needs the compiler (`pip '
-                        "install 'bretzel[css]'`) and it adds a few "
-                        'seconds to every startup. With no binary, the '
-                        'application says so and falls back to the browser'
-                        ' compiler.',
-                        color="muted", size="sm",
-                    )
-                    ui.code(
-                        "app = Bretzel(secret_key=\"…\", mode=\"dev\", "
-                        "css=\"build\")\n",
-                        lang="python",
-                    )
+# The command picks the mode:
+#   bretzel dev main:app   -> dev
+#   uvicorn main:app       -> prod (the default)
+```
 
-                    ui.heading("Cookies and HTTPS", level=3)
-                    ui.text(
-                        "The cookies' `Secure` attribute does NOT depend "
-                        "on the mode: it follows the request's protocol. A"
-                        ' `Secure` cookie is never sent back over an '
-                        '`http://` origin, so tying it to the mode would '
-                        'cut the session of every application deployed '
-                        'without TLS.',
-                        color="muted", size="sm",
-                    )
-                    ui.code(
-                        '# Behind a proxy that terminates TLS: tell uvicorn,\n# and it rewrites the protocol the app sees.\napp.run(proxy_headers=True)\n\n# Or force it, if the proxy sends no header.\napp = Bretzel(secret_key="…", secure_cookies=True)\n',
-                        lang="python",
-                    )
+## The app
 
-            with ui.card():
-                with ui.vstack(gap="sm"):
-                    ui.heading('The security headers', level=2)
-                    ui.text(
-                        'Three headers are set BY DEFAULT, because they '
-                        'can break no app: `nosniff`, `Referrer-Policy`, '
-                        '`X-Frame-Options`. `security_headers=False` '
-                        'exists for the app that sets them itself '
-                        'upstream, behind its proxy.',
-                        color="muted", size="sm",
-                    )
-                    ui.divider()
-                    ui.text(
-                        'The CSP, for its part, is OPT-IN — and it is a '
-                        'split, not an oversight: Bretzel cannot guess '
-                        "your app's fonts, CDNs and iframes. It computes "
-                        'what it owes itself (the hashes of its inline '
-                        'scripts, the origins of its assets); you add your'
-                        ' own. One widens, one never narrows.',
-                        color="muted", size="sm",
-                    )
-                    ui.code(
-                        '# 1. The first rung: the browser EVALUATES the policy\n#    and reports what would have been blocked, without\n#    blocking anything.\napp = Bretzel(secret_key="…", csp="report-only")\n\n# 2. One looks at what comes back, fills the gaps, then\n#    closes it.\napp = Bretzel(secret_key="…", csp=True, csp_sources={\n    "font-src": ["https://fonts.gstatic.com"],\n    "frame-src": ["https://www.youtube.com"],\n})\n',
-                        lang="python",
-                    )
-                    ui.text(
-                        'The mode and the sources are two separate axes on'
-                        ' purpose: a dict meaning “enable AND extend” '
-                        'would make two ways of writing the same thing. '
-                        'And `report-only` exists precisely so one does '
-                        'not discover in production that an origin was '
-                        'missing.',
-                        color="muted", size="sm",
-                    )
+{signature_table(Bretzel.__init__, ABOUT_BRETZEL)}
 
-            with ui.card():
-                with ui.vstack(gap="sm"):
-                    ui.heading('State persistence', level=2)
-                    ui.text(
-                        'By default, server state lives in memory and a '
-                        'restart forgets it. `state_url=` says where it '
-                        'lives instead: `"sqlite:///state.db"` keeps it in '
-                        'a file across restarts; a `redis://` URL also '
-                        'shares it between workers.',
-                        color="muted", size="sm",
-                    )
-                    ui.table(
-                        columns=[
-                            ui.column("param", label="Param"),
-                            ui.column("effet", label="Effect"),
-                        ],
-                        rows=[
-                            {"param": "secret_key=",
-                             "effet": 'the HMAC key (action signatures) — '
-                                      'required, ≥ 16 chars; in production'
-                                      ' through an env var'},
-                            {"param": "state_url=",
-                             "effet": 'sqlite:///file.db or redis://…; '
-                                      'memory otherwise'},
-                            {"param": "session_max_age_days=",
-                             "effet": 'session cookie lifetime (default 30)'},
-                            {"param": "workers=",
-                             "effet": "processes app.run() starts (a redis:// state_url if > 1); "
-                                      "under a bare uvicorn, its --workers flag"},
-                        ],
-                        size="sm",
-                    )
+## Running
+
+`app.run()` starts uvicorn from your own script. `reload=True` restarts it
+when a file changes; it is separate from the mode.
+
+{signature_table(Bretzel.run, ABOUT_RUN)}
+
+## What the mode decides
+
+The mode only sets defaults. Each setting below can be given on its own,
+whatever the mode.
+
+{table(("Setting", "The question it answers", "dev", "prod"), [
+    ("`expose_errors=`", "does an error's detail go into the response?", "`True`", "`False`"),
+    ("`debug=`", "should the framework warn about more things?", "`True`", "`False`"),
+    ("`css=`", "who compiles the CSS?", "the browser", "the server, at startup"),
+    ("(no setting)", "how long the browser keeps the static files", "not at all", "a year"),
+])}
+
+So `mode="prod", debug=True` gives a production app that logs more but shows
+nothing to visitors, and `mode="dev", expose_errors=False` shows your real
+error pages while you develop.
+
+### The CSS
+
+`css="build"` compiles a stylesheet at startup and serves it as a link: the
+CSS is there at the first paint. `css="browser"` lets the Tailwind compiler
+work inside the page: nothing to install, but the CSS arrives after the first
+paint.
+
+To develop with production's CSS, ask for `css="build"`. It needs the compiler
+(`pip install 'bretzel[css]'`) and adds a few seconds to each start. Without
+it, the app says so and uses the browser compiler.
+
+```python
+app = Bretzel(mode="dev", css="build")
+```
+
+### What comes from another site
+
+In production, a page loads nothing from another site: htmx, its idiomorph
+extension and the Lucide icons ship inside the package, and the app serves
+them. In dev, the first start downloads the browser compiler once from
+unpkg.com and keeps it in `.bretzel/`. Two things still go out: an icon set
+other than Lucide, which the server fetches once from Iconify and keeps, and
+the API docs page of `api_docs=True`, which loads Swagger from jsDelivr.
+
+### Cookies and HTTPS
+
+The cookies' `Secure` flag doesn't depend on the mode: it follows the request.
+A `Secure` cookie is never sent back over `http://`, so tying it to the mode
+would sign out everyone on an app served without HTTPS.
+
+Behind a proxy that handles HTTPS, the app sees the protocol the proxy reports.
+uvicorn believes a proxy on the same machine; for one on another machine, give
+its address. If the proxy reports nothing, force the flag:
+
+```python
+app.run(forwarded_allow_ips="10.0.0.5")
+
+app = Bretzel(secure_cookies=True)
+```
+
+## Security headers
+
+Three headers are on by default, because they can't break an app: `nosniff`,
+`Referrer-Policy` and `X-Frame-Options`. `security_headers=False` is for an app
+whose proxy already sets them.
+
+The Content Security Policy is off by default, because Bretzel can't guess
+your app's images, scripts and iframes. Once it's on, Bretzel adds what it
+needs itself, and you add yours. Start with `csp="report-only"`: the browser
+reports what the policy would block without blocking it, so a missing origin
+shows up before it breaks a page.
+
+```python
+# 1. Reports only, blocks nothing.
+app = Bretzel(csp="report-only")
+
+# 2. Once the reports are clean, turn it on with your origins.
+app = Bretzel(csp=True, csp_sources={{
+    "img-src": ["https://images.example.com"],
+    "frame-src": ["https://www.youtube.com"],
+}})
+```
+
+""", PATH)

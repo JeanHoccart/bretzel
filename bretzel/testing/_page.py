@@ -56,6 +56,7 @@ from bretzel.runtime.protocol import (
     PROTOCOL_VERSION,
     SINK_ELEMENT_ID,
 )
+from bretzel.testing._client import STORE_PATH
 from bretzel.testing._dom import Element, Text, matches, normalise, parse, select, split_top
 from bretzel.testing._errors import VisitorError
 
@@ -66,8 +67,6 @@ _HX_TRIGGER_NAME = "HX-Trigger-Name"
 _HX_TARGET = "HX-Target"
 _HX_CURRENT_URL = "HX-Current-URL"
 
-#: ``bz-model`` on a value of the client store: ``$bz.state.<Class>.<key>.<field>``.
-_STORE_PATH = re.compile(r"\$bz\.state\.([\w]+\.[\w]+\.[\w]+)")
 #: The only JavaScript an ``hx-vals`` written by the framework holds
 #: (``force_boolean_form_vals``): the box's live ``checked``.
 _JS_TARGET = re.compile(r"\bevent\.target\.(checked|value)\b")
@@ -75,7 +74,6 @@ _JS_TARGET = re.compile(r"\bevent\.target\.(checked|value)\b")
 _PATCH_IN_TEXT = re.compile(rf"<{PATCH_TAG_NAME}>([\s\S]*?)</{PATCH_TAG_NAME}>")
 #: A field's form value is taken from these tags (htmx's ``INPUT_SELECTOR``).
 _FIELD_TAGS = frozenset({"input", "select", "textarea"})
-_ORIGIN = "http://testserver"
 #: A client handler on click — what the visitor cannot run.
 ON_CLICK = BZ_ON_PREFIX + "click"
 #: The visitor's own marks on the toasts it draws. Not ``data-*``: they
@@ -188,7 +186,7 @@ def _target_value(el: Element, prop: str) -> str:
 
 def store_path(el: Element) -> str | None:
     """The client store value ``el`` is bound to (``bz-model``), if any."""
-    m = _STORE_PATH.search(el.attrs.get(BZ_MODEL_PREFIX, ""))
+    m = STORE_PATH.search(el.attrs.get(BZ_MODEL_PREFIX, ""))
     return m[1] if m else None
 
 
@@ -234,6 +232,7 @@ class Page:
     config: dict[str, dict[str, Any]] = field(default_factory=dict)
     toasts: list[dict[str, Any]] = field(default_factory=list)
     toast_seq: int = 0
+    origin: str = "http://testserver"
 
     # ── Loading ─────────────────────────────────────────────────────
     @classmethod
@@ -252,6 +251,8 @@ class Page:
                 raise VisitorError(f"malformed page envelope on {url}") from None
         page = cls(url=config.get("address") or url, doc=doc, csrf=config.get("csrf") or "",
                    page_id=config.get("page_id") or "", tab=tab)
+        if urlsplit(url).netloc:
+            page.origin = "{0.scheme}://{0.netloc}".format(urlsplit(url))
         for path, entry in (config.get("client_state") or {}).items():
             for name, value in (entry.get("fields") or {}).items():
                 page.store[f"{path}.{name}"] = value
@@ -271,7 +272,7 @@ class Page:
         return parts.path + (f"?{parts.query}" if parts.query else "")
 
     def absolute(self, url: str) -> str:
-        return urljoin(_ORIGIN + self.path, url)
+        return urljoin(self.origin + self.path, url)
 
     # ── Out ─────────────────────────────────────────────────────────
     def zones_header(self, zones: list[Element] | None = None) -> str:
@@ -287,7 +288,7 @@ class Page:
         """What every request carries: htmx's headers, then the bridge's."""
         headers = {k: str(v) for k, v in merged_json(source, "hx-headers", source).items()}
         headers[_HX_REQUEST] = "true"
-        headers[_HX_CURRENT_URL] = _ORIGIN + self.path
+        headers[_HX_CURRENT_URL] = self.origin + self.path
         if source.id:
             headers[_HX_TRIGGER] = source.id
         if source.attrs.get("name"):

@@ -113,10 +113,8 @@ async def render_page(
     # also skip the shell + envelope. The body bytes are dropped
     # straight into the outlet via ``hx-swap=morph:innerHTML``.
     if ctx.is_partial:
-        # ``ui.title("…")`` in the page body writes ``ctx.head_title``
-        # and supersedes the decorator's ``title=``. Same precedence
-        # on the full-doc branch below.
-        title = ctx.head_title or meta.title or "Bretzel"
+        # Same title as the full document below (``tab_title``).
+        title = tab_title(ctx, meta, app)
         # Push a small ``HX-Trigger`` so the client can update its
         # ``<title>`` (the partial response doesn't touch <head>) — the
         # helper an action's re-rendered zone uses too, which MERGES
@@ -170,10 +168,7 @@ async def render_page(
 
     # ── 4. Assemble the document via the configured shell ───────────────
     shell_fn = meta.shell or default_shell
-    # ``ui.title("…")`` in the page body writes ``ctx.head_title`` ;
-    # it supersedes the decorator's ``title=`` so the deepest call
-    # wins. Falls back to the decorator value, then to ``"Bretzel"``.
-    title = ctx.head_title or meta.title or "Bretzel"
+    title = tab_title(ctx, meta, app)
 
     cfg = getattr(app, "config", None)
     # Assets / cache axis (CSS pipeline, cache-bust, no-store), not the
@@ -267,6 +262,15 @@ async def render_page(
 # ───────────────────────────────────────────────────────────────────────────
 # Internals
 # ───────────────────────────────────────────────────────────────────────────
+
+
+def tab_title(ctx: RenderContext, meta: PageMeta, app: Any) -> str:
+    """The browser tab's title. ``ui.title("…")`` in the page body wins
+    (the deepest call), then the page's ``title=``, then
+    ``Bretzel(title=…)`` — the fallback the config promises, as
+    ``description=`` is."""
+    return (ctx.head_title or meta.title
+            or getattr(getattr(app, "config", None), "title", None) or "Bretzel")
 
 
 def _meta_of(page_fn: Callable[..., Any]) -> PageMeta:

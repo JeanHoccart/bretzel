@@ -45,8 +45,10 @@ SIDEBAR_THEME: dict[str, Any] = {
             # With ``relative`` on the root, the ``overlay`` mode could
             # render ``position: relative`` and ``transform: none``: the
             # sidebar would stay in the flow and not close. Same trap as
-            # ``h-screen`` against ``h-full``.
-            "group/sidebar shrink-0 flex flex-col h-screen "
+            # ``h-dvh`` against ``h-full``.
+            # ``dvh``, never ``h-screen``: on a phone ``100vh`` counts the
+            # height UNDER the browser's address bar, and the footer goes there.
+            "group/sidebar shrink-0 flex flex-col h-dvh "
             # ⚠️ NEITHER ``position`` NOR ``z-index`` here — both live in
             # the ``collapse`` table, one entry per mode. Same reason, and
             # the ``z-40`` that lingered here cost a visible bug: it
@@ -60,7 +62,7 @@ SIDEBAR_THEME: dict[str, Any] = {
             # NO ``overflow-y-auto`` here — the scroll lives on the
             # ``scroll`` slot (the middle region) so an overflowing nav
             # list scrolls WITHOUT dragging the footer down with it. The
-            # aside stays a rigid ``flex-col h-screen`` frame : title +
+            # aside stays a rigid ``flex-col h-dvh`` frame : title +
             # footer are ``shrink-0`` siblings, the scroll box is
             # ``flex-1``. ``overflow-x-hidden`` stays : it clips the
             # horizontal jitter during the rail width-collapse animation.
@@ -289,20 +291,19 @@ SIDEBAR_THEME: dict[str, Any] = {
             "group-data-[open=false]/sidebar:opacity-0 "
             "group-data-[open=false]/sidebar:invisible"
         ),
-        # Expanded-state collapse chevron (right of the title). Its glyph is
-        # sized to 24px by the explicit ``Icon(size="lg")`` passed to the
-        # IconButton (see sidebar.py) — matches the logo + title + rail glyph.
-        # Hidden in the rail, where it is the logo (``title_rail_brand``)
-        # that reopens — there is no second button.
         # A child the bar does not know how to fold (a toggle group, a
         # year picker): hidden in the rail, rather than cut by its 64 px.
         # Its own children (items, sections, title, footer) have a folded
         # form; anything else has none, and was clipped in silence.
         "foreign": "group-data-[open=false]/sidebar:hidden",
-        "title_toggle": (
-            "shrink-0 "
-            "group-data-[open=false]/sidebar:hidden"
-        ),
+        # The fold button, right of the title. Its glyph is sized to 24px
+        # by the explicit ``Icon(size="lg")`` passed to the IconButton (see
+        # sidebar.py) — matches the logo + title + rail glyph. It STAYS in
+        # the rail, under the logo (``title_root`` stacks them): folded,
+        # it is the one visible way back. The logo is a link home, and the
+        # edge only shows under a hovering mouse — a touch screen has
+        # neither, and a bar folded there could not be opened again.
+        "title_toggle": "shrink-0",
         # The collapsed rail's LOGO — visible only in the desktop rail.
         #
         # ``grid place-items-center`` (and not flex) centres the glyph in
@@ -367,9 +368,10 @@ SIDEBAR_THEME: dict[str, Any] = {
         # animates, and it keeps the node mounted so the client scope
         # survives. It slides in 200 ms ease-out and back out in 150 ms
         # ease-in, letting the pointer through at once (the why:
-        # ``overlay/dialog/theme.py``).
+        # ``overlay/dialog/theme.py``). The shadow is the OPEN panel's: a
+        # closed one waits against the edge, and its blur came back over it.
         "overlay": (
-            "fixed inset-y-0 left-0 z-50 shadow-2xl "
+            "fixed inset-y-0 left-0 z-50 data-[open=true]:shadow-2xl "
             "data-[open=true]:transition-transform data-[open=true]:duration-200 data-[open=true]:ease-out "
             "data-[open=false]:transition-transform data-[open=false]:duration-150 "
             "data-[open=false]:ease-in data-[open=false]:pointer-events-none "
@@ -555,7 +557,7 @@ SIDEBAR_FOOTER_THEME: dict[str, Any] = {
         "avatar": (
             "shrink-0 inline-flex items-center justify-center "
             "h-9 w-9 rounded-selector bg-(--bz-bg) text-(--bz-text) "
-            "text-xs font-semibold uppercase overflow-hidden"
+            "text-xs font-semibold uppercase overflow-hidden whitespace-nowrap"
         ),
         # Name + subtitle column ; folds away in the rail.
         "meta": (
@@ -619,10 +621,11 @@ SIDEBAR_FOOTER_ITEM_THEME: dict[str, Any] = {
         "check": "shrink-0 invisible group-aria-checked:visible",
         "shortcut": "shrink-0 ms-auto text-xs text-muted tabular-nums",
     },
+    # The label: the text step of the bridge ``color=`` sets on the row.
     "colors": {
         "neutral": "hover:bg-interface focus:bg-interface",
-        "error":   "text-error hover:bg-error-wash focus:bg-error-wash",
-        "warning": "text-warning hover:bg-warning-wash focus:bg-warning-wash",
-        "success": "text-success hover:bg-success-wash focus:bg-success-wash",
+        "error":   "text-(--bz-text) hover:bg-error-wash focus:bg-error-wash",
+        "warning": "text-(--bz-text) hover:bg-warning-wash focus:bg-warning-wash",
+        "success": "text-(--bz-text) hover:bg-success-wash focus:bg-success-wash",
     },
 }

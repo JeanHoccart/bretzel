@@ -17,7 +17,13 @@ from bretzel.core.tree import Element
 
 
 class Container(Component):
-    """Centered max-width column. Pass ``width=`` to pick the clamp."""
+    """A centred column that keeps the page content to a readable width.
+
+    Args:
+        width: The widest the column grows: ``sm`` (672 px), ``md`` (768),
+            ``lg`` (1024, the default), ``xl`` (1280), ``2xl`` (1536) or
+            ``full`` (no limit).
+    """
 
     THEME: ClassVar[dict[str, Any]] = CONTAINER_THEME
     THEME_KEY: ClassVar[str] = "container"

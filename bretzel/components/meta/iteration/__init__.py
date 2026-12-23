@@ -5,7 +5,7 @@ straddle two layers by necessity :
 
 - ``each`` is defined **HERE** (``each.py``). The
   :mod:`bretzel.render.iteration` module only carries the key stack
-  (``_KEY_STACK`` / ``current_iteration_key`` / ``_extract_key``), and
+  (``_KEY_STACK`` / ``current_iteration_key`` / ``item_identity``), and
   neither defines nor re-exports ``each``.
 - ``filter_each`` / ``paginate_each`` / ``limit_each`` wrap each item's
   body in a component (a ``bz-show`` window), so they are

@@ -67,6 +67,8 @@ from bretzel.components.inputs._wiring import ChoiceCommands
 from bretzel.components.inputs.toggle_group.theme import TOGGLE_GROUP_THEME
 from bretzel.components.primitives.icon import Icon
 from bretzel.core.tree import Element
+from bretzel.state.scopes.client import ClientAction
+from bretzel.state.types import wire_text
 
 #: The two axes — the same words as ``ui.resizable`` and ``ui.stepper``.
 ORIENTATIONS: tuple[str, ...] = ("horizontal", "vertical")
@@ -75,7 +77,28 @@ VARIANTS: tuple[str, ...] = ("surface", "ghost")
 
 
 class ToggleGroup(ChoiceCommands, FocusCommands, Component):
-    """Cluster of :class:`ToggleButton` items — single or multi-select."""
+    """A row of joined buttons to pick one option, or several.
+
+    The buttons are ``ui.toggle_button`` items placed inside it in a
+    ``with`` block, or built from ``options=``.
+
+    Args:
+        value: The value of the pressed button, or a list of them with
+            ``multiple=True``. Given a state field, each click writes into
+            it, with no handler needed.
+        options: The buttons in one line, as ``(value, label)`` pairs; for
+            icons or tooltips, put ``ui.toggle_button`` items inside
+            instead.
+        multiple: Lets several buttons stay pressed at once; ``value`` is
+            then a list.
+        orientation: ``"horizontal"`` puts the buttons in a row;
+            ``"vertical"`` stacks them in a column, their tooltips opening
+            to the right.
+        disabled: Greys out every button of the group; none takes input
+            until it is enabled again.
+        name: The field name the pick is sent under; without it, the name
+            of the state field given to ``value=``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = TOGGLE_GROUP_THEME
     THEME_KEY: ClassVar[str] = "toggle_group"
@@ -118,9 +141,9 @@ class ToggleGroup(ChoiceCommands, FocusCommands, Component):
         variant: str | None = None,
         disabled: bool | None = None,
         name: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
-        on_focus: Callable[..., Any] | str | None = None,
-        on_blur: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_focus: Callable[..., Any] | ClientAction | list[Any] | None = None,
+        on_blur: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Guard: without it, an old ``type="multiple"`` would slip into
@@ -190,9 +213,9 @@ class ToggleGroup(ChoiceCommands, FocusCommands, Component):
 
         raw_initial = self._reactive_values.get("value")
         if is_multi:
-            initial_value: Any = list(raw_initial) if raw_initial else []
+            initial_value: Any = [wire_text(v) for v in raw_initial] if raw_initial else []
         else:
-            initial_value = str(raw_initial) if raw_initial is not None else ""
+            initial_value = wire_text(raw_initial)
 
         # Server-backed (``value=state.field`` carries a ``field_name``)
         # vs local literal. A server-backed group must RE-ADOPT its value
@@ -211,6 +234,8 @@ class ToggleGroup(ChoiceCommands, FocusCommands, Component):
         # expression hits the store path instead.
         (scope_key,) = self._scope_keys("value")
         picked_expr = binding_path if binding_path is not None else scope_key
+        # A client field may hold ``null``: no pick.
+        picks_expr = f"({picked_expr} || [])" if binding_path is not None else picked_expr
 
         # ── bz-data ────────────────────────────────────────────────────
         # Local ``bz-data`` state ; carries the live value when no binding
@@ -237,16 +262,16 @@ class ToggleGroup(ChoiceCommands, FocusCommands, Component):
             quoted = _json.dumps(item_value)
             if is_multi:
                 return (
-                    f"{picked_expr} = {picked_expr}.includes({quoted}) "
-                    f"? {picked_expr}.filter(v => v !== {quoted}) "
-                    f": [...{picked_expr}, {quoted}]"
+                    f"{picked_expr} = {picks_expr}.includes({quoted}) "
+                    f"? {picks_expr}.filter(v => v !== {quoted}) "
+                    f": [...{picks_expr}, {quoted}]"
                 )
             return f"{picked_expr} = {quoted}"
 
         def _selected_expr(item_value: str) -> str:
             quoted = _json.dumps(item_value)
             if is_multi:
-                return f"{picked_expr}.includes({quoted})"
+                return f"{picks_expr}.includes({quoted})"
             return f"{picked_expr} === {quoted}"
 
         def _is_initially_selected(item_value: str) -> bool:
@@ -337,11 +362,7 @@ class ToggleGroup(ChoiceCommands, FocusCommands, Component):
                     buttons.append(rendered)
 
         # ── Assemble bz-data ────────────────────────────────────────────
-        bz_data: str
-        if bz_data_obj:
-            bz_data = "{ " + bz_data_obj + " }"
-        else:
-            bz_data = "{}"
+        bz_data = "{ " + bz_data_obj + " }" if bz_data_obj else "{}"
 
         # ── Hidden input ───────────────────────────────────────────────
         # Form integration — the dispatcher walks up to the nearest
@@ -371,16 +392,9 @@ class ToggleGroup(ChoiceCommands, FocusCommands, Component):
         hidden_node: Element | None = None
         if name or relocated:
             hidden_value_expr = (
-                f"JSON.stringify({picked_expr})" if is_multi else picked_expr
+                f"JSON.stringify({picks_expr})" if is_multi else picked_expr
             )
-            ssr_value: str
-            if is_multi:
-                ssr_value = _json.dumps(initial_value)
-            else:
-                ssr_value = (
-                    initial_value if isinstance(initial_value, str)
-                    else str(initial_value)
-                )
+            ssr_value = _json.dumps(initial_value) if is_multi else initial_value
             hidden_attrs: dict[str, Any] = {
                 # ``dispatch=``: the catalogue's ONLY caller whose
                 # posted value (``hidden_value_expr``, serialised) and
@@ -456,7 +470,18 @@ class ToggleGroup(ChoiceCommands, FocusCommands, Component):
 
 
 class ToggleButton(Component):
-    """One item inside a :class:`ToggleGroup`."""
+    """One button of a ``ui.toggle_group``, with a label, an icon or both.
+
+    Args:
+        value: The value this button gives the group when it is pressed.
+        label: The text on the button; leave it out for a button that
+            shows only its icon.
+        icon: An icon shown before the label: a name such as ``"star"``,
+            sized to the group, or an icon component, which keeps its own
+            size.
+        tooltip: The text shown in a bubble over the button; in a vertical
+            group it opens to the right.
+    """
 
     #: The element is not the caller's to choose (``tag=`` refused).
     REFUSED_PROPS: ClassVar[dict[str, str]] = {
@@ -506,7 +531,7 @@ class ToggleButton(Component):
             disabled=disabled,
             **kwargs,
         )
-        self._option_value = value
+        self._option_value = wire_text(value)
         self._label = label
         # The framework's tooltip, like every other component's, and not
         # an HTML ``title``, the browser's grey bubble, late and out

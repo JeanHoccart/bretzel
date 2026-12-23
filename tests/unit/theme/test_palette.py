@@ -233,3 +233,19 @@ class TestShippedDefaults:
             DEFAULT_SEMANTIC_DARK,
             DEFAULT_PALETTE,
         )
+
+
+@pytest.mark.parametrize("name", ["bleu nuit", "é", "", "-x", "a.b", "current", 5.5])
+def test_a_name_no_class_can_carry_is_refused(name: object) -> None:
+    with pytest.raises(ThemeError, match="cannot name a colour"):
+        Palette(_full_semantic(), palette_light={name: "#ff0000"})
+
+
+@pytest.mark.parametrize("name", ["brand", "brand-2", "Brand_x", "2024"])
+def test_a_plain_name_is_accepted(name: str) -> None:
+    assert Palette(_full_semantic(), palette_light={name: "#ff0000"}).resolve(name)
+
+
+def test_a_dark_value_without_its_light_one_is_refused() -> None:
+    with pytest.raises(ThemeError, match="no light value"):
+        Palette(_full_semantic(), palette_dark={"brand": "#ff0000"})

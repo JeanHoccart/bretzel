@@ -34,6 +34,7 @@ for HTML (``Accept: text/html``, ``HX-Request``).
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 
@@ -156,6 +157,9 @@ async def render_error(
     1. user handler exists + render succeeds → that HTML
     2. user handler exists but render raises → log + static fallback
     3. no user handler → static fallback
+
+    ``headers`` are the exception's own (``WWW-Authenticate``,
+    ``Retry-After``): whatever form the answer takes, they win.
     """
     if not ("text/html" in request.headers.get("accept", "")
             or response_is_read_by_htmx(request)):
@@ -174,11 +178,7 @@ async def render_error(
                 ctx.state_registry.discard()
             try:
                 result = await render_page(app, page_fn, ctx=ctx)
-                return HTMLResponse(
-                    content=result.body,
-                    status_code=status_code,
-                    headers=_safe_headers(result.headers),
-                )
+                return _html(result.body, status_code, result.headers, headers)
             except Exception as exc:
                 # A broken error page must NEVER take down the whole
                 # response chain. Log, then degrade to the static HTML.
@@ -189,18 +189,20 @@ async def render_error(
                 )
 
     body = default_error_page(status_code, message=detail or None)
-    return HTMLResponse(content=body, status_code=status_code)
+    return _html(body, status_code, headers)
 
 
-def _safe_headers(headers: dict[str, str]) -> dict[str, str]:
-    """Drop entity headers Starlette manages from the render result.
+def _html(body: str, status_code: int, *headers: Mapping[str, str] | None) -> HTMLResponse:
+    """The error page and its headers, the last given winning."""
+    response = HTMLResponse(content=body, status_code=status_code)
+    for given in headers:
+        carry_headers(response, given or {})
+    return response
 
-    ``HTMLResponse`` computes ``Content-Length`` / ``Content-Type``
-    from the body it receives ; copying those over from
-    ``RenderResult.headers`` would double them.
-    """
-    return {
-        k: v
-        for k, v in headers.items()
-        if k.lower() not in ("content-length", "content-type")
-    }
+
+def carry_headers(response: Response, headers: Mapping[str, str]) -> None:
+    """Put ``headers`` on ``response`` — but for the entity ones, which
+    Starlette computes from the body."""
+    for name, value in headers.items():
+        if name.lower() not in ("content-length", "content-type"):
+            response.headers[name] = value

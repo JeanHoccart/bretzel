@@ -72,8 +72,15 @@ class TestLiteralRender:
     def test_link_with_classes(self) -> None:
         html = _render("[bretzel](https://bretzel.dev)")
         assert '<a href="https://bretzel.dev"' in html
-        assert "text-primary" in html
+        # The primary's text step, which holds 4.5:1 in light and dark;
+        # the raw fill colour (``text-primary``) did not on a dark page.
+        assert "bz-c-primary text-(--bz-text)" in html
+        assert "text-primary" not in html
         assert ">bretzel</a>" in html
+
+    def test_code_in_a_link_takes_the_link_ink(self) -> None:
+        html = _render("[`ui.card`](/components/card)")
+        assert "[&amp;_code]:text-current" in html
 
     def test_image_with_classes(self) -> None:
         html = _render("![cat](https://example.com/cat.png)")
@@ -267,3 +274,9 @@ class TestBindingRejected:
 
     def test_bindable_props_empty(self) -> None:
         assert Markdown.BINDABLE_PROPS == ()
+
+
+def test_a_list_starts_where_it_was_written() -> None:
+    out = _render("3. trois\n4. quatre\n\ntexte\n\n1. un\n")
+    first, second = [tag.split(">")[0] for tag in out.split("<ol")[1:]]
+    assert 'start="3"' in first and "start" not in second

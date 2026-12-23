@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from bretzel.components.base.testing import render_isolated
@@ -564,3 +566,17 @@ class TestUrlSeeding:
         """Un paramètre qui traîne ne pilote pas un onglet qui n'a rien demandé."""
         out = self._with_query({"onglet": "b"}, value="a")
         assert "value: &quot;a&quot;" in out
+
+
+@pytest.mark.parametrize("ids", [("東京", "大阪"), ("C+", "C#"), ("a b", "a-b")])
+def test_two_tabs_never_share_a_dom_id(ids: tuple[str, str]) -> None:
+    with render_isolated():
+        with Tabs(value=ids[0]) as tabs:
+            for tab_id in ids:
+                Tab(tab_id, label=tab_id)
+                TabPanel(tab_id)
+        out = serialize(tabs.render())
+    drawn = re.findall(r' id="([^"]+-(?:tab|panel)-[^"]+)"', out)
+    assert len(drawn) == 4 and len(set(drawn)) == 4, drawn
+    assert not [i for i in drawn if re.search(r"[^\w-]", i, re.ASCII)], drawn
+    assert set(re.findall(r'aria-(?:controls|labelledby)="([^"]+)"', out)) == set(drawn)

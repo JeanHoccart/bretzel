@@ -89,11 +89,6 @@ class SessionMiddleware:
         state.session_id = session_id
         state.session_fresh = mint_fresh
 
-        if not mint_fresh:
-            await self.app(scope, receive, send)
-            await self._record_revocations(scope)
-            return
-
         # ``auth.login`` / ``auth.logout`` ROTATE the session cookie
         # through the render context's ``new_cookies`` pipeline — we only
         # emit ours when we have just minted a fresh one.
@@ -103,17 +98,23 @@ class SessionMiddleware:
             secure=resolve_cookie_secure(
                 scope.get("scheme"), self._secure_override
             ),
-        )
+        ) if mint_fresh else None
 
-        async def send_with_cookie(message: Message) -> None:
-            if message["type"] == "http.response.start" and not _already_written(
-                message
-            ):
-                MutableHeaders(scope=message).append("set-cookie", cookie_header)
+        async def send_settled(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                # Before the browser reads that it signed out: whatever
+                # follows (a stream, a background task, a client gone),
+                # the session it left is closed.
+                await self._record_revocations(scope)
+                if cookie_header and not _already_written(message):
+                    MutableHeaders(scope=message).append("set-cookie", cookie_header)
             await send(message)
 
-        await self.app(scope, receive, send_with_cookie)
-        await self._record_revocations(scope)
+        try:
+            await self.app(scope, receive, send_settled)
+        finally:
+            # A sign-out after the response started, or with none at all.
+            await self._record_revocations(scope)
 
     def _backend(self) -> object | None:
         return getattr(self._bretzel, "_state_backend", None)
@@ -128,11 +129,10 @@ class SessionMiddleware:
         """Record the sessions ``auth.login`` / ``auth.logout`` left — for
         as long as a session lives, after which nothing opens it anyway."""
         backend = self._backend()
-        for session_id in scope.get(REVOKED_SESSIONS) or ():
+        for session_id in scope.pop(REVOKED_SESSIONS, ()):
             if backend is not None:
                 await backend.save("session", _revoked_key(session_id),
                                    {"revoked": True}, ttl=self._max_age)
-
 
     def _keyed_session(self, scope: Scope) -> str | None:
         """The session an ``Authorization: Bearer`` session key opens."""

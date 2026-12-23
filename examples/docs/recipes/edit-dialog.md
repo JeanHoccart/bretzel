@@ -7,7 +7,6 @@ Save it as `app.py`, run `bretzel dev app:app` and open http://127.0.0.1:8000.
 ```python
 """Customers in a table; each row opens a dialog that edits it."""
 
-import sys
 from functools import partial
 
 from bretzel import Bretzel, page, refreshable, ui
@@ -118,13 +117,13 @@ def home() -> None:
 
 
 app = Bretzel(title="Customers")
-app.include(sys.modules[__name__])
+app.include(__name__)  # every page and handler of this file
 ```
 
 ## Why it works
 
 - One dialog serves every row. `Draft` is a `PageState`: `edit` stores which customer and its values, so the dialog opens filled. A dialog whose content is known at render (a confirmation) needs no state at all: `dialog.open()` and `dialog.close()`.
-- **The trap: only a `@refreshable` redraws.** The table and the dialog each live in one, so when `save` changes `Customers` and `Draft`, both follow. A dialog written straight in the page stays as it was first drawn: closed.
+- Only a `@refreshable` redraws. The table and the dialog each live in one, so when `save` changes `Customers` and `Draft`, both follow. A dialog written straight in the page stays as it was first drawn: closed.
 - A state field is declared with `field(default=...)`; a bare `open: bool = False` is refused at import.
 - The row's id travels with `functools.partial(edit, row["id"])`; a lambda is refused as a handler.
 - `save` rewrites the list inside `Customers.lock()`: two people saving at the same moment both keep their edit.

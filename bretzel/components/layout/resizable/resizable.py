@@ -103,7 +103,7 @@ from itertools import pairwise
 from typing import Any, ClassVar
 
 from bretzel.components.base import Component, reactive_prop
-from bretzel.components.base.attrs import ComponentUsageError
+from bretzel.components.base.attrs import ComponentUsageError, number_attr
 from bretzel.components.base.composition import unwrap_transparent
 from bretzel.components.base.field_wiring import hidden_carrier_attrs, relocate_handlers
 from bretzel.components.base.nodes import is_stamped_hidden, stamp_display_none
@@ -117,9 +117,13 @@ from bretzel.components.layout.resizable.theme import (
 from bretzel.core.tree import Element, Node
 from bretzel.render import text
 from bretzel.runtime.protocol import BZ_SHOW_PREFIX
+from bretzel.state.scopes.client import ClientAction
 
 #: A group's two axes. ``horizontal`` = panels side by side.
 ORIENTATIONS: tuple[str, ...] = ("horizontal", "vertical")
+
+#: At or under this weight a panel is put away (``PUT_AWAY``, ``resizable.js``).
+_PUT_AWAY = 0.01
 
 
 def normalize_weights(raw: Any, count: int) -> list[float]:
@@ -167,20 +171,9 @@ def normalize_weights(raw: Any, count: int) -> list[float]:
     return [round(value * 100.0 / total, 2) for value in values]
 
 
-def _num(value: float) -> str:
-    """A weight → its shortest form (``25`` and not ``25.0``).
-
-    ``json.dumps`` renders ``25.0`` for every integral float, and that
-    ``.0`` goes into the ``bz-data`` AND into EVERY panel's ``style``. It
-    is not wrong — just unreadable in the inspector, which is precisely
-    where one goes to read these values when something is off.
-    """
-    return str(int(value)) if float(value).is_integer() else str(value)
-
-
 def _num_list(values: Sequence[float]) -> str:
     """The JSON list of weights, without the ``.0``."""
-    return "[" + ", ".join(_num(v) for v in values) + "]"
+    return "[" + ", ".join(number_attr(v) for v in values) + "]"
 
 
 def _hide_between(
@@ -213,7 +206,16 @@ def _hide_between(
 
 
 class ResizablePanel(Component):
-    """Render one panel inside a resizable group."""
+    """One panel of a ``ui.resizable``, with limits on how far it can be resized.
+
+    Args:
+        min_size: The smallest share it can be dragged to, in percent of the
+            group; 0 by default.
+        max_size: The largest share it can be dragged to, in percent; 100 by
+            default.
+        collapsible: Lets a double-click on the handle, or Enter on it, fold
+            the panel away and bring it back.
+    """
 
     THEME: ClassVar[dict[str, Any]] = RESIZABLE_PANEL_THEME
     THEME_KEY: ClassVar[str] = "resizable_panel"
@@ -290,7 +292,21 @@ class ResizablePanel(Component):
 
 
 class Resizable(Component):
-    """Render a group of panels separated by resize handles."""
+    """Panels side by side or stacked, with handles the user drags to resize them.
+
+    Args:
+        sizes: The share of each panel, in order, as weights (``[1, 3]`` is
+            ``[25, 75]``); a ``ClientState`` field keeps the split the user
+            drags. Without it, equal shares.
+        orientation: ``horizontal`` (the default, panels side by side) or
+            ``vertical`` (stacked).
+        gap: The space between a panel and its handle: ``none`` (the
+            default), ``xs``, ``sm``, ``md``, ``lg`` or ``xl``, or a dict by
+            screen width.
+        disabled: Locks the handles: the panels keep their sizes.
+        name: The form field that sends the sizes; without it, the name comes
+            from the state field given to ``sizes``.
+    """
 
     THEME: ClassVar[dict[str, Any]] = RESIZABLE_THEME
     THEME_KEY: ClassVar[str] = "resizable"
@@ -337,7 +353,7 @@ class Resizable(Component):
         size: str | None = None,
         color: str | None = None,
         name: str | None = None,
-        on_change: Callable[..., Any] | str | None = None,
+        on_change: Callable[..., Any] | ClientAction | list[Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Direct forward: the base layer drops reactive None kwargs.
@@ -484,8 +500,13 @@ class Resizable(Component):
                 # the layout is right at the first paint, before the
                 # runtime takes over. A continuous value cannot go
                 # through a class (none would exist in the compiled CSS).
-                "style": f"flex-grow:{_num(weights[index])}",
+                "style": f"flex-grow:{number_attr(weights[index])}",
             }
+            # Put away, a panel has no width left but its content is still
+            # there: ``inert`` takes it out of the Tab order (``_apply``
+            # keeps it in step with the weight).
+            if weights[index] <= _PUT_AWAY:
+                chrome["inert"] = ""
             if isinstance(panel, ResizablePanel):
                 node = panel._render_in_group(chrome)
             else:

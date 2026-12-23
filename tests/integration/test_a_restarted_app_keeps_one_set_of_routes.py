@@ -1,8 +1,7 @@
 """Une app qui redémarre garde UN jeu de routes, pas un par démarrage.
 
 La même app démarre chaque fois qu'un client de test s'ouvre après que le
-précédent s'est fermé : chaque test ``Visitor``, et la page ``/testing`` de
-la vitrine, qui en lance un à chaque clic. Le démarrage enregistrait ses
+précédent s'est fermé : chaque test ``Visitor`` la redémarre. Le démarrage enregistrait ses
 routes sans retirer celles du précédent : 15, 30, 45… la table grossissait
 tant que le processus vivait (mesuré le 2026-12-10).
 """

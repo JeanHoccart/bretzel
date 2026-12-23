@@ -15,7 +15,7 @@ from __future__ import annotations
 
 
 class BretzelError(RuntimeError):
-    """Generic runtime error from Bretzel internals.
+    """The base of Bretzel's own errors.
 
     Always carries a human-readable message. The server layer registers
     a FastAPI exception handler for this class and the action dispatcher
@@ -27,7 +27,7 @@ class BretzelError(RuntimeError):
 
 
 class AuthRequiredError(RuntimeError):
-    """Raised when a ``user``-scoped state is resolved with no user.
+    """Raised when a page reads a ``UserState`` and nobody is signed in.
 
     Deliberately **not** a :class:`BretzelError` subclass : the action
     dispatcher's ``except BretzelError`` means "framework bug → 500", and

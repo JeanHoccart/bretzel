@@ -70,7 +70,7 @@ _ANY_SIZE = "any"
 
 @dataclass(frozen=True, slots=True)
 class PWAIcon:
-    """Describe one icon in the web application manifest."""
+    """One icon of an installable app, and its size."""
 
     src: str
     sizes: str | int
@@ -97,7 +97,8 @@ class PWAIcon:
 
 @dataclass(frozen=True, slots=True)
 class PWA:
-    """Declare the metadata that makes an application installable."""
+    """What makes the app installable on a phone or a desktop: its name, colors
+    and icons."""
 
     name: str
     short_name: str | None = None

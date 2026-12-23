@@ -19,8 +19,13 @@ from bretzel.components.base.testing import render_isolated
 from bretzel.components.data.diagram import Diagram
 from bretzel.core.tree import Element
 from bretzel.render import page
+from bretzel.state.scopes.client import ClientAction
 
 EDGES = [("a", "b"), ("b", "c"), ("a", "c")]
+
+
+def picked(key: str) -> None:
+    """Un handler de module."""
 
 
 def _walk(node: object):
@@ -247,3 +252,26 @@ def test_the_focused_node_is_marked() -> None:
     focused = next(e for e in _nodes(root) if e.attrs["data-bz-node"] == "a")
     other = next(e for e in _nodes(root) if e.attrs["data-bz-node"] == "b")
     assert focused.attrs["class"] != other.attrs["class"]
+
+
+def test_every_edge_keeps_its_own_label() -> None:
+    root = _render(edges=[
+        ui.edge("a", "b", label="Aller"), ui.edge("b", "a", label="Retour"),
+        ui.edge("a", "b", label="Bis", style="dashed")])
+    titles = [e.children[0].content for e in _walk(root) if e.tag == "title"]
+    assert titles == ["Aller", "Retour", "Bis"]
+
+
+@pytest.mark.parametrize("handler", [
+    picked,
+    ClientAction("open = true"),  # bretzel: allow handler-script — a client action at hand, whatever it runs
+    [ClientAction("open = true")],  # bretzel: allow handler-script — the same, in a list
+])
+def test_a_node_that_does_something_is_reached_by_the_keyboard(handler) -> None:
+    for node in _nodes(_render(edges=EDGES, on_item_click=handler, id="d")):
+        assert node.attrs["tabindex"] == "0" and node.attrs["role"] == "button"
+        assert "Enter" in node.attrs["bz-on:keydown"]
+
+
+def test_a_picture_stays_out_of_the_tab_order() -> None:
+    assert all("tabindex" not in node.attrs for node in _nodes(_render(edges=EDGES)))

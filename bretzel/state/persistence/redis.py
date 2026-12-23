@@ -67,6 +67,7 @@ if TYPE_CHECKING:
 # (previously a *distinct* local class silently escaped into a bare 500).
 # Re-exported so ``redis.BretzelError`` keeps resolving.
 from bretzel.core.errors import BretzelError
+from bretzel.state.persistence.base import encode_json
 
 #: The ceiling of an operation and that of a connection, in seconds.
 #:
@@ -224,16 +225,7 @@ class RedisBackend:
             ) from exc
 
     def _encode(self, value: Any, scope: str, key: str, field: str) -> str:
-        try:
-            return json.dumps(value)
-        except (TypeError, ValueError) as exc:
-            raise BretzelError(
-                f"State field {field!r} at {scope}:{key} is not "
-                f"JSON-serialisable : {exc}. Bretzel does NOT fall back to "
-                "pickle (RCE risk). Make sure your fields hold JSON-friendly "
-                "types (str, int, float, bool, None, list, dict) or implement "
-                "to_dict() on custom values."
-            ) from exc
+        return encode_json(value, f"{scope}:{key}, field {field!r},")
 
     def _mapping(
         self, data: dict[str, Any], scope: str, key: str

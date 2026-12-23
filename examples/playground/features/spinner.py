@@ -163,11 +163,11 @@ def page() -> None:
                         color="muted", size="xs",
                     )
                     with ui.hstack(align="center"):
-                        with ui.flex(classes="text-error"):
+                        with ui.flex(classes="bz-c-error text-(--bz-text)"):
                             ui.spinner(color="current")
-                        with ui.flex(classes="text-success"):
+                        with ui.flex(classes="bz-c-success text-(--bz-text)"):
                             ui.spinner(color="current")
-                        with ui.flex(classes="text-primary"):
+                        with ui.flex(classes="bz-c-primary text-(--bz-text)"):
                             ui.spinner(color="current")
 
                     ui.heading("Very large via classes=", level=3)

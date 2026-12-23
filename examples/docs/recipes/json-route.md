@@ -7,8 +7,6 @@ Save it as `app.py`, run `bretzel dev app:app`, then open http://127.0.0.1:8000 
 ```python
 """A page that lists products, and the same list as JSON at /api/products."""
 
-import sys
-
 from bretzel import Bretzel, page, ui
 
 
@@ -50,7 +48,7 @@ def api_products() -> list[dict]:
     return products()
 
 
-app.include(sys.modules[__name__])
+app.include(__name__)  # every page and handler of this file
 ```
 
 ## Why it works
@@ -58,4 +56,4 @@ app.include(sys.modules[__name__])
 - `app.fastapi` is the FastAPI app Bretzel serves: a JSON route is declared on it exactly as in FastAPI, and FastAPI turns what it returns into JSON.
 - The page and the route both call `products()`: one source, so the screen and the JSON never disagree.
 - An error stays FastAPI's: `raise HTTPException(404, "No such product")` answers `{"detail": "No such product"}` to a program, and the app's error page to a browser.
-- **The trap: a page is for people, a route for programs.** A `@page` always answers HTML; data for another program goes through `app.fastapi`. `Bretzel(api_docs=True)` lists these routes at `/docs`.
+- A page is for people, a route for programs. A `@page` always answers HTML; data for another program goes through `app.fastapi`. `Bretzel(api_docs=True)` lists these routes at `/docs`.

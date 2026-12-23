@@ -59,8 +59,7 @@ def _long_features(found: Sequence[Module]) -> list[Finding]:
             ),
             hint=(
                 f"features/{m.path.stem}/ with feature.py (the contract), "
-                f"state.py, logic.py (the handlers) and ui.py (the @page) — "
-                f"app-structure.md § 4."
+                f"state.py, logic.py (the handlers) and ui.py (the @page)."
             ),
         )
         for m in found
@@ -82,13 +81,19 @@ def _calls(module: Module, name: str) -> list[ast.Call]:
 
 
 def _apps_without_contract(found: Sequence[Module]) -> list[Finding]:
+    # One look at each path: an app per file (a test suite) must not read
+    # the whole corpus once per app.
+    inside: dict[Path, list[Module]] = {}
+    for module in found:
+        for folder in module.path.parents:
+            if folder.name == "features":
+                inside.setdefault(folder, []).append(module)
     out: list[Finding] = []
     for app in found:
         calls = _calls(app, "Bretzel")
         if not calls:
             continue
-        root = app.path.parent
-        features = [m for m in found if m.path.is_relative_to(root / "features")]
+        features = inside.get(app.path.parent / "features")
         if not features or any(_calls(m, "Feature") for m in features):
             continue
         out.append(
@@ -104,7 +109,7 @@ def _apps_without_contract(found: Sequence[Module]) -> list[Finding]:
                 ),
                 hint=(
                     "In each feature: feature = Feature(name=, kind=, "
-                    "provides=[…], uses=[…]) — app-structure.md § 2."
+                    "provides=[…], uses=[…]) — see `bretzel describe Feature`."
                 ),
             )
         )

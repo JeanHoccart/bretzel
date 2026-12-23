@@ -75,7 +75,50 @@ from bretzel.state.scopes.client import ClientBinding, ClientExpression
 
 
 class Component(ClassComposition, ClientWiring, metaclass=_ComponentMeta):
-    """Base class for every Bretzel component.
+    """Base class for every Bretzel component — and for an app's own.
+
+    When no ``ui.*`` component does the job, the app writes one: a
+    subclass in its own code, built like the framework's. Its classes
+    are compiled like any page's, ``bretzel check`` judges it, and it is
+    called like any component, ``with`` block included::
+
+        from typing import Any, ClassVar
+
+        from bretzel import Component, reactive_prop
+        from bretzel.core import Element
+
+        class Step(Component):
+            # A numbered step: a round number, then what is put inside.
+
+            THEME: ClassVar[dict[str, Any]] = {"slots": {
+                "root": "flex items-start gap-3",
+                "number": "grid size-7 shrink-0 place-items-center rounded-full "
+                          "bg-primary text-primary-foreground text-sm",
+                "body": "min-w-0 flex-1",
+            }}
+            THEME_KEY: ClassVar[str] = "recipe_step"
+
+            number: int = reactive_prop(default=1, emit_attr=False)
+
+            def render(self) -> Element:
+                attrs = {**self.emit_attrs(), "class": self.compose_class("root")}
+                number = Element(tag="span", attrs={"class": self.slot_class("number")},
+                                 children=(self.emit_text_slot(str(self.number)),))
+                body = Element(tag="div", attrs={"class": self.slot_class("body")},
+                               children=self._render_children())
+                return Element(tag=self._tag, attrs=attrs, children=(number, body))
+
+        with Step(number=1):
+            ui.text("Install the package")
+
+    Its look lives in its ``THEME``, written with the theme's colour
+    names (``bg-primary``, ``text-muted``): light and dark follow, and so
+    does a change of palette; ``Theme(components={"recipe_step": …})``
+    restyles it like any other. Its ``THEME_KEY`` is its own: one the
+    framework already uses (``step``, ``card``…) is refused at the class.
+
+    A component that needs JavaScript in the page (a map, a canvas, an
+    editor) is an ``AnyWidget`` instead: ``bretzel describe AnyWidget``.
 
     Subclass contract (each is opt-in, sensible defaults provided) :
 
@@ -668,6 +711,8 @@ class Component(ClassComposition, ClientWiring, metaclass=_ComponentMeta):
         # :meth:`_event_carrier_nodes`. Empty for the common single-handler
         # case, so non-overlay components emit byte-identical HTML.
         self._event_carriers: list[dict[str, Any]] = []
+        #: The events of this component a server handler answers.
+        self._server_events: set[str] = set()
         server_event: str | None = None
         # In the class's order, not the call's: an ``on_<event>=[…]`` list
         # is unwrapped above and lands LAST in ``kwargs`` — with
@@ -684,6 +729,7 @@ class Component(ClassComposition, ClientWiring, metaclass=_ComponentMeta):
                 refuse_raw_script(type(self).__name__, kwarg, handler)  # a ClientAction only
                 self._event_attrs[client_event_attr(event)] = handler
                 continue
+            self._server_events.add(event)
             # Server handler — native hx-post + HMAC stamp (V3 wire).
             # A root element hosts ONE hx-post, so the first server event
             # rides the root and any extra is relocated onto a hidden

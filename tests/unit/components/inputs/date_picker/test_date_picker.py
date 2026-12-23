@@ -287,3 +287,10 @@ class TestFocusBlurRelocatedToField:
         root_opening = html[: html.index(">")]
         assert 'bz-on:change="console.log(9)"' not in root_opening
         assert 'bz-on:change="console.log(9)"' in html
+
+
+def test_a_datetime_is_read_as_its_day() -> None:
+    """``datetime`` EST une ``date`` : son heure partait dans le champ."""
+    html = _render(value=dt.datetime(2026, 12, 21, 10, 0), min=dt.datetime(2026, 12, 1, 8, 30))
+    assert 'value="2026-12-21"' in html
+    assert "T10:00" not in html and "T08:30" not in html

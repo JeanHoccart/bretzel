@@ -190,7 +190,7 @@ def resolve_language(
 
 
 class Language:
-    """Read or select the language for the current request."""
+    """The language of the current request: read it, or switch it."""
 
     __slots__ = ("code",)
 

@@ -119,9 +119,9 @@ code.
    column takes `flex-1`, a grid inside a stretched card takes
    `h-full auto-rows-fr`, and a tile whose content must spread over its
    height uses `justify="between"`.
-5. **Write it**, components as they are. `classes=` only for the layout no
-   prop covers (a span, a fill, a fit), never to restyle a component: a
-   look goes in the theme, once.
+5. **Write it**, components as they are. `classes=` places freely (a
+   span, a fill, a fit, a wrap, what hides on a phone), never restyles a
+   component: a look goes in the theme, once.
 6. **Measure, do not eyeball.** `bretzel check`, then `bretzel probe`:
    the probe judges the bottoms, the fill, the tables and the size steps
    (see "Compose the page"); fix every red line it prints. If the
@@ -190,11 +190,14 @@ app.include(sys.modules[__name__])
 - Handlers are module-level no-ops (a notification at most). The layout,
   the hierarchy and the words are what is being decided.
 - **Components as they are.** Props (`variant=`, `size=`, `gap=`,
-  `align=`) first, no `classes=` in a first draft but for the layout no
-  prop covers; a look the app wants goes in its theme. When the screen needs a
+  `align=`) first; `classes=` for placement only (widths, wrap,
+  truncation, what hides on a phone); a look the app wants goes in its
+  theme. When the screen needs a
   component Bretzel does not have, or one that cannot do it without
-  forcing classes, say so in the message — do not stand in with the
-  nearest one (a select for recipients, a textarea for rich text).
+  forcing classes, write it in the app (`bretzel describe Component`,
+  or `AnyWidget` for JavaScript) and say so in the message — do not
+  stand in with the nearest one (a select for recipients, a textarea
+  for rich text).
 
 ## 3. Show it
 

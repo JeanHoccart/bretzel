@@ -27,6 +27,12 @@ precedes an interpolation with no space:
   its own whole classes → ignored;
 - ``f"{base} p-4"`` → nothing precedes the interpolation → ignored.
 
+``"bg-{}-500".format(c)`` and ``"bg-" + c + "-500"`` are the same class
+assembled another way, and are read the same — with one more doubt on a
+``+``: after a whole class (``"p-4" + extra``), what is added brings its
+own space, or the code is wrong everywhere and not only in production.
+Only a word left open (``bg-``, ``dark:``, ``w-[``) is reported there.
+
 **A class cut across two adjacent literals** is the same failure with no
 interpolation at all. Python joins ``"bg-[linear-gradient(180deg,#7dcc3a_0%,"``
 and ``"#004d3e_100%)]"`` at compile time, so the HTML holds the whole
@@ -51,7 +57,9 @@ from __future__ import annotations
 import ast
 import io
 import re
+import string
 import tokenize
+from itertools import pairwise
 
 from bretzel.lint.corpus import Module
 from bretzel.lint.report import Finding
@@ -77,17 +85,38 @@ _CLASS_KWARGS = frozenset({"classes", "class_"})
 _GENERATED_PREFIXES = ("bz-c-",)
 
 
-def _completes_a_class(node: ast.JoinedStr) -> bool:
-    """Does a literal abut an interpolation, with no space?"""
-    for literal, following in zip(node.values, node.values[1:], strict=False):
-        if not (
-            isinstance(literal, ast.Constant)
-            and isinstance(literal.value, str)
-            and isinstance(following, ast.FormattedValue)
-        ):
-            continue
-        text = literal.value
-        if not text or text.endswith((" ", "\t", "\n")):
+#: A text that ends on a whole class, not on one left open (``bg-``, ``w-[``).
+_WHOLE_CLASS = re.compile(r"[\w\])]$")
+
+
+def _pieces(node: ast.expr) -> list[str | None]:
+    """The string ``node`` builds, in order: its literal texts, ``None``
+    for what is only known when it runs."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [node.value]
+    if isinstance(node, ast.JoinedStr):
+        return [piece for value in node.values for piece in _pieces(value)]
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, right = _pieces(node.left), _pieces(node.right)
+        if right[:1] == [None] and _WHOLE_CLASS.search((left or [None])[-1] or ""):
+            left.append(" ")  # what is added starts another class
+        return left + right
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "format" and isinstance(node.func.value, ast.Constant)
+            and isinstance(node.func.value.value, str)):
+        try:
+            parsed = list(string.Formatter().parse(node.func.value.value))
+        except ValueError:
+            return [None]
+        return [piece for text, name, _spec, _conversion in parsed
+                for piece in ([text] if name is None else [text, None])]
+    return [None]
+
+
+def _completes_a_class(node: ast.expr) -> bool:
+    """Does a literal abut what is only known at run time, with no space?"""
+    for text, following in pairwise(_pieces(node)):
+        if not text or following is not None or text.endswith((" ", "\t", "\n")):
             continue
         if text.rsplit(" ", 1)[-1].startswith(_GENERATED_PREFIXES):
             continue
@@ -164,8 +193,6 @@ def check(module: Module) -> list[Finding]:
         for keyword in node.keywords:
             if keyword.arg not in _CLASS_KWARGS:
                 continue
-            if not isinstance(keyword.value, ast.JoinedStr):
-                continue
             if not _completes_a_class(keyword.value):
                 continue
             findings.append(
@@ -174,7 +201,7 @@ def check(module: Module) -> list[Finding]:
                     path=module.path,
                     line=keyword.value.lineno,
                     message=(
-                        f"`{keyword.arg}=` receives an f-string that "
+                        f"`{keyword.arg}=` receives a string that "
                         f"COMPLETES a class: the final class appears in full "
                         f"nowhere here. It will only be styled in production "
                         f"if ANOTHER source happens to contain it — and if it "
